@@ -204,7 +204,12 @@ are in `src/lib/tuttles/prompt.ts`.
 `Tuttles/iPhone/Math`: ISEE math practice as an endless runner in the manner of
 Subway Surfers. The kid runs through the school, a teacher behind throwing math
 problems into the way; anything hit means a question against the clock, right
-to break free, wrong and the run is over with the worked answer shown.
+to break free, wrong and the run is over. A miss is taught on a screen of
+its own before the stars (`MathLessonView.swift`): why their choice was wrong,
+how to think it through, and one idea to keep, typed out to read along with
+(`Shared/Typewriter.swift`, as Vocab's miss card is) and not passable until
+it's all there. The lessons are `Math/MathAssets/bank/teach-<level>.json`,
+written by `scripts/math/teach.mts`; without one, the bank's explanation.
 
 - Dodging gets harder over each wave's thirty seconds or so and resets on a
   right answer (`MathGame.swift`, top comment); the pace it resets to and the
@@ -225,7 +230,8 @@ to break free, wrong and the run is over with the worked answer shown.
   is kept for apps from before that).
 - What it pays goes into the house's purse as coins (below). Everyone runs as
   themselves; their look is free to change ("Look" on Math's first screen).
-- For the simulator, with `--demo --math`: `--math-run` starts running,
+- For the simulator, with `--demo --math`: `--math-open` opens it without
+  today's Vocab, `--math-run` starts running,
   `--math-auto` plays by itself, `--math-god` can't be caught, `--math-level 6`
   starts in the sixth zone, `--math-shop` opens the look editor,
   `--math-lower` uses the Lower Level bank, and

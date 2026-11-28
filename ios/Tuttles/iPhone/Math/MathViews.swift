@@ -60,6 +60,8 @@ final class MathSession {
         var best = 0
         /// The day's first 20 all right: a second gem, and coins.
         var perfect = false
+        /// The miss that ended it has been gone through (MathLessonView), so on to the stars.
+        var taught = false
     }
 
     var stage = Stage.home
@@ -394,7 +396,13 @@ struct MathPlayView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         case .over:
-            if let ending = session.ending {
+            if let ending = session.ending, let missed = ending.missed, !ending.taught {
+                // A miss is taught first, on a screen of its own; what the run earned comes after.
+                MathLessonView(ending: ending, question: missed, next: {
+                    withAnimation(.smooth(duration: 0.4)) { session.ending?.taught = true }
+                })
+                .transition(.opacity)
+            } else if let ending = session.ending {
                 MathOverView(ending: ending, again: {
                     session.reset()
                     session.start()
@@ -722,17 +730,11 @@ struct MathOverView: View {
             Color.black.opacity(0.45).ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 16) {
-                    Text(ending.missed == nil ? "Run over" : "Caught")
+                    // (A miss, and the teacher's say about it, were on the lesson before this.)
+                    Text("Run over")
                         .font(.system(size: 46, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .padding(.top, 24)
-                    if !ending.line.isEmpty {
-                        Text("“\(ending.line)”")
-                            .font(.system(.body, design: .serif).italic())
-                            .foregroundStyle(.white.opacity(0.85))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                    }
                     VStack(spacing: 4) {
                         HStack(spacing: 8) {
                             Image(systemName: "star.fill").foregroundStyle(.yellow)
@@ -766,7 +768,6 @@ struct MathOverView: View {
                     }
                     MathTopTen(top: math.top, just: ending.run.id)
                         .padding(.horizontal, 14)
-                    if let q = ending.missed { missed(q) }
                     Color.clear.frame(height: 120)
                 }
             }
@@ -809,42 +810,6 @@ struct MathOverView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
         .background(.white.opacity(0.1), in: .rect(cornerRadius: 18))
-    }
-
-    /// The one that ended it, with how it's done (Andrew: the miss is taught).
-    private func missed(_ q: MathQuestion) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(ending.chosen == nil ? "The one you ran out of time on" : "The one that got you")
-                .font(.system(.caption, design: .rounded).weight(.heavy))
-                .textCase(.uppercase)
-                .foregroundStyle(.secondary)
-            MathQuestionBody(question: q, size: 18)
-            if let chosen = ending.chosen, q.choices.indices.contains(chosen) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-                    MathText("You said: " + q.choices[chosen], size: 16, weight: .semibold)
-                }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                MathText("Answer: " + q.choices[q.answer], size: 16, weight: .heavy)
-            }
-            if !q.explanation.isEmpty {
-                Divider()
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(q.explanation.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
-                        MathText(line, size: 16)
-                    }
-                }
-            }
-            Text("It'll come round again.")
-                .font(.system(.caption, design: .serif).italic())
-                .foregroundStyle(.secondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: .rect(cornerRadius: 24))
-        .padding(.horizontal, 14)
     }
 }
 

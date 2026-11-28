@@ -75,6 +75,57 @@ struct MathText: View {
     }
 }
 
+extension TypeScript {
+    /// Text with maths in it, as MathText reads it: each maths span comes in whole.
+    mutating func add(math text: String, typed: Bool = true) -> TypedPiece {
+        add(MathText.split(text).map { run in
+            switch run {
+            case .words(let words): TypedPiece.Run(text: words)
+            case .math(let latex): TypedPiece.Run(text: latex, math: true)
+            }
+        }, typed: typed)
+    }
+}
+
+/// MathText, typed out (Typewriter.swift). What isn't typed yet is there but
+/// clear, maths included, so the lines are where they'll end up from the start.
+struct TypedMath: View {
+    let piece: TypedPiece
+    var size: CGFloat = 19
+    var weight: Font.Weight = .regular
+    var color: Color = .primary
+    @Environment(\.typedUnits) private var units
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        composed
+            .font(.system(size: size, weight: weight, design: .rounded))
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            // (Maths read out roughly: its symbols without the backslashes.)
+            .accessibilityLabel(piece.runs.map { $0.math ? $0.text.replacingOccurrences(of: "\\", with: " ") : $0.text }.joined())
+    }
+
+    private var composed: Text {
+        var result = Text(verbatim: "")
+        let ink = PlatformColor(color == .primary ? Color(PlatformColor.ink(scheme)) : color)
+        for (run, count) in zip(piece.runs, piece.shown(at: units)) {
+            if run.math {
+                let shown = count > 0
+                if let math = MathRendering.render(run.text, fontSize: size * 1.08, color: shown ? ink : .clear, display: false) {
+                    result = Text("\(result)\(Text(Image(platformImage: math.image)).baselineOffset(-math.descent))")
+                } else {
+                    result = Text("\(result)\(Text(verbatim: run.text).foregroundStyle(shown ? Color.primary : .clear))")
+                }
+            } else {
+                let letters = Array(run.text)
+                result = Text("\(result)\(Text(verbatim: String(letters.prefix(count))))\(Text(verbatim: String(letters.dropFirst(count))).foregroundStyle(Color.clear))")
+            }
+        }
+        return result
+    }
+}
+
 /// A question's figure.
 struct MathDiagramView: View {
     let diagram: MathDiagram

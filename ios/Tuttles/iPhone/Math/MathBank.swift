@@ -185,3 +185,42 @@ enum MathBank {
         return pool.last
     }
 }
+
+/// What's taught after a miss (scripts/math/teach.mts writes MathAssets/bank/
+/// teach-<level>.json): why each wrong choice is wrong, how to think it
+/// through, and one idea to keep. A question without one is taught from the
+/// bank's own explanation.
+struct MathLesson: Decodable, Hashable {
+    /// The right choice's words when it was written: if the bank's no longer match, it isn't used.
+    let answer: String
+    /// Why each wrong choice isn't it, by the choice's words.
+    let wrong: [String: String]
+    let steps: [String]
+    let idea: String
+}
+
+enum MathTeach {
+    private struct File: Decodable {
+        let bank: String
+        let lessons: [String: MathLesson]
+    }
+
+    private static var loaded: [VocabLevel: [String: MathLesson]] = [:]
+
+    static func lesson(_ id: String) -> MathLesson? {
+        let level: VocabLevel = id.hasPrefix("L") ? .lower : .middle
+        if loaded[level] == nil {
+            let url = Bundle.main.bundleURL.appending(path: "MathAssets/bank/teach-\(level.rawValue).json")
+            var lessons: [String: MathLesson] = [:]
+            if let data = try? Data(contentsOf: url), let file = try? JSONDecoder().decode(File.self, from: data) { lessons = file.lessons }
+            loaded[level] = lessons
+        }
+        // Written for the question as it is now: the same answer, and a reason for every other choice.
+        guard let lesson = loaded[level]?[id], let q = MathBank.question(id), q.choices[q.answer] == lesson.answer,
+              q.choices.allSatisfy({ $0 == lesson.answer || lesson.wrong[$0] != nil }) else { return nil }
+        return lesson
+    }
+
+    /// Why a choice (as it reads on screen) isn't the answer.
+    static func why(_ id: String, choice: String) -> String? { lesson(id)?.wrong[choice] }
+}
