@@ -42,7 +42,7 @@ export const maxDuration = 60;
  *   owner-going   { id, going }                  → { ok, warning? }
  *   duty          { id, duty, state }            → { ok }
  *   rsvp          { id, status }                 → { ok }
- *   respond       { id, status }                 → { ok }
+ *   respond       { id, status }                 → { ok, warning? }
  *   convert       { id }                         → { ok }
  *   places        { query, session? }            → { suggestions }
  *   place         { placeId, label, session? }   → { location }

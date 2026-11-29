@@ -1077,7 +1077,10 @@ final class CalendarStore {
             guard let self else { return }
             defer { self.sending -= 1 }
             let sid = await self.id(event)
-            await self.part(Sent(), failed, report, revert: revert) { try await request(sid) }
+            // A warning is something to know though it went through: an
+            // invite cancelled in Google comes off the calendar instead.
+            let reply = await self.part(Sent(), failed, report, revert: revert) { try await request(sid) }
+            if let warning = reply?.warning { report(warning) }
             self.save()
             self.refreshSoon()
         }
