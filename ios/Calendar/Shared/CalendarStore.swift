@@ -84,7 +84,10 @@ final class CalendarStore {
     /// board is worked out again in the background.
     private func changed(from old: CalendarSnapshot) {
         version += 1
-        if old.events != snapshot.events { board.patch(events: snapshot.events, going: snapshot.going, me: me) }
+        if old.events != snapshot.events {
+            board.patch(events: snapshot.events, going: snapshot.going, me: me)
+            board.dropSettledConflicts()
+        }
         rebuild()
     }
 
@@ -231,6 +234,7 @@ final class CalendarStore {
             async let hides = fetchHides()
             async let trips = fetchTrips()
             async let dismissals = fetchTripDismissals()
+            async let keeps = fetchKeeps()
             var fresh = CalendarSnapshot()
             fresh.members = try await members
             fresh.sources = try await sources
@@ -241,6 +245,7 @@ final class CalendarStore {
             fresh.hides = (try? await hides) ?? snapshot.hides
             fresh.trips = (try? await trips) ?? snapshot.trips
             fresh.tripDismissals = (try? await dismissals) ?? snapshot.tripDismissals
+            fresh.keeps = (try? await keeps) ?? snapshot.keeps
             fresh.fetchedAt = Date()
             // A change sent while this was reading: what was read may be from
             // before it. Leave the screen as it is; the read that follows the
@@ -985,6 +990,96 @@ final class CalendarStore {
                 .delete()
                 .in("id", values: ids.map { $0.uuidString.lowercased() })
                 .execute()
+        }
+    }
+
+    // MARK: Waiting on an answer
+
+    // The sidebar's lists: invites to answer, TeamSnap RSVPs, and clashes.
+    // Each answer shows at once and is put back if it doesn't go through.
+
+    /// The member's answer to a Google invite, sent to Google by the website
+    /// (which tells the organizer).
+    func answer(_ item: EventItem, _ answer: InviteAnswer, report: @escaping (String) -> Void) {
+        guard let me else { return }
+        let target = CalendarRules.hideTarget(item.event)
+        let copies = snapshot.events.filter { CalendarRules.hideTarget($0) == target }
+        func set(_ status: (CalEvent) -> String?) {
+            batch {
+                for copy in copies {
+                    mutate(copy.id) { e in
+                        guard let at = e.guests?.firstIndex(where: { $0.email.caseInsensitiveCompare(me) == .orderedSame }),
+                              let now = status(copy) else { return }
+                        e.guests?[at].responseStatus = now
+                    }
+                }
+            }
+        }
+        set { _ in answer.rawValue }
+        send(item.event, "Your answer to “\(item.event.title)” wasn't sent", report, revert: {
+            set { CalendarRules.guestAnswer(me, in: $0) }
+        }) { sid in
+            try await CalendarAPI.post("respond", ["id": sid, "status": answer.rawValue])
+        }
+    }
+
+    /// A kid's TeamSnap RSVP. A no is the kid not going, as the website has it.
+    func rsvp(_ item: EventItem, _ answer: TeamsnapRsvp, report: @escaping (String) -> Void) {
+        let row = item.event
+        let isKids = board.member(row.memberEmail)?.role == .kid
+        mutate(row.id) {
+            $0.teamsnapRsvp = answer
+            if isKids { $0.ownerNotGoing = answer == .notGoing }
+        }
+        send(row, "The RSVP for “\(row.title)” wasn't sent", report, revert: {
+            self.mutate(row.id) {
+                $0.teamsnapRsvp = row.teamsnapRsvp
+                $0.ownerNotGoing = row.ownerNotGoing
+            }
+        }) { sid in
+            try await CalendarAPI.post("rsvp", ["id": sid, "status": answer.rawValue])
+        }
+    }
+
+    /// Two events that clash on purpose: the family's, so they stop warning
+    /// on every device until one of them moves.
+    func keep(_ pair: ConflictPair, report: @escaping (String) -> Void) {
+        guard let x = board.rows[pair.a] ?? snapshot.events.first(where: { $0.id == pair.a }),
+              let y = board.rows[pair.b] ?? snapshot.events.first(where: { $0.id == pair.b }) else { return }
+        let (nx, ny) = (CalendarRules.conflictName(x), CalendarRules.conflictName(y))
+        let (a, b) = nx < ny ? (x, y) : (y, x)
+        let keep = ConflictKeep(
+            memberEmail: pair.member, a: CalendarRules.conflictName(a), b: CalendarRules.conflictName(b),
+            aStart: a.start, bStart: b.start, createdBy: me
+        )
+        board.conflictPairs.removeAll { $0 == pair }
+        snapshot.keeps.append(keep)
+        write(revert: { self.snapshot.keeps.removeAll { $0.id == keep.id } }, failed: {
+            report("“\(x.title)” and “\(y.title)” will still warn: \($0)")
+        }) {
+            try await self.db.from("calendar_conflict_keeps").insert(keep).execute()
+        }
+    }
+
+    private func fetchKeeps() async throws -> [ConflictKeep] {
+        try await db.from("calendar_conflict_keeps").select(ConflictKeep.columns).execute().value
+    }
+
+    /// Send one change to `event` that's already on screen; put it back and
+    /// say why if it doesn't go through. `request` is given the event's id.
+    private func send(
+        _ event: CalEvent, _ failed: String, _ report: @escaping (String) -> Void, revert: @escaping () -> Void,
+        _ request: @escaping (String) async throws -> CalendarAPI.Reply
+    ) {
+        guard !isDemo else { return }
+        sending += 1
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.sending -= 1 }
+            let sid = await self.id(event)
+            await self.part(Sent(), failed, report, revert: revert) { try await request(sid) }
+            self.save()
+            self.refreshSoon()
         }
     }
 

@@ -55,6 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Snapshot.renderList(model: model, to: URL(fileURLWithPath: args[at + 1]))
             exit(0)
         }
+        if let at = args.firstIndex(of: "--render-sidebar"), args.count > at + 1 {
+            Snapshot.renderSidebar(model: model, to: URL(fileURLWithPath: args[at + 1]))
+            exit(0)
+        }
         if let at = args.firstIndex(of: "--render-trip"), args.count > at + 2 {
             Snapshot.renderTrip(model: model, name: args[at + 1], to: URL(fileURLWithPath: args[at + 2]))
             exit(0)

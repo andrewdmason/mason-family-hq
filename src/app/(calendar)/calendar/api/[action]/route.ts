@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { phoneMember } from "@/lib/workouts/phone";
 import { runCalendarSync } from "@/lib/calendar/sync";
 import { setEventRsvp } from "@/lib/calendar/attendance";
+import { answerInvite, isInviteAnswer } from "@/lib/calendar/invites";
 import { suggestPlaces, placeAddress } from "@/lib/calendar/geocoding";
 import { isGoogleMadeRefusal } from "@/lib/calendar/google";
 import { normalizeCaregiver } from "@/lib/calendar/caregivers";
@@ -41,6 +42,7 @@ export const maxDuration = 60;
  *   owner-going   { id, going }                  → { ok, warning? }
  *   duty          { id, duty, state }            → { ok }
  *   rsvp          { id, status }                 → { ok }
+ *   respond       { id, status }                 → { ok }
  *   convert       { id }                         → { ok }
  *   places        { query, session? }            → { suggestions }
  *   place         { placeId, label, session? }   → { location }
@@ -132,6 +134,12 @@ export async function POST(
         const result = await setEventRsvp(id, status);
         if (!("error" in result)) revalidatePath("/calendar");
         return answer(result);
+      }
+      case "respond": {
+        // Your own answer to a Google invite: accepted, tentative or declined.
+        const id = uuid(body.id);
+        if (!id || !isInviteAnswer(body.status)) return bad("Which invite, and what answer?");
+        return answer(await answerInvite(id, me.email as string, body.status));
       }
       case "convert": {
         const id = uuid(body.id);

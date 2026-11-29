@@ -7,6 +7,7 @@ import {
   getEventAttendees,
   getEventDuties,
   getLogisticsHints,
+  getConflictKeeps,
 } from "@/lib/calendar/queries";
 import { CalendarClient } from "@/components/calendar/calendar-client";
 import { SyncTrigger } from "@/components/calendar/sync-trigger";
@@ -17,7 +18,7 @@ export default async function CalendarPage() {
 
   // One round trip for everything that only needs the user id; only the
   // attendee lookup (keyed by event ids) has to wait for a prior result.
-  const [{ data: me }, members, sources, events] = await Promise.all([
+  const [{ data: me }, members, sources, events, conflictKeeps] = await Promise.all([
     supabase
       .from("family_members")
       .select("role, email")
@@ -26,6 +27,7 @@ export default async function CalendarPage() {
     getCalendarMembers(),
     getCalendarSources(),
     getCalendarEvents(),
+    getConflictKeeps(),
   ]);
   // Events are open to every family member, kids included; only calendar setup
   // (Settings) stays with the parents.
@@ -53,6 +55,7 @@ export default async function CalendarPage() {
         goingByEvent={goingByEvent}
         dutiesByEvent={dutiesByEvent}
         logistics={logistics}
+        conflictKeeps={conflictKeeps}
         canManage={canManage}
         currentMemberEmail={currentMemberEmail}
       />

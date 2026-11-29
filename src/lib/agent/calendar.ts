@@ -5,7 +5,7 @@
 // state, TeamSnap RSVP, and what it conflicts with.
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { detectConflictMap } from "@/lib/calendar/conflicts";
+import { detectConflictMap, type ConflictKeep } from "@/lib/calendar/conflicts";
 import { isHomeLocation } from "@/lib/calendar/calendar-utils";
 import type { CalendarEvent, EventDuties } from "@/lib/calendar/types";
 
@@ -55,7 +55,7 @@ export async function loadAgentCalendar(range: {
 }): Promise<AgentCalendarData> {
   const admin = createAdminClient();
 
-  const [evRes, memRes, srcRes, attRes, dutyRes, logRes] = await Promise.all([
+  const [evRes, memRes, srcRes, attRes, dutyRes, logRes, keepRes] = await Promise.all([
     admin
       .from("calendar_events")
       .select(EVENT_COLUMNS)
@@ -79,6 +79,9 @@ export async function loadAgentCalendar(range: {
       .select("home_address")
       .eq("id", 1)
       .maybeSingle(),
+    admin
+      .from("calendar_conflict_keeps")
+      .select("member_email, event_a, event_b, a_start, b_start"),
   ]);
 
   const events = (evRes.data ?? []) as CalendarEvent[];
@@ -130,7 +133,10 @@ export async function loadAgentCalendar(range: {
     duties,
     homeAddress: (logRes.data?.home_address as string | null) ?? null,
     // A kid who isn't going can't clash with anything.
-    conflictMap: detectConflictMap(events.filter((e) => !e.owner_not_going)),
+    conflictMap: detectConflictMap(
+      events.filter((e) => !e.owner_not_going),
+      (keepRes.data ?? []) as ConflictKeep[],
+    ),
   };
 }
 

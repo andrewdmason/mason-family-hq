@@ -1,9 +1,10 @@
 import SwiftUI
 
-// The window's left sidebar: the month to jump by at the top, then the
-// trips to come and the ones the calendar suggests. More lists will join
-// (events waiting for a yes). Shown or hidden with the toolbar's sidebar
-// button or ⌃⌘S, and remembered.
+// The window's left sidebar: the month to jump by at the top, then what's
+// waiting on you (invites and RSVPs to answer, clashes to sort out; each
+// gone when empty), then the trips to come and the ones the calendar
+// suggests. Shown or hidden with the toolbar's sidebar button or ⌃⌘S, and
+// remembered.
 
 struct CalendarSidebar: View {
     /// False for a picture, which can't be drawn inside a scroll view.
@@ -20,6 +21,8 @@ struct CalendarSidebar: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 20) {
             SidebarMonth()
+            SidebarAwaiting()
+            SidebarConflicts()
             SidebarTrips()
         }
         .padding(.horizontal, 10)

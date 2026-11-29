@@ -57,7 +57,7 @@ import {
   toDateKey,
   toLogicalEvents,
 } from "@/lib/calendar/calendar-utils";
-import { detectConflicts } from "@/lib/calendar/conflicts";
+import { detectConflicts, type ConflictKeep } from "@/lib/calendar/conflicts";
 import { isRemote } from "@/lib/calendar/place";
 import { CAREGIVER_COLOR } from "@/lib/calendar/caregivers";
 import {
@@ -112,6 +112,7 @@ export function CalendarClient({
   goingByEvent,
   dutiesByEvent,
   logistics,
+  conflictKeeps,
   canManage,
   currentMemberEmail,
 }: {
@@ -121,6 +122,7 @@ export function CalendarClient({
   goingByEvent: Record<string, string[]>;
   dutiesByEvent: Record<string, EventDuties>;
   logistics: LogisticsHints;
+  conflictKeeps: ConflictKeep[];
   canManage: boolean;
   currentMemberEmail: string | null;
 }) {
@@ -742,8 +744,8 @@ export function CalendarClient({
   // they can't clash with anything. Scan only the events you're actually
   // attending, regardless of whether declined events are currently shown.
   const conflictIds = useMemo(
-    () => detectConflicts(base.events.filter((e) => !isDeclined(e))),
-    [base, isDeclined],
+    () => detectConflicts(base.events.filter((e) => !isDeclined(e)), conflictKeeps),
+    [base, isDeclined, conflictKeeps],
   );
 
   const memberFiltered = useMemo(() => {
