@@ -3,7 +3,7 @@ import SwiftUI
 
 // A Vocab session on screen: the clock and how far along at the top, one
 // question on glass, and after a miss the word laid out to learn from, over
-// the top of it, with a few seconds before there's a way on. It
+// the top of it, typed out for them to read along before there's a way on. It
 // takes over the screen, so there's nothing to wander off to; closing it
 // keeps the session, which picks up where it was.
 
@@ -120,13 +120,14 @@ private struct VocabQuestionView: View {
         // A miss: the word comes up over the question, to be read before going on.
         .overlay {
             if let missed {
-                VocabMissModal(waiting: run.wantsNext && !run.failed,
+                let script = VocabLessonScript(missed, picked: pickedText)
+                VocabMissModal(total: script.total, waiting: run.wantsNext && !run.failed,
                                // (The miss that ends a boss round: on to how it came out.)
                                title: run.failed ? "Try again" : !last ? "Next" : run.boss != nil ? "See how it went" : "Finish",
                                next: { withAnimation(.snappy) { run.advance() } }) {
-                    lesson(missed)
+                    lesson(missed, script)
                 }
-                // Each miss has its own, with its own five seconds.
+                // Each miss has its own, typed afresh.
                 .id(run.shown)
                 .transition(.opacity)
             }
@@ -402,52 +403,59 @@ private struct VocabQuestionView: View {
         }
     }
 
+    /// What they picked, when it was a choice.
+    private var pickedText: String? {
+        if case .choice(let index) = run.picked, question.choices.indices.contains(index) { return question.choices[index] }
+        return nil
+    }
+
     /// After a miss: that it was one, then the word and what it means above
     /// everything else, their pick and why it was wrong in a line, and one
-    /// thing to hold on to for next time.
-    private func lesson(_ feedback: VocabFeedback) -> some View {
+    /// thing to hold on to for next time. All of it typed, in that order.
+    private func lesson(_ feedback: VocabFeedback, _ script: VocabLessonScript) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(run.picked == .dontKnow ? "You didn't know this one" : "Missed", systemImage: "xmark.circle.fill")
+            Label { TypedText(script.heading) } icon: { Image(systemName: "xmark.circle.fill") }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(VocabLook.amberText)
 
             // The thing to remember: the word, and what it means.
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(feedback.title)
+                    TypedText(script.title)
                         .font(.system(.largeTitle, design: .serif).weight(.semibold))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
-                    if let pos = feedback.pos { Text(pos).font(.footnote).italic().foregroundStyle(.secondary) }
+                    if let pos = script.pos { TypedText(pos).font(.footnote).italic().foregroundStyle(.secondary) }
                     Spacer(minLength: 0)
-                    if feedback.isWord { VocabSpeakButton(word: feedback.title) }
+                    if feedback.isWord { VocabSpeakButton(word: feedback.title).typedAppear(script.title) }
                 }
-                Text(feedback.meaning)
+                TypedText(script.meaning)
                     .font(.title2.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
-                if let example = feedback.example {
-                    Text(example)
+                if let example = script.example {
+                    TypedText(example)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                 }
             }
 
-            if !feedback.parts.isEmpty {
+            if !script.parts.isEmpty {
                 VocabFlow(spacing: 6) {
-                    ForEach(feedback.parts, id: \.part) { part in
-                        Text("\(Text(part.part).fontWeight(.semibold)) means \(part.meaning)")
+                    ForEach(script.parts, id: \.self) { part in
+                        TypedText(part)
                             .font(.footnote)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 6)
                             .background(Color.primary.opacity(0.07), in: .capsule)
+                            .typedAppear(part)
                     }
                 }
             }
 
             // What they picked, and why it wasn't it: once, together.
-            if case .choice(let index) = run.picked, question.choices.indices.contains(index) {
-                Text("\(Text("You picked \(question.choices[index]). ").fontWeight(.semibold))\(feedback.chosenWhy ?? "")")
+            if let picked = script.picked {
+                TypedText(picked)
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -457,8 +465,8 @@ private struct VocabQuestionView: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: "lightbulb.fill").foregroundStyle(VocabLook.amber)
                 VStack(alignment: .leading, spacing: 4) {
-                    if !feedback.hook.isEmpty { Text(feedback.hook) }
-                    Text(feedback.tip).foregroundStyle(feedback.hook.isEmpty ? .primary : .secondary)
+                    if let hook = script.hook { TypedText(hook) }
+                    TypedText(script.tip)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -466,8 +474,39 @@ private struct VocabQuestionView: View {
             .font(.subheadline)
             .padding(14)
             .background(VocabLook.amber.opacity(0.13), in: .rect(cornerRadius: 16, style: .continuous))
+            .typedAppear(script.hook ?? script.tip)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A miss's card as it's typed: each line, in reading order.
+private struct VocabLessonScript {
+    let heading: TypedPiece
+    let title: TypedPiece
+    let pos: TypedPiece?
+    let meaning: TypedPiece
+    let example: TypedPiece?
+    let parts: [TypedPiece]
+    let picked: TypedPiece?
+    let hook: TypedPiece?
+    let tip: TypedPiece
+    let total: Double
+
+    init(_ feedback: VocabFeedback, picked choice: String?) {
+        var script = TypeScript()
+        // Typed: what the word means and how it's used, why their pick wasn't it, and what to
+        // hold on to. The rest shows as the typing reaches it (Andrew: typing every part was too slow).
+        heading = script.add(choice == nil ? "You didn't know this one" : "Missed", typed: false)
+        title = script.add(feedback.title, typed: false)
+        pos = feedback.pos.map { script.add($0, typed: false) }
+        meaning = script.add(feedback.meaning)
+        example = feedback.example.map { script.add($0) }
+        parts = feedback.parts.map { script.add([.init(text: $0.part, bold: true), .init(text: " means \($0.meaning)")], typed: false) }
+        picked = choice.map { script.add([.init(text: "You picked \($0). ", bold: true), .init(text: feedback.chosenWhy ?? "")]) }
+        hook = feedback.hook.isEmpty ? nil : script.add(feedback.hook)
+        tip = script.add(feedback.tip, dim: !feedback.hook.isEmpty)
+        total = script.total
     }
 }
 
@@ -488,60 +527,45 @@ struct VocabSpeakButton: View {
 // MARK: - After a miss
 
 /// The missed word, over the question: what it means, why their pick was
-/// wrong and what to try next time. The way on isn't there for the first five
-/// seconds, so it gets read rather than tapped past.
+/// wrong and what to try next time, typed out. The way on isn't there until
+/// the last letter is, so it gets read rather than tapped past.
 private struct VocabMissModal<Lesson: View>: View {
+    /// How long the lesson is to type (VocabLessonScript).
+    let total: Double
     /// They've asked for the next question and it isn't here yet.
     let waiting: Bool
     let title: String
     let next: () -> Void
     @ViewBuilder let lesson: Lesson
-    @State private var opened = Date()
-
-    private static var readFor: Double { 5 }
+    @State private var typed = false
 
     var body: some View {
         ZStack {
             Color.black.opacity(0.5).ignoresSafeArea()
             VStack(spacing: 18) {
                 // As tall as it needs to be; scrolling only when that's more than the screen.
-                ViewThatFits(in: .vertical) {
-                    lesson
-                    ScrollView { lesson }
-                }
-                TimelineView(.periodic(from: opened, by: 0.05)) { timeline in
-                    let left = Self.readFor - timeline.date.timeIntervalSince(opened)
-                    Button(action: next) {
-                        HStack(spacing: 10) {
-                            if waiting {
-                                ProgressView()
-                            } else {
-                                // The five seconds, as a ring going round with what's left inside it.
-                                if left > 0 {
-                                    ZStack {
-                                        Circle().stroke(Color.primary.opacity(0.18), lineWidth: 3)
-                                        Circle()
-                                            .trim(from: 0, to: min(1, max(0, 1 - left / Self.readFor)))
-                                            .stroke(Color.primary.opacity(0.6), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                                            .rotationEffect(.degrees(-90))
-                                        Text("\(Int(left.rounded(.up)))")
-                                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                                            .monospacedDigit()
-                                    }
-                                    .frame(width: 26, height: 26)
-                                    .accessibilityLabel("\(Int(left.rounded(.up))) seconds")
-                                }
-                                Text(title).font(.headline)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
+                Typewriter(total: total, done: $typed) {
+                    ViewThatFits(in: .vertical) {
+                        lesson
+                        ScrollView { lesson }
                     }
-                    .disabled(left > 0 || waiting)
-                    .buttonStyle(.glassProminent)
-                    .tint(TuttlesLook.accent)
-                    .keyboardShortcut(.defaultAction)
                 }
+                Button(action: next) {
+                    HStack(spacing: 10) {
+                        if waiting {
+                            ProgressView()
+                        } else {
+                            Text(title).font(.headline)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                }
+                .disabled(!typed || waiting)
+                .buttonStyle(.glassProminent)
+                .tint(TuttlesLook.accent)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityHint(typed ? "" : "Waits until the card is read")
             }
             .padding(22)
             // Solid, so the question behind doesn't show through what they're reading.

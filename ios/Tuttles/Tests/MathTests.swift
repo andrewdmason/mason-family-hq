@@ -28,6 +28,23 @@ final class MathTests: XCTestCase {
         XCTAssertFalse(MathBank.questions(.lower).contains { $0.type == "comparison" })
     }
 
+    /// Every question has its lesson for after a miss (scripts/math/teach.mts), written for
+    /// it as it is now: a bank imported again with a choice changed needs the lessons run again.
+    func testEveryQuestionHasALesson() {
+        for level in [VocabLevel.lower, .middle] {
+            for q in MathBank.questions(level) {
+                guard let lesson = MathTeach.lesson(q.id) else {
+                    XCTFail("no lesson for \(q.id): run scripts/math/teach.mts")
+                    continue
+                }
+                XCTAssertFalse(lesson.steps.isEmpty, q.id)
+                for (i, choice) in q.choices.enumerated() where i != q.answer {
+                    XCTAssertNotNil(MathTeach.why(q.id, choice: choice), "\(q.id) choice \(i)")
+                }
+            }
+        }
+    }
+
     func testTextSplitsIntoWordsAndMath() {
         XCTAssertEqual(MathText.split("What is $\\frac{3}{4}$ of 20?"), [.words("What is "), .math("\\frac{3}{4}"), .words(" of 20?")])
         XCTAssertEqual(MathText.split("It costs \\$5.50 and \\$2."), [.words("It costs $5.50 and $2.")])

@@ -35,6 +35,8 @@ extension ChatStore {
     /// keeps when it can (fresh, and offline), else Vocab's first screen,
     /// fetched if it isn't in yet.
     func mathGate() async -> MathGate {
+        // For the simulator: straight to a run, today's Vocab or not.
+        if isDemo, CommandLine.arguments.contains("--math-open") { return .open }
         if let local = vocabOpenLocal() { return .from(local.home().overview) }
         if vocab == nil { await refreshVocab() }
         if let local = vocabOpenLocal() { return .from(local.home().overview) }
