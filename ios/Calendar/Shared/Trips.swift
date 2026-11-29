@@ -858,8 +858,18 @@ enum TripPrefill {
         [event.title, event.location ?? "", event.notes ?? ""].joined(separator: "\n")
     }
 
-    private static func matches(_ pattern: String, in text: String, options: NSRegularExpression.Options = []) -> [[String]] {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return [] }
+    // Made once: compiling a pattern costs far more than matching it, and
+    // the calendar reads every event this way each time it's worked out.
+    private static let flightPattern = try! NSRegularExpression(pattern: #"\b([A-Z][A-Z0-9])\s?(\d{1,4})\b"#)
+    private static let airportPattern = try! NSRegularExpression(pattern: #"\b([A-Z]{3})\b"#)
+    private static let confirmationPattern: NSRegularExpression = {
+        let label = #"(?:confirmation(?:\s*(?:code|number|no\.?|#))?|conf(?:\.|irmation)?\s*#|record\s+locator|booking\s+(?:reference|ref\.?|code|number|id)|reservation\s+(?:code|number|no\.?|#|id)|itinerary\s+(?:number|#)|PNR)"#
+        return try! NSRegularExpression(pattern: label + #"\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,15})\b"#, options: [.caseInsensitive])
+    }()
+    private static let phonePattern = try! NSRegularExpression(pattern: #"(\+?\d[\d\s().-]{7,}\d)"#)
+    private static let destinationPattern = try! NSRegularExpression(pattern: #"(?i)\bto\s+([^()\n,]+?)(?:\s*\(|\s*$|,|\s+-\s)"#)
+
+    private static func matches(_ regex: NSRegularExpression, in text: String) -> [[String]] {
         let range = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, range: range).map { match in
             (0..<match.numberOfRanges).map { i in
@@ -870,7 +880,7 @@ enum TripPrefill {
 
     /// "UA 2312" from "Flight to San José (UA 2312)", when the airline is one known.
     static func flightNumber(in text: String) -> (airline: String, code: String, number: String)? {
-        for m in matches(#"\b([A-Z][A-Z0-9])\s?(\d{1,4})\b"#, in: text) {
+        for m in matches(flightPattern, in: text) {
             if let airline = airlines[m[1]], !m[1].allSatisfy(\.isNumber) { return (airline, m[1], m[2]) }
         }
         return nil
@@ -879,7 +889,7 @@ enum TripPrefill {
     /// Airport codes in the order they're written.
     static func airportCodes(in text: String) -> [String] {
         var seen: [String] = []
-        for m in matches(#"\b([A-Z]{3})\b"#, in: text) where airports[m[1]] != nil && !seen.contains(m[1]) {
+        for m in matches(airportPattern, in: text) where airports[m[1]] != nil && !seen.contains(m[1]) {
             seen.append(m[1])
         }
         return seen
@@ -887,9 +897,7 @@ enum TripPrefill {
 
     /// The code after "Confirmation", "Record locator", "Booking reference", "PNR".
     static func confirmation(in text: String) -> String? {
-        let label = #"(?:confirmation(?:\s*(?:code|number|no\.?|#))?|conf(?:\.|irmation)?\s*#|record\s+locator|booking\s+(?:reference|ref\.?|code|number|id)|reservation\s+(?:code|number|no\.?|#|id)|itinerary\s+(?:number|#)|PNR)"#
-        let pattern = label + #"\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,15})\b"#
-        for m in matches(pattern, in: text, options: [.caseInsensitive]) {
+        for m in matches(confirmationPattern, in: text) {
             let code = m[1]
             // A word that happens to follow the label ("Confirmation number is…") isn't a code.
             if code.contains(where: \.isNumber) || code == code.uppercased() { return code.uppercased() }
@@ -898,13 +906,21 @@ enum TripPrefill {
     }
 
     static func phone(in text: String) -> String? {
-        matches(#"(\+?\d[\d\s().-]{7,}\d)"#, in: text).first.map { $0[1].trimmingCharacters(in: .whitespaces) }
+        matches(phonePattern, in: text).first.map { $0[1].trimmingCharacters(in: .whitespaces) }
     }
 
     /// Whether a word or phrase is in the text as words: "inn" isn't in "dinner".
+    /// (A literal search, not a pattern: this runs for every word on every event.)
     private static func has(_ word: String, in text: String) -> Bool {
-        let escaped = NSRegularExpression.escapedPattern(for: word)
-        return text.range(of: "(?<![a-z])\(escaped)(?![a-z])", options: .regularExpression) != nil
+        func letter(_ u: UInt16) -> Bool { u >= 0x61 && u <= 0x7A }
+        var from = text.startIndex
+        while from < text.endIndex, let found = text.range(of: word, options: .literal, range: from..<text.endIndex) {
+            let before = found.lowerBound > text.startIndex && letter(text.utf16[text.utf16.index(before: found.lowerBound)])
+            let after = found.upperBound < text.endIndex && letter(text.utf16[found.upperBound])
+            if !before && !after { return true }
+            from = text.index(after: found.lowerBound)
+        }
+        return false
     }
 
     /// What kind of piece an event looks like.
@@ -942,7 +958,7 @@ enum TripPrefill {
 
     /// A destination from "Flight to San José" or "Train to London".
     private static func destination(in title: String) -> String? {
-        guard let m = matches(#"(?i)\bto\s+([^()\n,]+?)(?:\s*\(|\s*$|,|\s+-\s)"#, in: title).first else { return nil }
+        guard let m = matches(destinationPattern, in: title).first else { return nil }
         let place = m[1].trimmingCharacters(in: .whitespaces)
         return place.isEmpty ? nil : place
     }

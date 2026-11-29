@@ -417,7 +417,7 @@ enum CalendarRules {
         for list in byMember.values {
             let sorted = list.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
             for i in sorted.indices {
-                for j in sorted.indices where j > i {
+                for j in sorted.indices[(i + 1)...] {
                     if sorted[j].start >= sorted[i].end { break }
                     ids.insert(sorted[i].id)
                     ids.insert(sorted[j].id)

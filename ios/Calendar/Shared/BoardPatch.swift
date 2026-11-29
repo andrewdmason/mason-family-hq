@@ -1,0 +1,77 @@
+import Foundation
+
+extension Board {
+    /// The board with `events` in place of the rows it was built from, at
+    /// once and without working the whole calendar out again: an edited row
+    /// takes its new times, title and day, a deleted one goes, and a new one
+    /// (or one put back) comes in. What depends on the rest of the calendar
+    /// (conflicts, which rows are one event, days away, suggestions) stays
+    /// as it was until `Board.build` catches up, a moment later.
+    mutating func patch(
+        events: [CalEvent], going: [UUID: [String]], me: String?, in calendar: Calendar = .current
+    ) {
+        let was = rows
+        let now = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        rows = now
+        let colors = Dictionary(members.map { ($0.email, $0.color) }, uniquingKeysWith: { a, _ in a })
+        func color(_ e: CalEvent) -> String {
+            let owner = e.driveSourceEventID.flatMap { now[$0]?.memberEmail } ?? e.memberEmail
+            return colors[owner] ?? CalendarRules.hashColor(owner)
+        }
+        func zone(_ e: CalEvent) -> TimeZone? { e.allDay ? nil : CalendarRules.zone(at: e.start, away: away) }
+        func day(_ e: CalEvent, _ zone: TimeZone?) -> Day {
+            var local = calendar
+            if let zone { local.timeZone = zone }
+            return CalendarRules.day(of: e, in: local)
+        }
+
+        var changed = false
+        var kept: [EventItem] = []
+        kept.reserveCapacity(items.count)
+        for var item in items {
+            guard let row = now[item.id] else {
+                changed = true
+                continue
+            }
+            if row != item.event {
+                item.event = row
+                item.zone = zone(row)
+                item.day = day(row, item.zone)
+                item.color = color(row)
+                changed = true
+            }
+            kept.append(item)
+        }
+
+        let order = Dictionary(members.enumerated().map { ($1.email, $0) }, uniquingKeysWith: { a, _ in a })
+        for row in events where was[row.id] == nil {
+            let source = row.sourceID.flatMap { sources[$0] }
+            let owned = sources.values.filter { $0.isActive && $0.memberEmail == row.memberEmail }.count
+            let attendees = (going[row.id] ?? [])
+                .filter { $0 != row.memberEmail && order[$0] != nil }
+                .sorted { (order[$0] ?? 0) < (order[$1] ?? 0) }
+            let at = zone(row)
+            kept.append(EventItem(
+                event: row,
+                day: day(row, at),
+                zone: at,
+                attendees: attendees,
+                color: color(row),
+                label: CalendarRules.calendarLabel(row, source: source, activeSourcesOfOwner: owned),
+                sourceName: source?.name,
+                hidden: CalendarRules.isHidden(row, source: source),
+                involved: CalendarRules.isInvolved(me, in: row, attendees: attendees, duties: nil),
+                isTeamsnap: row.sourceType == .teamsnap
+            ))
+            changed = true
+        }
+
+        guard changed else { return }
+        items = kept.sorted { a, b in
+            let (sa, sb) = (CalendarRules.blockStart(a.event), CalendarRules.blockStart(b.event))
+            if sa != sb { return sa < sb }
+            return a.event.title < b.event.title
+        }
+        byDay = Dictionary(grouping: items, by: \.day)
+    }
+}
