@@ -173,6 +173,7 @@ struct EventCard: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     titleRow
+                    tripRow
                     divider
                     if editable { whenRows } else if let item { lockedWhen(item.event) }
                     whereRows
@@ -446,13 +447,39 @@ struct EventCard: View {
         divider
     }
 
+    /// "Part of Costa Rica ›", to the trip's page, on a booking of one.
+    @ViewBuilder
+    private var tripRow: some View {
+        if let item, !isNew, let trip = store.board.trips.first(where: { view in
+            view.trip.pieces.contains { p in
+                p.eventID == item.id || (p.eventGoogleID != nil && p.eventGoogleID == item.event.googleEventID)
+            }
+        }) {
+            Button {
+                nav.showTrip(trip.id)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "suitcase.fill").font(.footnote).foregroundStyle(CalendarStyle.olive)
+                    Text("Part of \(trip.trip.name)").font(.subheadline.weight(.medium))
+                    Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                }
+                .padding(.leading, 17)
+                .padding(.bottom, 10)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(CalendarStyle.accent)
+            .disabled(changed)
+        }
+    }
+
     /// "Fri, Nov 20", with the day it ends on when that's another one.
     private var dateText: String {
         let event = draft.event
         let style = Date.FormatStyle(timeZone: clock.timeZone).weekday(.abbreviated).month(.abbreviated).day()
         let sameYear = clock.isDate(event.start, equalTo: Date(), toGranularity: .year)
         func words(_ date: Date) -> String { date.formatted(sameYear ? style : style.year()) }
-        if !event.allDay, Day(event.end, in: clock) != Day(event.start, in: clock) { return "\(words(event.start)) → \(words(event.end))" }
+        if Day(event.end, in: clock) != Day(event.start, in: clock) { return "\(words(event.start)) → \(words(event.end))" }
         return words(event.start)
     }
 

@@ -51,6 +51,10 @@ struct EventItem: Identifiable, Hashable, Sendable {
 
     var id: UUID { event.id }
 
+    /// Whether a trip's band (or a suggestion's) says it, so the day doesn't:
+    /// a trip's stay, or a bar folded into the band.
+    var inBand: Bool { tripStay || foldedInto != nil }
+
     /// Whether it's drawn as a bar across its days.
     var isBar: Bool { through != nil }
 
@@ -439,7 +443,7 @@ struct DayLayout: Sendable {
         day: Day, board: Board, shown: [Member], me: String?, showHidden: Bool, bars: Bool = false,
         in calendar: Calendar = .current
     ) -> DayLayout {
-        let items = board.events(on: day, showHidden: showHidden).filter { !bars || (!$0.isBar && !$0.tripStay) }
+        let items = board.events(on: day, showHidden: showHidden).filter { !$0.inBand && (!bars || !$0.isBar) }
         let timed = items.filter { !$0.event.allDay }
         let members = order(shown, me: me)
 
