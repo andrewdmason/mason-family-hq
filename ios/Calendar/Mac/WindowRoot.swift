@@ -122,6 +122,7 @@ struct CalendarWindow: View {
                 }
             }
 
+            .confirmsTripDelete(model)
             .confirmationDialog(
                 "This is a repeating event", isPresented: Binding(get: { window.pending != nil }, set: { if !$0 { window.pending = nil } }),
                 titleVisibility: .visible, presenting: window.pending
@@ -243,6 +244,20 @@ struct SettingsView: View {
                     }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
+                    .contentShape(.rect)
+                    .contextMenu {
+                        if member.email != model.me {
+                            let hidden = prefs.hidden.contains(member.email)
+                            Button(hidden ? "Show \(member.firstName)" : "Hide \(member.firstName)", systemImage: hidden ? "eye" : "eye.slash") {
+                                if hidden { prefs.hidden.remove(member.email) } else { prefs.hidden.insert(member.email) }
+                            }
+                            Divider()
+                        }
+                        Button("Move Up", systemImage: "chevron.up") { move(members, index, -1) }
+                            .disabled(index == 0)
+                        Button("Move Down", systemImage: "chevron.down") { move(members, index, 1) }
+                            .disabled(index == members.count - 1)
+                    }
                 }
             }
             Section("Hidden events") {
@@ -257,6 +272,10 @@ struct SettingsView: View {
                         }
                         Spacer()
                         Button("Show") { store.unhide([hide]) { model.window.report($0) } }
+                    }
+                    .contentShape(.rect)
+                    .contextMenu {
+                        Button("Show Again", systemImage: "eye") { store.unhide([hide]) { model.window.report($0) } }
                     }
                 }
             }

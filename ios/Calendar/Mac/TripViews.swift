@@ -329,6 +329,7 @@ private struct TripBand: View {
         }
         .contentShape(.rect)
         .onTapGesture { model.window.openTripCard(subject, anchor: TripAnchor.band(subject)) }
+        .contextMenu { TripMenu(view: view, anchor: TripAnchor.band(subject)) }
         .foldedEventCards(trip.id.uuidString)
         .help(help(parts))
     }
@@ -486,6 +487,7 @@ private struct SuggestionBand: View {
         }
         .contentShape(.rect)
         .onTapGesture { model.window.openTripCard(subject, anchor: TripAnchor.band(subject)) }
+        .contextMenu { SuggestionMenu(suggestion: suggestion, anchor: TripAnchor.band(subject)) }
         .foldedEventCards(suggestion.key)
         .help("\(suggestion.name)? · \(suggestion.reason)")
     }
@@ -536,6 +538,13 @@ struct SidebarTrips: View {
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 2)
+            .contentShape(.rect)
+            .contextMenu {
+                Button("New Trip…", systemImage: "plus") {
+                    model.window.closeTripCard()
+                    model.window.newTrip = Trip(name: "", start: today, end: today.adding(days: 2), travelers: model.me.map { [$0] } ?? [])
+                }
+            }
 
             if upcoming.isEmpty && board.suggestions.isEmpty {
                 Text("No trips coming up. Make one for a vacation or a tournament weekend, and the calendar keeps track of what's booked.")
@@ -555,6 +564,12 @@ struct SidebarTrips: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    switch entry {
+                    case .trip(let view): TripMenu(view: view, anchor: TripAnchor.row(subject))
+                    case .suggestion(let s): SuggestionMenu(suggestion: s, anchor: TripAnchor.row(subject))
+                    }
+                }
                 .tripCard(TripAnchor.row(subject), edge: .trailing)
             }
         }
@@ -719,6 +734,7 @@ struct SuggestionCard: View {
                 ForEach(list) { item in
                     Button { show(item) } label: { BecauseLine(item: item) }
                         .buttonStyle(.plain)
+                        .contextMenu { EventMenu(item: item, actions: model.window.eventMenuAway(model: model)) }
                         .help("\(item.event.title)\(item.event.location.map { " · \($0)" } ?? ""). Show it on the calendar.")
                 }
                 if items.count > shown {
@@ -1076,6 +1092,7 @@ struct TripDetails: View {
                     }
                     .buttonStyle(.plain)
                     .help("Also these days: open it")
+                    .contextMenu { EventMenu(item: item, actions: model.window.eventMenuAway(model: model)) }
                 }
             }
             .padding(.top, 2)
@@ -1161,6 +1178,17 @@ struct TripDetails: View {
                     .foregroundStyle(.tertiary)
                     .help("Remove")
                 }
+                .contentShape(.rect)
+                .contextMenu {
+                    Button(item.done ? "Mark Not Done" : "Mark Done", systemImage: item.done ? "circle" : "checkmark.circle") {
+                        var i = item
+                        i.done.toggle()
+                        store.saveItem(i, report: report)
+                    }
+                    Button("Copy", systemImage: "doc.on.doc") { EventMenu.copy(item.title) }
+                    Divider()
+                    Button("Remove", systemImage: "trash", role: .destructive) { store.deleteItem(item, report: report) }
+                }
             }
             TextField("Add to the list: dog sitter, registration…", text: $newItem)
                 .textFieldStyle(.glass)
@@ -1217,39 +1245,7 @@ private struct SlotRow: View {
             }
             Spacer(minLength: 6)
             Menu {
-                if case .planned(let piece) = slot.state {
-                    Button("Mark “\(piece.displayTitle)” Booked", systemImage: "checkmark") {
-                        var booked = piece
-                        booked.booked = true
-                        store.savePiece(booked, report: report)
-                    }
-                    Divider()
-                }
-                Button("From the Calendar…", systemImage: "calendar") { model.window.attaching = trip.id }
-                if case .night(let day) = slot.kind {
-                    Button("Add a Stay…", systemImage: "bed.double.fill") {
-                        var stay = TripEditing.blank(.stay, trip: trip, on: day, leg: nil, for: slot.travelers)
-                        // For all the nights in the row.
-                        if slots.count > 1, let out = stay.end {
-                            stay.end = out.addingTimeInterval(Double(slots.count - 1) * 86_400)
-                        }
-                        model.window.piece = PieceEdit(piece: stay, isNew: true)
-                    }
-                    Button("Staying with Family or Friends", systemImage: "house.fill") {
-                        if let p = TripEditing.withFamily(slot, view: view) { store.savePiece(p, report: report) }
-                    }
-                } else {
-                    let day = TripFormat.day(of: slot, in: view)
-                    Button("Add a Flight…", systemImage: "airplane") {
-                        model.window.piece = PieceEdit(piece: TripEditing.blank(.flight, trip: trip, on: day, leg: slot.leg, for: slot.travelers), isNew: true)
-                    }
-                    Button("Add Other Travel…", systemImage: "tram.fill") {
-                        model.window.piece = PieceEdit(piece: TripEditing.blank(.train, trip: trip, on: day, leg: slot.leg, for: slot.travelers), isNew: true)
-                    }
-                    Button("We're Driving", systemImage: "car.fill") {
-                        store.savePieces(TripEditing.driving(slot, view: view), report: report)
-                    }
-                }
+                ways
             } label: {
                 Text("Sort Out")
             }
@@ -1260,6 +1256,47 @@ private struct SlotRow: View {
         }
         .padding(10)
         .background(CalendarStyle.amber.opacity(0.11), in: .rect(cornerRadius: 12, style: .continuous))
+        .contentShape(.rect)
+        .contextMenu { ways }
+    }
+
+    /// The ways to close the slot: Sort Out's menu, and the row's right-click.
+    @ViewBuilder
+    private var ways: some View {
+        let trip = view.trip
+        if case .planned(let piece) = slot.state {
+            Button("Mark “\(piece.displayTitle)” Booked", systemImage: "checkmark") {
+                var booked = piece
+                booked.booked = true
+                store.savePiece(booked, report: report)
+            }
+            Divider()
+        }
+        Button("From the Calendar…", systemImage: "calendar") { model.window.attaching = trip.id }
+        if case .night(let day) = slot.kind {
+            Button("Add a Stay…", systemImage: "bed.double.fill") {
+                var stay = TripEditing.blank(.stay, trip: trip, on: day, leg: nil, for: slot.travelers)
+                // For all the nights in the row.
+                if slots.count > 1, let out = stay.end {
+                    stay.end = out.addingTimeInterval(Double(slots.count - 1) * 86_400)
+                }
+                model.window.piece = PieceEdit(piece: stay, isNew: true)
+            }
+            Button("Staying with Family or Friends", systemImage: "house.fill") {
+                if let p = TripEditing.withFamily(slot, view: view) { store.savePiece(p, report: report) }
+            }
+        } else {
+            let day = TripFormat.day(of: slot, in: view)
+            Button("Add a Flight…", systemImage: "airplane") {
+                model.window.piece = PieceEdit(piece: TripEditing.blank(.flight, trip: trip, on: day, leg: slot.leg, for: slot.travelers), isNew: true)
+            }
+            Button("Add Other Travel…", systemImage: "tram.fill") {
+                model.window.piece = PieceEdit(piece: TripEditing.blank(.train, trip: trip, on: day, leg: slot.leg, for: slot.travelers), isNew: true)
+            }
+            Button("We're Driving", systemImage: "car.fill") {
+                store.savePieces(TripEditing.driving(slot, view: view), report: report)
+            }
+        }
     }
 
     private var report: (String) -> Void { { model.window.report($0) } }
@@ -1320,6 +1357,32 @@ private struct PieceRow: View {
         }
         .contentShape(.rect)
         .onTapGesture { model.window.piece = PieceEdit(piece: piece, isNew: false) }
+        .contextMenu { menu }
+    }
+
+    /// Open it, mark it booked or not, copy its code, show its event, remove it.
+    @ViewBuilder
+    private var menu: some View {
+        let window = model.window
+        Button("Edit…", systemImage: "pencil") { window.piece = PieceEdit(piece: piece, isNew: false) }
+        Button(piece.booked ? "Mark Not Booked" : "Mark Booked", systemImage: piece.booked ? "circle" : "checkmark") {
+            var changed = piece
+            changed.booked.toggle()
+            store.savePiece(changed) { window.report($0) }
+        }
+        if let item = piece.eventID.flatMap({ store.board.item($0) }) {
+            Button("Show on Calendar", systemImage: "calendar") {
+                window.eventMenuAway(model: model).open(item, false)
+            }
+        }
+        if let code = piece.confirmation, !code.isEmpty {
+            Divider()
+            Button("Copy Confirmation Code", systemImage: "doc.on.doc") { EventMenu.copy(code) }
+        }
+        Divider()
+        Button("Remove from Trip", systemImage: "trash", role: .destructive) {
+            store.deletePiece(piece) { window.report($0) }
+        }
     }
 
     private var description: String { TripFormat.detail(piece) }
@@ -1690,6 +1753,13 @@ private struct LinkedEvent: View {
         }
         .padding(10)
         .background(CalendarStyle.card.opacity(0.62), in: .rect(cornerRadius: 12, style: .continuous))
+        .contentShape(.rect)
+        .contextMenu {
+            Button("Read the Event", systemImage: "text.alignleft") { reading = true }
+            if canLeave { Button("Show on Calendar", systemImage: "calendar", action: show) }
+            Divider()
+            Button("Unlink from Event", systemImage: "link.badge.minus", action: unlink)
+        }
     }
 
     /// The event as it came: when, where, and the notes the details were read from.
@@ -1796,6 +1866,16 @@ struct AppletTripLine: View {
             }
             .buttonStyle(.plain)
             .help("Open the trip")
+            .contextMenu {
+                Button("Open in Calendar", systemImage: "macwindow") {
+                    model.window.day = trip.contains(today) ? today : trip.start
+                    model.showWindow()
+                    model.showTrip(trip.id, after: 0.6)
+                }
+                if let code = next(view)?.confirmation, !code.isEmpty {
+                    Button("Copy Confirmation Code", systemImage: "doc.on.doc") { EventMenu.copy(code) }
+                }
+            }
             Rectangle().fill(CalendarStyle.line).frame(height: 1)
         }
     }

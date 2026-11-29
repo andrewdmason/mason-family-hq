@@ -795,6 +795,22 @@ is whoever signs in.
     draws a trip's panel, the Trips list, its band and the applet's line into
     that folder without opening anything. `--trip <name>` opens a trip's
     panel at launch, and `--trips` drops the list open.
+- **Right-click menus** (`ContextMenus.swift`) are the same wherever a thing
+  is drawn. An event, anywhere (a card, a family line or pin, an all-day chip
+  or bar, a row in the applet, an event listed in a trip): Open, Join, Open in
+  Maps, Show its trip, the RSVP or who's going, Copy (its words to the
+  clipboard, and the event to paste), Copy Link and Address, Duplicate, Hide,
+  Delete…. A drive's menu is its event's, less what would change it. A day
+  (empty grid, which knows the half hour under the pointer, a day's name, the
+  sidebar's and the applet's month): New Event there, Paste the copied event
+  there, Show the Day or its Week, Go to Today. A trip's band or row: Open,
+  Edit, Add to the Plan, Go to its first day, Copy, Delete Trip…; a suggested
+  one's: Show Why, Make a Trip, Not a Trip. A trip's bookings, open slots
+  (Sort Out's choices) and list items have theirs too, as do Settings' people
+  and hidden events. Nothing a menu can't undo happens at once: Delete… opens
+  the event's card with its delete question up, and Delete Trip… asks.
+  Pasting a TeamSnap or feed event puts the copy on your own calendar; a copy
+  doesn't repeat and has no RSVP or drives.
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a
   popover off whatever was clicked (or beside the applet): a draft until its ✓
   (⌘Return; Return in a new event's title). What it asks (discard, this one or

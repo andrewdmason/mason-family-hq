@@ -70,6 +70,9 @@ struct CardRequest: Identifiable, Equatable {
     var itemID: UUID?
     /// The event as the card opens on it.
     var draft: CardDraft
+    /// Opened from Delete… in a right-click menu: the card asks whether to
+    /// delete it straight away.
+    var deleting = false
 
     static func == (a: CardRequest, b: CardRequest) -> Bool { a.id == b.id }
 }
@@ -141,6 +144,8 @@ final class WindowState {
     var attaching: UUID?
     /// A trip's name, days and travelers being changed.
     var editTrip: Trip?
+    /// A trip whose delete, from its right-click menu, is being asked about.
+    var deletingTrip: UUID?
 
     /// A trip dialog is up: a new trip, a trip being edited, a piece, attaching.
     var hasTripDialog: Bool { newTrip != nil || editTrip != nil || piece != nil || attaching != nil }
@@ -170,13 +175,14 @@ final class WindowState {
         closeTripDialog()
     }
 
-    func open(_ item: EventItem, anchor: String, in store: CalendarStore) {
+    /// `deleting`: with the card asking whether to delete it.
+    func open(_ item: EventItem, anchor: String, in store: CalendarStore, deleting: Bool = false) {
         closeTripCard()
         peek = nil
         ghost = nil
         let opened = store.board.opened(item)
         cardAnchor = anchor
-        card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened))
+        card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting)
     }
 
     /// A new event on `member`'s calendar, its card hanging off a block
@@ -316,6 +322,9 @@ final class AppModel {
     @ObservationIgnored var quitCompletely: () -> Void = {}
     /// ⌃⌥Space couldn't be taken: another app has it.
     var shortcutTaken = false
+    /// The event last copied from a right-click, to paste on a day or a
+    /// time from the window's or the applet's menus.
+    var copied: CopiedEvent?
 
     @ObservationIgnored private var lastUser: UUID?
     @ObservationIgnored private var lastSync = Date.distantPast
