@@ -354,7 +354,7 @@ private struct EntryPreview: View {
                     .fill(CalendarStyle.muted(holder?.color ?? CalendarRules.familyColor))
                     .frame(width: 4)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(entry.title.isEmpty ? "New event" : entry.title)
+                    Text.starred(entry.starred, entry.title.isEmpty ? "New event" : entry.title, size: 11)
                         .font(.system(size: 15, weight: .semibold, design: .serif))
                         .foregroundStyle(entry.title.isEmpty ? .secondary : .primary)
                         .lineLimit(2)
@@ -767,7 +767,7 @@ struct AgendaList: View {
                     open(row.item)
                 } label: {
                     HStack(spacing: 6) {
-                        Text(row.item.title)
+                        Text.starred(store.isStarred(row.item), row.item.title)
                             .font(.system(size: 12, weight: row.mine ? .semibold : .regular))
                             .foregroundStyle(CalendarStyle.ink(row.item.color))
                             .lineLimit(1)
@@ -795,6 +795,7 @@ private struct MineRow: View {
     let row: Agenda.Row
     /// Tomorrow's: an outline, not yet filled in.
     let hollow: Bool
+    @Environment(CalendarStore.self) private var store
 
     var body: some View {
         let item = row.item
@@ -816,7 +817,7 @@ private struct MineRow: View {
             .frame(width: 4)
             VStack(alignment: .leading, spacing: 1.5) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(item.title)
+                    Text.starred(store.isStarred(item), item.title, size: 9.5)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(row.over ? .secondary : .primary)
                         .strikethrough(item.hidden && !item.hiddenByMe)
@@ -857,10 +858,11 @@ private struct MineRow: View {
 /// do, in that person's colour, with its time in brackets after it.
 private struct TheirRow: View {
     let row: Agenda.Row
+    @Environment(CalendarStore.self) private var store
 
     var body: some View {
         let item = row.item
-        let title = Text(item.title)
+        let title = Text.starred(store.isStarred(item), item.title)
             .foregroundStyle(row.over ? AnyShapeStyle(.tertiary) : AnyShapeStyle(CalendarStyle.ink(item.color)))
         let time = Text("  (\(MacStyle.compactClock(item.event.start, in: item.calendar())))")
             .font(.system(size: 10.5, design: .rounded))

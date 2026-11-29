@@ -16,7 +16,8 @@ import Foundation
 /// - the family: a first name is someone going, "for Oscar" puts it on
 ///   Oscar's calendar;
 /// - repeating: "every day", "every weekday", "every week", "every tuesday",
-///   "every other week", "every month", "every year", and "until dec 15".
+///   "every other week", "every month", "every year", and "until dec 15";
+/// - a star: `*` on its own or at either end of a word, or "starred".
 struct QuickEntry: Equatable, Sendable {
     var title = ""
     var start: Date
@@ -28,6 +29,8 @@ struct QuickEntry: Equatable, Sendable {
     /// Whose calendar it goes on, when the line says ("for Oscar").
     var holder: String?
     var repeats: Repeat?
+    /// Starred as it's made.
+    var starred = false
 
     /// What the line is read against.
     struct Context: Sendable {
@@ -55,6 +58,7 @@ struct QuickEntry: Equatable, Sendable {
         )
         draft.repeats = repeats
         draft.going = going.filter { $0 != holder }
+        draft.starred = starred
         return draft
     }
 
@@ -62,6 +66,10 @@ struct QuickEntry: Equatable, Sendable {
         var scan = Scan(line)
         let calendar = context.calendar
         let today = Day(context.now, in: calendar)
+
+        // A star, first: it's nothing else's, and a place reads to the end.
+        var starred = false
+        while scan.take(#"(?<!\S)\*+|\*+(?!\S)|\bstarred\b"#) != nil { starred = true }
 
         // How it repeats, and until when.
         var repeats: Repeat?
@@ -186,6 +194,7 @@ struct QuickEntry: Equatable, Sendable {
         entry.going = going
         entry.holder = holder
         entry.repeats = repeats
+        entry.starred = starred
         return entry
     }
 }

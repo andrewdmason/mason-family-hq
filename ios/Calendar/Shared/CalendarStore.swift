@@ -235,6 +235,7 @@ final class CalendarStore {
             async let trips = fetchTrips()
             async let dismissals = fetchTripDismissals()
             async let keeps = fetchKeeps()
+            async let stars = fetchStars()
             var fresh = CalendarSnapshot()
             fresh.members = try await members
             fresh.sources = try await sources
@@ -246,6 +247,7 @@ final class CalendarStore {
             fresh.trips = (try? await trips) ?? snapshot.trips
             fresh.tripDismissals = (try? await dismissals) ?? snapshot.tripDismissals
             fresh.keeps = (try? await keeps) ?? snapshot.keeps
+            fresh.stars = (try? await stars) ?? snapshot.stars
             fresh.fetchedAt = Date()
             // A change sent while this was reading: what was read may be from
             // before it. Leave the screen as it is; the read that follows the
@@ -274,6 +276,7 @@ final class CalendarStore {
             offline = false
             loaded = true
             save()
+            settleStars()
             await loadPhotos()
         } catch {
             offline = true
@@ -624,6 +627,7 @@ final class CalendarStore {
         let local = event.id
         if !draft.going.isEmpty { snapshot.going[local] = draft.going }
         if !draft.duties.isEmpty { snapshot.duties[local] = draft.duties }
+        if draft.starred { star(event, report: report) }
         release(shown)
         guard !isDemo, let making = creating[local], !(draft.going.isEmpty && draft.duties.isEmpty) else { return }
         sending += 1
@@ -1080,6 +1084,137 @@ final class CalendarStore {
             await self.part(Sent(), failed, report, revert: revert) { try await request(sid) }
             self.save()
             self.refreshSoon()
+        }
+    }
+
+    // MARK: Stars
+
+    // A star, like a hide, is the member's own: written straight to Supabase
+    // under their sign-in, shown at once and put back if it fails.
+
+    /// The events the member has starred, by name.
+    var starNames: Set<String> { Stars.names(of: snapshot.stars) }
+
+    /// Whether the event (a drive's own event, for a drive) is starred.
+    func isStarred(_ item: EventItem) -> Bool { isStarred(board.opened(item).event) }
+
+    func isStarred(_ event: CalEvent) -> Bool {
+        let names = starNames
+        if Stars.isStarred(event, starred: names) { return true }
+        // Made here a moment ago: its star is under the website's id for it.
+        return serverIDs[event.id].map { names.contains($0.uuidString.lowercased()) } ?? false
+    }
+
+    func isStarred(_ trip: Trip) -> Bool { Stars.isStarred(trip, me: me, stars: snapshot.stars) }
+
+    /// The sidebar's list of what's starred.
+    func starredList(now: Date = Date(), today: Day = .today()) -> [StarredEntry] {
+        board.starred(names: starNames, isStarred: { self.isStarred($0) }, now: now, today: today)
+    }
+
+    /// Star the event, or take its star away.
+    func toggleStar(_ item: EventItem, report: @escaping (String) -> Void) {
+        let event = board.opened(item).event
+        guard !event.isDrive else { return }
+        if isStarred(event) { unstar(event, report: report) } else { star(event, report: report) }
+    }
+
+    /// One occurrence only, of a repeating event: its own Google id. A new
+    /// event's star waits for the website's id for it.
+    private func star(_ event: CalEvent, report: @escaping (String) -> Void) {
+        let star = EventStar(target: CalendarRules.hideTarget(event))
+        snapshot.stars.append(star)
+        let making = creating[event.id]
+        write(revert: { self.snapshot.stars.removeAll { $0.id == star.id } }, failed: {
+            report("“\(event.title)” wasn't starred: \($0)")
+        }) {
+            var row = star
+            if let making {
+                // Not made after all: the event is gone, and its star with it.
+                guard let real = await making.value else {
+                    self.snapshot.stars.removeAll { $0.id == star.id }
+                    return
+                }
+                row.target = real.uuidString.lowercased()
+                if let at = self.snapshot.stars.firstIndex(where: { $0.id == star.id }) {
+                    self.snapshot.stars[at].target = row.target
+                }
+            }
+            try await self.db.from("calendar_stars").insert(row).execute()
+        }
+    }
+
+    private func unstar(_ event: CalEvent, report: @escaping (String) -> Void) {
+        var names = Set(Stars.names(event))
+        if let real = serverIDs[event.id] { names.insert(real.uuidString.lowercased()) }
+        let removed = snapshot.stars.filter { $0.target.map(names.contains) ?? false }
+        guard !removed.isEmpty else { return }
+        let ids = Set(removed.map(\.id))
+        snapshot.stars.removeAll { ids.contains($0.id) }
+        write(revert: { self.snapshot.stars += removed }, failed: {
+            report("“\(event.title)” is still starred: \($0)")
+        }) {
+            try await self.db.from("calendar_stars")
+                .delete()
+                .in("id", values: ids.map { $0.uuidString.lowercased() })
+                .execute()
+        }
+    }
+
+    /// Star a trip, or unstar it, for this member: it sticks, whoever's going.
+    func setStar(_ trip: Trip, _ on: Bool, report: @escaping (String) -> Void) {
+        let before = snapshot.stars
+        let failed: (String) -> Void = { report("“\(trip.name)” \(on ? "wasn't starred" : "is still starred"): \($0)") }
+        if let at = snapshot.stars.firstIndex(where: { $0.tripID == trip.id }) {
+            guard snapshot.stars[at].starred != on else { return }
+            snapshot.stars[at].starred = on
+            let id = snapshot.stars[at].id
+            write(revert: { self.snapshot.stars = before }, failed: failed) {
+                try await self.db.from("calendar_stars")
+                    .update(["starred": on])
+                    .eq("id", value: id.uuidString.lowercased())
+                    .execute()
+            }
+        } else {
+            guard isStarred(trip) != on else { return }
+            let star = EventStar(tripID: trip.id, starred: on)
+            snapshot.stars.append(star)
+            write(revert: { self.snapshot.stars = before }, failed: failed) {
+                try await self.db.from("calendar_stars").insert(star).execute()
+            }
+        }
+    }
+
+    private func fetchStars() async throws -> [EventStar] {
+        try await db.from("calendar_stars").select(EventStar.columns).execute().value
+    }
+
+    /// A star made with a new event is under its row's id; once the event
+    /// has a Google id, that's the name that lasts a re-sync. A second star
+    /// on the same event is dropped.
+    private func settleStars() {
+        let moves = Stars.settled(snapshot.stars, events: snapshot.events)
+        guard !isDemo, !moves.isEmpty else { return }
+        let before = snapshot.stars
+        let held = Set(before.compactMap(\.target))
+        batch {
+            for (star, name) in moves {
+                if held.contains(name) {
+                    snapshot.stars.removeAll { $0.id == star.id }
+                } else if let at = snapshot.stars.firstIndex(where: { $0.id == star.id }) {
+                    snapshot.stars[at].target = name
+                }
+            }
+        }
+        write(revert: { self.snapshot.stars = before }, failed: { _ in }) {
+            for (star, name) in moves {
+                let row = self.db.from("calendar_stars")
+                if held.contains(name) {
+                    try await row.delete().eq("id", value: star.id.uuidString.lowercased()).execute()
+                } else {
+                    try await row.update(["target": name]).eq("id", value: star.id.uuidString.lowercased()).execute()
+                }
+            }
         }
     }
 

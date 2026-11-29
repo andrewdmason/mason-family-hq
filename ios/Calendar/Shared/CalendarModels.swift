@@ -409,6 +409,8 @@ struct CalendarSnapshot: Codable, Sendable {
     var tripDismissals: [String] = []
     /// Conflicts the family kept on purpose.
     var keeps: [ConflictKeep] = []
+    /// What the signed-in member has starred, and said about trips.
+    var stars: [EventStar] = []
     var fetchedAt: Date?
 }
 
@@ -427,6 +429,7 @@ extension CalendarSnapshot {
         trips = (try? c.decodeIfPresent([Trip].self, forKey: .trips)) ?? []
         tripDismissals = (try? c.decodeIfPresent([String].self, forKey: .tripDismissals)) ?? []
         keeps = (try? c.decodeIfPresent([ConflictKeep].self, forKey: .keeps)) ?? []
+        stars = (try? c.decodeIfPresent([EventStar].self, forKey: .stars)) ?? []
         fetchedAt = try c.decodeIfPresent(Date.self, forKey: .fetchedAt)
     }
 }
@@ -474,6 +477,9 @@ struct CardDraft: Hashable, Sendable {
     /// The TeamSnap answer, on a TeamSnap event.
     var rsvp: TeamsnapRsvp?
     var duties: [DutyKind: DutyState] = [:]
+    /// A new event to star once it's made (the card's star, or `*` in the
+    /// applet's line). An event already made is starred straight away instead.
+    var starred = false
 
     /// This draft carried onto a fresh read of the event: whatever was
     /// changed here stays as changed, and the rest follows the read.

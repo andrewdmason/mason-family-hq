@@ -93,8 +93,9 @@ struct EventMenuActions {
     var showTrip: (UUID) -> Void
 }
 
-/// The menu on an event: open it (or its drive's event), join, map, show
-/// its trip, say who's going, copy it, duplicate it, hide it, delete it.
+/// The menu on an event: open it (or its drive's event), star it, join,
+/// map, show its trip, say who's going, copy it, duplicate it, hide it,
+/// delete it.
 struct EventMenu: View {
     /// The event as drawn: a drive block, or the event itself.
     let item: EventItem
@@ -113,6 +114,9 @@ struct EventMenu: View {
         let place = CalendarRules.isPlace(event.location) ? CalendarRules.placeText(event.location) : nil
 
         Button(drive ? "Open “\(opened.title)”" : "Open", systemImage: "arrow.up.forward.app") { actions.open(item, false) }
+        StarButton(starred: store.isStarred(opened)) {
+            withAnimation(.snappy) { store.toggleStar(opened, report: actions.report) }
+        }
         if let join = event.joinURL, let url = URL(string: join) {
             Button("Join \(CalendarRules.joinName(join))", systemImage: "video") { openURL(url) }
         }
@@ -278,6 +282,23 @@ extension WindowState {
     }
 }
 
+/// Star or Unstar, in a menu. An event's shows the shortcut it has with
+/// its card open.
+struct StarButton: View {
+    let starred: Bool
+    var shortcut = true
+    let action: () -> Void
+
+    var body: some View {
+        let button = Button(starred ? "Unstar" : "Star", systemImage: starred ? "star.slash" : "star", action: action)
+        if shortcut {
+            button.keyboardShortcut("l", modifiers: [.command, .shift])
+        } else {
+            button
+        }
+    }
+}
+
 // MARK: A day
 
 /// The menu on a day in the window: a new event on it, the copied one
@@ -323,18 +344,23 @@ struct DayMenu: View {
 // MARK: A trip
 
 /// The menu on a trip, on its band or its row in the sidebar: open it,
-/// change it, add to its plan, go to its first day, delete it.
+/// star it, change it, add to its plan, go to its first day, delete it.
 struct TripMenu: View {
     let view: TripView
     /// Where its card hangs: the band or the row.
     let anchor: String
     @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
 
     var body: some View {
         let trip = view.trip
         let window = model.window
         let subject = TripCardRequest.Subject.trip(trip.id)
         Button("Open", systemImage: "suitcase") { window.openTripCard(subject, anchor: anchor) }
+        let starred = store.isStarred(trip)
+        StarButton(starred: starred, shortcut: false) {
+            withAnimation(.snappy) { store.setStar(trip, !starred) { window.report($0) } }
+        }
         Button("Edit Trip…", systemImage: "pencil") {
             window.readyForTripDialog(subject)
             window.editTrip = trip
