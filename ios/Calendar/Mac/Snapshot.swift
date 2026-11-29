@@ -235,8 +235,7 @@ enum Snapshot {
                         .frame(width: metrics.dayWidth, alignment: .leading)
                 }
             }
-            TripBands(days: days, metrics: metrics)
-            SpanBars(days: days, members: Set(store.board.members.map(\.email)), metrics: metrics)
+            TripBands(days: days, members: Set(store.board.members.map(\.email)), metrics: metrics)
         }
         .padding(.vertical, 8)
         write(week, width: 1200, "trip-band.png")

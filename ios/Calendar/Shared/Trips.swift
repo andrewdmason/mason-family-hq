@@ -705,12 +705,13 @@ enum Trips {
         }
     }
 
-    /// Trips' bands in lanes, as the week's bars are: each on the first lane
-    /// free across its days, so trips one after another share a line and a
-    /// second only comes when two overlap.
+    /// Trips' bands and the week's bars in lanes: each, in the order given,
+    /// on the first lane free across its days, so ones that follow each
+    /// other share a line and a second only comes when two overlap. What
+    /// comes first gets the top lanes.
     static func lanes<T>(_ items: [T], range: (T) -> ClosedRange<Int>) -> [[T]] {
         var lanes: [[T]] = []
-        for item in items.sorted(by: { range($0).lowerBound < range($1).lowerBound }) {
+        for item in items {
             if let free = lanes.firstIndex(where: { lane in lane.allSatisfy { !range($0).overlaps(range(item)) } }) {
                 lanes[free].append(item)
             } else {
