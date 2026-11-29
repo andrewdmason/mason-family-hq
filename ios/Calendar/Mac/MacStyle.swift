@@ -179,6 +179,8 @@ struct DayPicker: View {
     var cell: CGFloat = 30
     /// The days the window shows: a week's row is marked behind them.
     var inView: [Day] = []
+    /// A day's right-click menu, where there is one.
+    var menu: ((Day) -> AnyView)?
     let pick: (Day) -> Void
 
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
@@ -206,6 +208,7 @@ struct DayPicker: View {
                         }
                         .buttonStyle(.plain)
                         .frame(maxWidth: .infinity)
+                        .contextMenu { if let menu { menu(day) } }
                     }
                 }
                 .background {

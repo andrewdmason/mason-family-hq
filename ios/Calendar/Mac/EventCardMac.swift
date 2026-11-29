@@ -75,6 +75,8 @@ struct EventCardMac: View {
         self.openTrip = openTrip
         _draft = State(initialValue: request.draft)
         _base = State(initialValue: request.draft)
+        // Delete… from a right-click: the question is up as it opens.
+        _asking = State(initialValue: request.deleting && request.itemID != nil ? .delete : nil)
     }
 
     // MARK: What it's showing

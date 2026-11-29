@@ -172,7 +172,10 @@ struct AppletView: View {
                 stepper("chevron.left", -1, "Earlier")
                 stepper("chevron.right", 1, "Later")
             }
-            DayPicker(anchor: state.shownWeek, selected: selected, wholeMonth: state.monthOpen) { state.pick($0) }
+            DayPicker(
+                anchor: state.shownWeek, selected: selected, wholeMonth: state.monthOpen,
+                menu: { AnyView(dayMenu($0).environment(model).environment(store)) }
+            ) { state.pick($0) }
         }
         .padding(.horizontal, 14)
         .padding(.top, 10)
@@ -206,13 +209,57 @@ struct AppletView: View {
         let rundown = model.prefs.gaps ? Rundown.build(agenda, board: store.board, me: model.me, now: now) : nil
         let chrome: CGFloat = (state.monthOpen ? 330 : 190) + (entry == nil ? 0 : 120)
         return ScrollView {
-            AgendaList(agenda: agenda, rundown: rundown, now: now, open: open, report: { state.report($0) }, openID: state.card?.itemID)
+            AgendaList(
+                agenda: agenda, rundown: rundown, now: now, open: open, report: { state.report($0) }, openID: state.card?.itemID,
+                menu: menuActions
+            )
                 .padding(.bottom, 8)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
         }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: min(listHeight, max(140, room - chrome)))
+    }
+
+    /// An event's right-click menu in the applet: its card opens beside
+    /// it, and a trip opens in the window.
+    private var menuActions: EventMenuActions {
+        let state = state
+        let store = store
+        let model = model
+        return EventMenuActions(
+            open: { item, deleting in
+                let opened = store.board.opened(item)
+                state.card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting)
+            },
+            report: { state.report($0) },
+            showTrip: { id in
+                model.showWindow()
+                model.showTrip(id, after: 0.6)
+            }
+        )
+    }
+
+    /// A day's right-click menu in the strip: a new event on it (or the
+    /// copied one pasted there), or the day in the window.
+    @ViewBuilder
+    private func dayMenu(_ day: Day) -> some View {
+        if let me = model.me {
+            Button("New Event on \(MacStyle.shortDate(day))", systemImage: "plus") {
+                let times = CalendarRules.newEventTimes(on: day, now: Clock.now(), in: store.board.calendar(on: day))
+                state.pick(day)
+                state.card = CardRequest(itemID: nil, draft: CardDraft(event: EventDraft(memberEmail: me, start: times.start, end: times.end)))
+            }
+        }
+        if let copied = model.copied {
+            Button("Paste “\(copied.title)” on \(MacStyle.shortDate(day))", systemImage: "doc.on.clipboard") {
+                let state = state
+                state.pick(store.addCopy(copied.draft, on: day, at: nil) { state.report($0) })
+            }
+        }
+        Divider()
+        Button("Show in Calendar", systemImage: "macwindow") { model.show(day, as: .day) }
+        Button("Show Week in Calendar", systemImage: "calendar") { model.show(day, as: .week) }
     }
 
     private func open(_ item: EventItem) {
@@ -383,6 +430,8 @@ struct AgendaList: View {
     let report: (String) -> Void
     /// The event whose card is open.
     let openID: UUID?
+    /// What an event's right-click menu does here; nil for a picture.
+    var menu: EventMenuActions?
     /// What's been today, unfolded (the time-between list folds it away).
     var unfolded = false
     /// Every grey line of the family's events opened out.
@@ -698,7 +747,16 @@ struct AgendaList: View {
         }
         .buttonStyle(.plain)
         .opacity(row.item.hidden ? 0.5 : 1)
-        .contextMenu { HideMenu(item: row.item, report: report) }
+        .contextMenu { rowMenu(row.item) }
+    }
+
+    @ViewBuilder
+    private func rowMenu(_ item: EventItem) -> some View {
+        if let menu {
+            EventMenu(item: item, actions: menu)
+        } else {
+            HideMenu(item: item, report: report)
+        }
     }
 
     /// All-day events: chips across the top of the day.
@@ -722,7 +780,7 @@ struct AgendaList: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .contextMenu { HideMenu(item: row.item, report: report) }
+                .contextMenu { rowMenu(row.item) }
             }
         }
         .padding(.leading, Self.timeColumn + 14)

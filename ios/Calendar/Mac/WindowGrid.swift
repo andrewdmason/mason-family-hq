@@ -198,6 +198,7 @@ struct EventPopover: View {
             added: { day in if model.prefs.view == .day { window.day = day } },
             openTrip: { id in model.showTrip(id) }
         )
+        .id(request.id)
         .frame(width: 372)
         .environment(model.store)
         .tint(CalendarStyle.accent)
@@ -225,30 +226,10 @@ private struct DayStripe: View {
                 .fill(isToday && metrics.style == .week ? CalendarStyle.accent.opacity(0.05) : .clear)
             Rectangle().fill(CalendarStyle.faintLine).frame(width: 1)
 
-            // Empty grid: drag to draw a new event, double-click for an hour.
-            Color.clear
-                .contentShape(.rect)
+            // Empty grid: drag to draw a new event, double-click for an
+            // hour, right-click for the menu of the half hour under it.
+            EmptyGrid(day: day, style: metrics.style, compose: compose)
                 .frame(width: metrics.style == .week ? metrics.dayWidth : metrics.cardsWidth)
-                .onTapGesture(count: 2, coordinateSpace: .named("grid")) { point in
-                    // The half hour the click is in.
-                    let start = min(Int(point.y / MacStyle.hourHeight * 2) * 30, 23 * 60)
-                    compose(from: start, to: start + 60)
-                }
-                .onTapGesture { window.peek = nil }
-                .gesture(
-                    DragGesture(minimumDistance: 6, coordinateSpace: .named("grid"))
-                        .onChanged { drag in
-                            let a = GridMetrics.minutes(at: drag.startLocation.y)
-                            let b = GridMetrics.minutes(at: drag.location.y)
-                            let (start, end) = a <= b ? (a, max(b, a + 15)) : (b, max(a, b + 15))
-                            window.drag = GridDrag(kind: .create, day: day, start: start, end: min(end, 24 * 60))
-                        }
-                        .onEnded { _ in
-                            guard let drag = window.drag, drag.kind == .create else { return }
-                            window.drag = nil
-                            compose(from: drag.start, to: max(drag.end, drag.start + 30))
-                        }
-                )
 
             if let mine = layout.columns.first {
                 ForEach(mine.blocks) { block in
@@ -293,6 +274,54 @@ private struct DayStripe: View {
     private func compose(from start: Int, to end: Int) {
         guard let me = model.me ?? store.board.members.first?.email else { return }
         window.compose(for: me, on: day, from: start, to: min(end, 24 * 60), in: store)
+    }
+}
+
+/// A day's empty grid: dragging draws a new event, a double-click makes an
+/// hour, and a right-click has the day's menu for the half hour under the
+/// pointer (a new event there, the copied one pasted there).
+private struct EmptyGrid: View {
+    let day: Day
+    let style: WindowView
+    let compose: (Int, Int) -> Void
+    @Environment(AppModel.self) private var model
+    /// The half hour under the pointer, followed so the menu can name it.
+    @State private var hover = 9 * 60
+
+    var body: some View {
+        let window = model.window
+        Color.clear
+            .contentShape(.rect)
+            .onContinuousHover(coordinateSpace: .named("grid")) { phase in
+                guard case .active(let point) = phase else { return }
+                let half = Self.halfHour(at: point.y)
+                if half != hover { hover = half }
+            }
+            .onTapGesture(count: 2, coordinateSpace: .named("grid")) { point in
+                let start = Self.halfHour(at: point.y)
+                compose(start, start + 60)
+            }
+            .onTapGesture { window.peek = nil }
+            .gesture(
+                DragGesture(minimumDistance: 6, coordinateSpace: .named("grid"))
+                    .onChanged { drag in
+                        let a = GridMetrics.minutes(at: drag.startLocation.y)
+                        let b = GridMetrics.minutes(at: drag.location.y)
+                        let (start, end) = a <= b ? (a, max(b, a + 15)) : (b, max(a, b + 15))
+                        window.drag = GridDrag(kind: .create, day: day, start: start, end: min(end, 24 * 60))
+                    }
+                    .onEnded { _ in
+                        guard let drag = window.drag, drag.kind == .create else { return }
+                        window.drag = nil
+                        compose(drag.start, max(drag.end, drag.start + 30))
+                    }
+            )
+            .contextMenu { DayMenu(day: day, minutes: hover, showDay: style == .week, showWeek: style == .day) }
+    }
+
+    /// The half hour a height on the grid is in.
+    static func halfHour(at y: CGFloat) -> Int {
+        min(max(Int(y / MacStyle.hourHeight * 2), 0) * 30, 23 * 60 + 30)
     }
 }
 
@@ -360,7 +389,7 @@ private struct BlockCard: View {
         ), attachmentAnchor: .rect(.bounds), arrowEdge: .trailing) { card in
             EventPopover(request: card)
         }
-        .contextMenu { HideMenu(item: item) { window.report($0) } }
+        .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: anchor, model: model)) }
         .opacity(dragged ? 0.3 : item.hidden ? 0.5 : 1)
         .offset(x: rect.minX, y: rect.minY)
         .accessibilityElement(children: .ignore)
@@ -605,7 +634,7 @@ private struct FamilyLine: View {
         ), attachmentAnchor: .rect(.bounds), arrowEdge: .trailing) { card in
             EventPopover(request: card)
         }
-        .contextMenu { HideMenu(item: item) { window.report($0) } }
+        .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: anchor, model: model)) }
         .opacity(item.hidden ? 0.5 : 1)
         .offset(x: x, y: top)
         .animation(.snappy(duration: 0.15), value: hot)
@@ -664,7 +693,7 @@ private struct FamilyPin: View {
         ), attachmentAnchor: .rect(.bounds), arrowEdge: .trailing) { card in
             EventPopover(request: card)
         }
-        .contextMenu { HideMenu(item: item) { window.report($0) } }
+        .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: anchor, model: model)) }
         .help("\(item.title), \(CalendarRules.timeRange(item.event, in: item.calendar()))")
         .opacity(item.hidden ? 0.5 : 1)
         .offset(x: x, y: top)
@@ -729,6 +758,7 @@ private struct PinLabels: View {
                 ), attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) { card in
                     EventPopover(request: card)
                 }
+                .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: GridAnchor.card(layout.day, item.id), model: model)) }
                 .opacity(item.hidden ? 0.5 : 1)
                 .offset(x: x, y: entry.y)
             }
@@ -889,6 +919,11 @@ private struct GridHeader: View {
                                 Avatar(member: member, size: 22)
                                     .frame(width: MacStyle.pinColumn)
                                     .help(member.firstName)
+                                    .contextMenu {
+                                        Button("Hide \(member.firstName)", systemImage: "eye.slash") {
+                                            model.prefs.hidden.insert(member.email)
+                                        }
+                                    }
                             }
                         }
                         .fixedSize()
@@ -899,6 +934,8 @@ private struct GridHeader: View {
         .padding(.leading, 8)
         .padding(.trailing, 8)
         .frame(height: 28)
+        .contentShape(.rect)
+        .contextMenu { DayMenu(day: day, showDay: metrics.style == .week, showWeek: metrics.style == .day) }
     }
 
     /// The day's all-day events as chips: only the signed-in member's own,
@@ -930,7 +967,7 @@ private struct GridHeader: View {
             ), attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) { card in
                 EventPopover(request: card)
             }
-            .contextMenu { HideMenu(item: item) { window.report($0) } }
+            .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: anchor, model: model)) }
             .opacity(item.hidden ? 0.5 : 1)
             .padding(.leading, 3)
         }
@@ -1032,7 +1069,7 @@ private struct SpanBar: View {
         ), attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) { card in
             EventPopover(request: card)
         }
-        .contextMenu { HideMenu(item: item) { window.report($0) } }
+        .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: anchor, model: model)) }
         .opacity(item.hidden ? 0.5 : 1)
     }
 

@@ -51,7 +51,10 @@ struct SidebarMonth: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .padding(.horizontal, 6)
-            DayPicker(anchor: shown, selected: window.day, wholeMonth: true, cell: 28, inView: days) { day in
+            DayPicker(
+                anchor: shown, selected: window.day, wholeMonth: true, cell: 28, inView: days,
+                menu: { AnyView(DayMenu(day: $0)) }
+            ) { day in
                 withAnimation(.snappy) { window.day = day }
             }
         }
