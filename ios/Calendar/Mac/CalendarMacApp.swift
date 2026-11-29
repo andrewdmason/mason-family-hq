@@ -114,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     $0.event.title == title && $0.day >= week && !$0.event.isDrive
                 }) else { return }
                 if args.contains("--applet") {
-                    model.applet.card = CardRequest(itemID: item.id, draft: model.store.cardDraft(for: item))
+                    model.applet.showCard(CardRequest(itemID: item.id, draft: model.store.cardDraft(for: item)))
                 } else {
                     model.window.open(item, anchor: GridAnchor.card(item.day, item.id), in: model.store)
                 }

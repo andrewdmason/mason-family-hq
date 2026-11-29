@@ -124,6 +124,9 @@ final class WindowState {
     /// Which drawing of the event the card hangs off: one event can be a card
     /// in one column and a line in another.
     var cardAnchor = ""
+    /// What the open card keeps as it's put away from outside (see
+    /// `EventCardMac.onPutAway`).
+    @ObservationIgnored var keepCard: (() -> Void)?
     /// A new event's block, while its card is open.
     var ghost: GridDrag?
     var drag: GridDrag?
@@ -182,6 +185,7 @@ final class WindowState {
     /// `deleting`: with the card asking whether to delete it.
     func open(_ item: EventItem, anchor: String, in store: CalendarStore, deleting: Bool = false) {
         closeTripCard()
+        putAwayCard()
         peek = nil
         ghost = nil
         let opened = store.board.opened(item)
@@ -192,6 +196,7 @@ final class WindowState {
     /// A new event on `member`'s calendar, its card hanging off a block
     /// drawn where it will go.
     func compose(for member: String, on day: Day, from start: Int, to end: Int, reveal: Bool = false, in store: CalendarStore) {
+        putAwayCard()
         peek = nil
         if reveal { self.reveal = start / 60 }
         let calendar = store.board.calendar(on: day)
@@ -203,8 +208,16 @@ final class WindowState {
     }
 
     func closeCard() {
+        putAwayCard()
         card = nil
         ghost = nil
+    }
+
+    /// The open card told it's being put away, so it keeps what it still has.
+    private func putAwayCard() {
+        let keep = keepCard
+        keepCard = nil
+        keep?()
     }
 
     func report(_ problem: String) {
@@ -264,6 +277,9 @@ final class AppletState {
     var shownWeek = Day.today()
     var monthOpen = false
     var card: CardRequest?
+    /// What the open card keeps as it's put away from outside (see
+    /// `EventCardMac.onPutAway`).
+    @ObservationIgnored var keepCard: (() -> Void)?
     /// The open card has a question to ask before it can be put away (a
     /// repeating event changed). Otherwise putting it away keeps its changes.
     var cardAsks = false
@@ -282,8 +298,17 @@ final class AppletState {
         chosen = nil
         shownWeek = .today()
         monthOpen = false
-        card = nil
+        showCard(nil)
         cardAsks = false
+    }
+
+    /// Another card in the open one's place, or none: the open one keeps
+    /// what it still has first.
+    func showCard(_ request: CardRequest?) {
+        let keep = keepCard
+        keepCard = nil
+        keep?()
+        card = request
     }
 
     /// The day before or after the one the strip has picked.

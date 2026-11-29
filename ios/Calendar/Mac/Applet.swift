@@ -15,7 +15,8 @@ struct AppletRoot: View {
                     EventCardMac(
                         request: card, me: model.me, maxHeight: room, escapes: state.escapes, leaves: state.leaves,
                         report: { state.report($0) }, close: { state.card = nil },
-                        added: { show($0) }, asksFirst: { state.cardAsks = $0 }
+                        added: { show($0) }, asksFirst: { state.cardAsks = $0 },
+                        onPutAway: { state.keepCard = $0 }
                     )
                     .id(card.id)
                     .frame(width: AppletController.cardWidth)
@@ -135,7 +136,7 @@ struct AppletView: View {
     /// The event as read, opened as a card to finish by hand.
     private func details(_ entry: QuickEntry) {
         guard let me = model.me else { return }
-        state.card = CardRequest(itemID: nil, draft: entry.draft(me: me))
+        state.showCard(CardRequest(itemID: nil, draft: entry.draft(me: me)))
         state.line = ""
     }
 
@@ -230,7 +231,7 @@ struct AppletView: View {
         return EventMenuActions(
             open: { item, deleting in
                 let opened = store.board.opened(item)
-                state.card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting)
+                state.showCard(CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting))
             },
             report: { state.report($0) },
             showTrip: { id in
@@ -248,7 +249,7 @@ struct AppletView: View {
             Button("New Event on \(MacStyle.shortDate(day))", systemImage: "plus") {
                 let times = CalendarRules.newEventTimes(on: day, now: Clock.now(), in: store.board.calendar(on: day))
                 state.pick(day)
-                state.card = CardRequest(itemID: nil, draft: CardDraft(event: EventDraft(memberEmail: me, start: times.start, end: times.end)))
+                state.showCard(CardRequest(itemID: nil, draft: CardDraft(event: EventDraft(memberEmail: me, start: times.start, end: times.end))))
             }
         }
         if let copied = model.copied {
@@ -278,7 +279,7 @@ struct AppletView: View {
         } else if state.cardAsks {
             state.leaves += 1
         } else {
-            state.card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened))
+            state.showCard(CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened)))
         }
     }
 
