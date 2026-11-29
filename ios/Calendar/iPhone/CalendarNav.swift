@@ -95,8 +95,10 @@ final class CalendarNav {
     var showSettings = false
     /// A trip's page, opened from the band.
     var trip: TripRef?
-    /// The Trips list, from the suitcase.
-    var tripsOpen = false
+    /// The Starred list, from the star.
+    var starredOpen = false
+    /// A trip or starred event whose icon is being picked, from a long-press.
+    var iconFor: IconSubject?
     /// A trip being made from a suggestion on the band.
     var newTrip: Trip?
     /// A suggested trip's page: what it's from, and the yes or no.
@@ -161,7 +163,7 @@ final class CalendarNav {
     /// off to its day with its card open.
     func show(_ item: EventItem, in store: CalendarStore) {
         trip = nil
-        tripsOpen = false
+        starredOpen = false
         suggestion = nil
         Task {
             // A sheet can't open until the one before it has gone.

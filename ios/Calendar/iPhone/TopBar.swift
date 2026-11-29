@@ -74,16 +74,16 @@ struct TopBar: View {
             }
 
             Button {
-                nav.tripsOpen = true
+                nav.starredOpen = true
             } label: {
-                Image(systemName: "suitcase")
+                Image(systemName: "star")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(CalendarStyle.accent)
                     .frame(width: 34, height: 30)
                     .background(CalendarStyle.accent.opacity(0.14), in: .rect(cornerRadius: 9))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Trips")
+            .accessibilityLabel("Starred")
 
             Button {
                 nav.goToToday()

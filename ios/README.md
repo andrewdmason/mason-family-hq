@@ -629,8 +629,21 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
     ("Costa Rica · Day 4 of 7", tonight's bed, "4 to book"). A tap opens the
     trip's page. The trip's days carry a short olive bar under their date.
     On a day the calendar suggests a trip for, the band offers it.
-  - **The suitcase** in the top bar lists trips to come and the ones
-    suggested, with + for a new one.
+  - **The star** in the top bar opens Starred (`iPhone/StarredPage.swift`),
+    the Mac sidebar's list on the phone: the events you've starred and the
+    trips you're going on, however far ahead, each with its icon, its date
+    and a countdown, the face of whoever's it is on someone else's event and
+    what's left to book on a trip. A tap on an event goes to its day with
+    its card open, on a trip opens its page; a tap on the icon picks
+    another; a swipe unstars. The suggested trips are listed under it, and
+    + makes a new trip.
+  - **Starring** on the phone: Star in an event's long-press menu (then
+    Change Icon…), the star at the top right of its card (a new event is
+    starred when it's added), or the star on a trip's page. A starred event
+    has a small star before its title in Day, Schedule and the peek.
+  - **Icons** are the Mac's (the Mac section below): the trip's page has its
+    icon by its name (a tap picks another), its form an Icon row, and its
+    band the icon in place of the suitcase.
   - **A trip's page.**
     - What's still to book, each with *Sort Out*: attach an event from the
       calendar, add a flight or stay, *We're Driving*, *Staying with Family*,
@@ -859,7 +872,7 @@ is whoever signs in.
     00234), written straight to Supabase as hides are. An event's star is
     under its Google id (one occurrence of a repeating event has its own),
     else its row's id; one made with a new event moves onto the Google id
-    once there is one. The iPhone reads them but doesn't show them yet.
+    once there is one. The iPhone has them too (its Starred list, above).
   - **Icons** (`IconPicker.swift`, the list and the guessing in
     `Shared/Icons.swift`). About 130 SF Symbols in 8 groups, drawn in olive.
     Nobody has to pick one: an icon is guessed from the title by whole words
@@ -874,7 +887,7 @@ is whoever signs in.
     Icons are the family's, not each member's: `calendar_trips.icon` and
     `calendar_event_icons` (migration 00235), stored by the list's ids. An
     event's is on that one occurrence and moves onto the Google id as a star
-    does. The iPhone gets them with its Starred page.
+    does. The iPhone has them on its Starred list, trip pages and bands.
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a
   popover off whatever was clicked (or beside the applet): a draft until its ✓
   (⌘Return; Return in a new event's title). Its star (⇧⌘L) stars it at once. What it asks (discard, this one or

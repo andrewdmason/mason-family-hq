@@ -30,6 +30,19 @@ enum IconGroup: String, CaseIterable, Identifiable, Sendable {
     static let forTrips: Set<IconGroup> = [.travel, .outdoors]
 }
 
+/// What an icon is being picked for.
+enum IconSubject: Hashable, Identifiable {
+    case trip(UUID)
+    case event(EventItem)
+
+    var id: String {
+        switch self {
+        case .trip(let id): "trip.\(id.uuidString)"
+        case .event(let item): "event.\(item.id.uuidString)"
+        }
+    }
+}
+
 /// One icon to pick: its id (what's stored), its SF Symbol, its name, its
 /// group, and the words that find it and guess it.
 struct IconChoice: Identifiable, Hashable, Sendable {

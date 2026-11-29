@@ -781,7 +781,7 @@ struct NewTripSheet: View {
             s.start = made.start
             s.end = made.end
             s.travelers = made.travelers
-            let created = store.accept(s, report: report)
+            let created = store.accept(s, icon: made.icon, report: report)
             made.id = created.id
         } else {
             store.createTrip(made, report: report)

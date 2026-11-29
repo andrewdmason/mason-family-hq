@@ -1505,11 +1505,13 @@ final class CalendarStore {
         }
     }
 
-    /// Make a suggested trip, its flights and stays attached and read.
+    /// Make a suggested trip, its flights and stays attached and read, with
+    /// the icon picked in its form (nil: the guess).
     @discardableResult
-    func accept(_ suggestion: TripSuggestion, report: @escaping (String) -> Void) -> Trip {
+    func accept(_ suggestion: TripSuggestion, icon: String? = nil, report: @escaping (String) -> Void) -> Trip {
         var trip = suggestion.trip
         trip.createdBy = me
+        trip.icon = icon
         let home = CalendarRules.familyZone
         trip.pieces = suggestion.eventIDs.compactMap { board.rows[$0] }.map { event in
             var piece = TripPrefill.piece(from: event, tripID: trip.id)

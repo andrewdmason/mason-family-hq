@@ -293,6 +293,8 @@ struct EventCard: View {
                     Text("This event stays. The others in the series come off Google Calendar, past ones too.")
                 }
             }
+            Spacer()
+            if !(item?.event.isDrive ?? false) { starButton }
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
@@ -300,6 +302,29 @@ struct EventCard: View {
         .padding(.top, 16)
         .padding(.bottom, 10)
         .frame(height: Self.headerHeight)
+    }
+
+    /// The star: an event that's there is starred or unstarred at once,
+    /// with nothing to save; a new one is starred when it's added.
+    private var starButton: some View {
+        let starred = item.map { store.isStarred($0) } ?? draft.starred
+        return Button {
+            if let item {
+                let nav = nav
+                withAnimation(.snappy) { store.toggleStar(item) { nav.problem = $0 } }
+            } else {
+                draft.starred.toggle()
+            }
+        } label: {
+            Image(systemName: starred ? "star.fill" : "star")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(starred ? AnyShapeStyle(CalendarStyle.olive) : AnyShapeStyle(.primary))
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+        }
+        .glassEffect(.regular.interactive(), in: .circle)
+        .sensoryFeedback(.selection, trigger: starred)
+        .accessibilityLabel(starred ? "Unstar" : "Star")
     }
 
     private func leave() {

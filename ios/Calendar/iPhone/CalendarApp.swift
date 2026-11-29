@@ -113,7 +113,7 @@ struct CalendarScreen: View {
             .padding(.bottom, 4)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { nav.screenHeight = $0 }
-        .modifier(ConvertAlert(active: nav.card == nil && !nav.showSettings && nav.trip == nil && !nav.tripsOpen && nav.newTrip == nil && nav.suggestion == nil))
+        .modifier(ConvertAlert(active: nav.card == nil && !nav.showSettings && nav.trip == nil && !nav.starredOpen && nav.iconFor == nil && nav.newTrip == nil && nav.suggestion == nil))
         .environment(nav)
         .animation(.snappy, value: nav.peek)
         .animation(.snappy, value: nav.problem)
@@ -128,8 +128,11 @@ struct CalendarScreen: View {
         .sheet(item: $nav.trip) { ref in
             TripSheet(id: ref.id, me: me).environment(nav)
         }
-        .sheet(isPresented: $nav.tripsOpen) {
-            TripsSheet(me: me).environment(nav)
+        .sheet(isPresented: $nav.starredOpen) {
+            StarredSheet(me: me).environment(nav)
+        }
+        .sheet(item: $nav.iconFor) { subject in
+            StoredIconSheet(subject: subject).environment(nav)
         }
         .sheet(item: $nav.suggestion) { ref in
             SuggestionSheet(key: ref.key).environment(nav)
@@ -238,7 +241,7 @@ struct PeekCard: View {
                     .frame(width: 4, height: 38)
                 Avatar(member: store.board.member(store.board.opened(item).event.memberEmail), size: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
+                    Text.starred(store.isStarred(item), item.title, size: 10)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
