@@ -724,13 +724,37 @@ private struct PieceLine: View {
 
 /// A trip's name, days and travelers: a new one (from a suggestion, its
 /// flights and stays come along) or one being changed.
+///
+/// A new one is made with Make Trip: it opens filled in, and backing out
+/// shouldn't make it. One being changed has no Save: what's changed is kept
+/// as the form goes (✕, a swipe down), with a name emptied or every traveler
+/// taken off going back to what it was.
 struct TripForm: View {
     @State var trip: Trip
     let isNew: Bool
     var made: (Trip) -> Void = { _ in }
+    /// The trip as it opened: what's kept is what differs from it.
+    private let original: Trip
     @Environment(CalendarStore.self) private var store
     @Environment(CalendarNav.self) private var nav
     @Environment(\.dismiss) private var dismiss
+
+    init(trip: Trip, isNew: Bool, made: @escaping (Trip) -> Void = { _ in }) {
+        _trip = State(initialValue: trip)
+        self.isNew = isNew
+        self.made = made
+        original = trip
+    }
+
+    /// What going keeps of a trip being changed. Nil: nothing to keep.
+    private var keeping: Trip? {
+        guard !isNew else { return nil }
+        var kept = trip
+        kept.name = kept.name.trimmingCharacters(in: .whitespaces)
+        if kept.name.isEmpty { kept.name = original.name }
+        if kept.travelers.isEmpty { kept.travelers = original.travelers }
+        return kept == original ? nil : kept
+    }
 
     var body: some View {
         let utc = CalendarRules.utc
@@ -782,15 +806,20 @@ struct TripForm: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                    Button(isNew ? "Cancel" : "Close", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isNew ? "Make Trip" : "Save", systemImage: "checkmark") { save(suggestion) }
-                        .disabled(trip.name.trimmingCharacters(in: .whitespaces).isEmpty || trip.travelers.isEmpty)
+                if isNew {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Make Trip", systemImage: "checkmark") { make(suggestion) }
+                            .disabled(trip.name.trimmingCharacters(in: .whitespaces).isEmpty || trip.travelers.isEmpty)
+                    }
                 }
             }
         }
         .presentationBackground { CalendarStyle.ground.opacity(0.82).background(.ultraThinMaterial) }
+        .onDisappear {
+            if let kept = keeping { store.updateTrip(kept) { nav.problem = $0 } }
+        }
     }
 
     private func dayBinding(_ key: WritableKeyPath<Trip, Day>) -> Binding<Date> {
@@ -804,13 +833,11 @@ struct TripForm: View {
         )
     }
 
-    private func save(_ suggestion: TripSuggestion?) {
+    private func make(_ suggestion: TripSuggestion?) {
         var saved = trip
         saved.name = saved.name.trimmingCharacters(in: .whitespaces)
         let report: (String) -> Void = { nav.problem = $0 }
-        if !isNew {
-            store.updateTrip(saved, report: report)
-        } else if var s = suggestion {
+        if var s = suggestion {
             s.name = saved.name
             s.start = saved.start
             s.end = saved.end
@@ -827,11 +854,32 @@ struct TripForm: View {
 
 /// A flight, stay or rental car: what it is, when and where, its
 /// confirmation code and the rest, who it's for, and whether it's booked.
+/// A new one is added with Add; one that's there has no Save, and keeps what
+/// was changed as the form goes (✕, a swipe down).
 struct PieceForm: View {
     @State var draft: PieceDraft
+    /// The piece as it opened: what's kept of one already there is what
+    /// differs from it.
+    private let original: TripPiece
+    /// Removed, or added: nothing more to keep as it goes.
+    @State private var done = false
     @Environment(CalendarStore.self) private var store
     @Environment(CalendarNav.self) private var nav
     @Environment(\.dismiss) private var dismiss
+
+    init(draft: PieceDraft) {
+        _draft = State(initialValue: draft)
+        original = draft.piece
+    }
+
+    /// The piece as it's saved: its name trimmed, and no leg on what isn't
+    /// travel.
+    private var tidied: TripPiece {
+        var saved = draft.piece
+        saved.title = saved.title.trimmingCharacters(in: .whitespaces)
+        if !saved.kind.isTravel { saved.leg = nil }
+        return saved
+    }
 
     var body: some View {
         let trip = store.board.trip(draft.piece.tripID)?.trip
@@ -907,6 +955,7 @@ struct PieceForm: View {
                 if !draft.isNew {
                     Section {
                         Button("Remove from the Trip", role: .destructive) {
+                            done = true
                             store.deletePiece(draft.piece) { nav.problem = $0 }
                             dismiss()
                         }
@@ -918,20 +967,25 @@ struct PieceForm: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                    Button(draft.isNew ? "Cancel" : "Close", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(draft.isNew ? "Add" : "Save", systemImage: "checkmark") {
-                        var saved = draft.piece
-                        saved.title = saved.title.trimmingCharacters(in: .whitespaces)
-                        if !saved.kind.isTravel { saved.leg = nil }
-                        store.savePiece(saved) { nav.problem = $0 }
-                        dismiss()
+                if draft.isNew {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Add", systemImage: "checkmark") {
+                            done = true
+                            store.savePiece(tidied) { nav.problem = $0 }
+                            dismiss()
+                        }
                     }
                 }
             }
         }
         .presentationBackground { CalendarStyle.ground.opacity(0.82).background(.ultraThinMaterial) }
+        .onDisappear {
+            guard !draft.isNew, !done else { return }
+            let kept = tidied
+            if kept != original { store.savePiece(kept) { nav.problem = $0 } }
+        }
     }
 
     /// A place, and the zone its times are in (an airport code sets it).
