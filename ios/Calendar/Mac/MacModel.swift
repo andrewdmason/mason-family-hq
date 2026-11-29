@@ -146,15 +146,19 @@ final class WindowState {
     var editTrip: Trip?
     /// A trip whose delete, from its right-click menu, is being asked about.
     var deletingTrip: UUID?
+    /// A trip or event whose icon is being picked, from Change Icon….
+    var iconFor: IconSubject?
 
-    /// A trip dialog is up: a new trip, a trip being edited, a piece, attaching.
-    var hasTripDialog: Bool { newTrip != nil || editTrip != nil || piece != nil || attaching != nil }
+    /// A trip dialog is up: a new trip, a trip being edited, a piece,
+    /// attaching, an icon being picked.
+    var hasTripDialog: Bool { newTrip != nil || editTrip != nil || piece != nil || attaching != nil || iconFor != nil }
 
     func closeTripDialog() {
         newTrip = nil
         editTrip = nil
         piece = nil
         attaching = nil
+        iconFor = nil
     }
 
     /// The trip whose card is open.

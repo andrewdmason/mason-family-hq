@@ -236,6 +236,7 @@ final class CalendarStore {
             async let dismissals = fetchTripDismissals()
             async let keeps = fetchKeeps()
             async let stars = fetchStars()
+            async let icons = fetchEventIcons()
             var fresh = CalendarSnapshot()
             fresh.members = try await members
             fresh.sources = try await sources
@@ -248,6 +249,7 @@ final class CalendarStore {
             fresh.tripDismissals = (try? await dismissals) ?? snapshot.tripDismissals
             fresh.keeps = (try? await keeps) ?? snapshot.keeps
             fresh.stars = (try? await stars) ?? snapshot.stars
+            fresh.eventIcons = (try? await icons) ?? snapshot.eventIcons
             fresh.fetchedAt = Date()
             // A change sent while this was reading: what was read may be from
             // before it. Leave the screen as it is; the read that follows the
@@ -277,6 +279,7 @@ final class CalendarStore {
             loaded = true
             save()
             settleStars()
+            settleIcons()
             await loadPhotos()
         } catch {
             offline = true
@@ -1221,16 +1224,152 @@ final class CalendarStore {
         }
     }
 
+    // MARK: Icons
+
+    // An icon is the family's, as a trip is: written straight to Supabase,
+    // shown at once and put back if it fails. Nothing stored is the guess
+    // from the title.
+
+    /// A trip's icon: the one picked, else the guess from its name.
+    func icon(of trip: Trip) -> IconChoice? { Icons.icon(of: trip) }
+
+    /// The id picked for an event (a drive's own event, for a drive), nil
+    /// for its guess.
+    func pickedIcon(_ item: EventItem) -> String? {
+        let event = board.opened(item).event
+        if let stored = Icons.stored(for: event, in: snapshot.eventIcons) { return stored }
+        // Made here a moment ago: its icon is under the website's id for it.
+        return serverIDs[event.id].flatMap { snapshot.eventIcons[$0.uuidString.lowercased()] }
+    }
+
+    /// An event's icon: the one picked, else the guess from its title.
+    func icon(of item: EventItem) -> IconChoice? {
+        Icons.icon(stored: pickedIcon(item), title: board.opened(item).event.title)
+    }
+
+    /// Pick a trip's icon, or (nil) go back to the guess.
+    func setIcon(_ icon: String?, of trip: Trip, report: @escaping (String) -> Void) {
+        let before = snapshot.trips
+        guard before.first(where: { $0.id == trip.id })?.icon != icon else { return }
+        mutateTrip(trip.id) { $0.icon = icon }
+        write(revert: { self.snapshot.trips = before }, failed: { report("“\(trip.name)” kept its icon: \($0)") }) {
+            if let icon {
+                try await self.db.from("calendar_trips")
+                    .update(["icon": icon])
+                    .eq("id", value: trip.id.uuidString.lowercased())
+                    .execute()
+            } else {
+                try await self.clearTripIcon(trip.id)
+            }
+        }
+    }
+
+    private func clearTripIcon(_ id: UUID) async throws {
+        let none: [String: String?] = ["icon": nil]
+        try await db.from("calendar_trips").update(none).eq("id", value: id.uuidString.lowercased()).execute()
+    }
+
+    /// Pick an event's icon, or (nil) go back to the guess. One occurrence
+    /// only, of a repeating event, as its star is. A new event's icon waits
+    /// for the website's id for it.
+    func setIcon(_ icon: String?, of item: EventItem, report: @escaping (String) -> Void) {
+        let event = board.opened(item).event
+        guard !event.isDrive, pickedIcon(item) != icon else { return }
+        let before = snapshot.eventIcons
+        var names = Set(Stars.names(event))
+        if let real = serverIDs[event.id] { names.insert(real.uuidString.lowercased()) }
+        let old = names.filter { before[$0] != nil }
+        let name = CalendarRules.hideTarget(event)
+        batch {
+            for n in old { snapshot.eventIcons[n] = nil }
+            if let icon { snapshot.eventIcons[name] = icon }
+        }
+        let making = creating[event.id]
+        let by = me
+        write(revert: { self.snapshot.eventIcons = before }, failed: { report("“\(event.title)” kept its icon: \($0)") }) {
+            let table = self.db.from("calendar_event_icons")
+            var target = name
+            if let making, let icon {
+                // Not made after all: the event is gone, and its icon with it.
+                guard let real = await making.value else {
+                    self.snapshot.eventIcons[name] = nil
+                    return
+                }
+                target = real.uuidString.lowercased()
+                var icons = self.snapshot.eventIcons
+                icons[name] = nil
+                icons[target] = icon
+                self.snapshot.eventIcons = icons
+            }
+            let stale = old.subtracting([target])
+            if !stale.isEmpty { try await table.delete().in("target", values: Array(stale)).execute() }
+            if let icon {
+                try await table.upsert(EventIconRow(target: target, icon: icon, updated_by_email: by)).execute()
+            } else if old.contains(target) {
+                try await table.delete().eq("target", value: target).execute()
+            }
+        }
+    }
+
+    private struct EventIconRow: Codable {
+        var target: String
+        var icon: String
+        var updated_by_email: String?
+    }
+
+    /// Nothing comes before migration 00235 makes the table: every event
+    /// has its guess.
+    private func fetchEventIcons() async throws -> [String: String] {
+        let rows: [EventIconRow] = try await db.from("calendar_event_icons").select("target, icon").execute().value
+        return Dictionary(rows.map { ($0.target, $0.icon) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// An icon picked for a new event is under its row's id; once the event
+    /// has a Google id, that's the name that lasts a re-sync. One already
+    /// under that name stays.
+    private func settleIcons() {
+        let moves = Icons.settled(snapshot.eventIcons, events: snapshot.events)
+        guard !isDemo, !moves.isEmpty else { return }
+        let before = snapshot.eventIcons
+        let by = me
+        var rows: [EventIconRow] = []
+        var icons = snapshot.eventIcons
+        for (from, to) in moves {
+            guard let icon = icons[from] else { continue }
+            icons[from] = nil
+            if icons[to] == nil {
+                icons[to] = icon
+                rows.append(EventIconRow(target: to, icon: icon, updated_by_email: by))
+            }
+        }
+        snapshot.eventIcons = icons
+        write(revert: { self.snapshot.eventIcons = before }, failed: { _ in }) {
+            let table = self.db.from("calendar_event_icons")
+            if !rows.isEmpty { try await table.upsert(rows).execute() }
+            try await table.delete().in("target", values: moves.map(\.from)).execute()
+        }
+    }
+
     // MARK: Trips
 
     // A trip, like a hide, touches none of Google, TeamSnap or the drive
     // blocks, so it's written straight to Supabase under the member's
     // sign-in. Every change shows at once and is put back if it fails.
 
+    /// Before migration 00235 there's no icon column: read without it
+    /// (as `fetchEvents` does join_url), and every trip has its guess.
     private func fetchTrips() async throws -> [Trip] {
+        do {
+            return try await fetchTrips(columns: TripRows.TripRow.columns)
+        } catch let error as PostgrestError where error.code == "42703" {
+            return try await fetchTrips(columns: TripRows.TripRow.columns.replacingOccurrences(of: ", icon", with: ""))
+        }
+    }
+
+    private func fetchTrips(columns: String) async throws -> [Trip] {
         let since = Day(Date().addingTimeInterval(-60 * 86_400), in: CalendarRules.utc).description
         let rows: [TripRows.TripRow] = try await db.from("calendar_trips")
-            .select(TripRows.TripRow.columns)
+            .select(columns)
             .gte("end_date", value: since)
             .order("start_date")
             .execute()
@@ -1286,10 +1425,15 @@ final class CalendarStore {
             t.end = trip.end
             t.travelers = trip.travelers
             t.notes = trip.notes
+            t.icon = trip.icon
         }
         let row = TripRows.TripRow(trip)
+        // The row leaves out an icon that's nil, so going back to the guess
+        // is said on its own.
+        let clearIcon = trip.icon == nil && before.first { $0.id == trip.id }?.icon != nil
         write(revert: { self.snapshot.trips = before }, failed: { report("“\(trip.name)” wasn't changed: \($0)") }) {
             try await self.db.from("calendar_trips").upsert(row).execute()
+            if clearIcon { try await self.clearTripIcon(trip.id) }
         }
     }
 

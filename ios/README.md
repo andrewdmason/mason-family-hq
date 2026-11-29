@@ -840,11 +840,11 @@ is whoever signs in.
 - **Starred** (`SidebarStarred.swift`, rules in `Shared/Stars.swift`). The
   big days you've flagged (a recital, the ISEE test), listed at the bottom
   of the sidebar with the trips you're going on, however far ahead, each
-  with its date and a countdown ("in 8 days", "in 3 weeks"). A row has a
-  star for your own event, the face of whoever's it is for someone else's,
-  and a suitcase and what's still to book for a trip. A click goes to its
-  day with its card open off the row. An event leaves once it's over; a
-  trip once its last day is.
+  with its date and a countdown ("in 8 days", "in 3 weeks"). A row has its
+  icon, and on the right the face of whoever's it is for someone else's
+  event, or what's still to book for a trip. A click goes to its day with
+  its card open off the row. An event leaves once it's over; a trip once
+  its last day is.
   - **Starring.** Right-click any event you can see, the kids' included, and
     choose Star; or the star in an event's card (⇧⌘L with it open), which
     on a new event stars it when it's added; or `*` (or "starred") in the
@@ -860,6 +860,21 @@ is whoever signs in.
     under its Google id (one occurrence of a repeating event has its own),
     else its row's id; one made with a new event moves onto the Google id
     once there is one. The iPhone reads them but doesn't show them yet.
+  - **Icons** (`IconPicker.swift`, the list and the guessing in
+    `Shared/Icons.swift`). About 130 SF Symbols in 8 groups, drawn in olive.
+    Nobody has to pick one: an icon is guessed from the title by whole words
+    ("Big Sky Skiing" skis, "Kona Village / Spring Break" a beach umbrella,
+    "Andrew's Recital" a music note), a word that says what it is beating a
+    generic one ("Flight to Maui" is the beach), a trip's only from Travel
+    and Outdoors. With no guess it's the star or the suitcase. To pick one:
+    click a row's icon, Change Icon… in a starred event's or a trip's
+    right-click menu, or the Icon well in New and Edit Trip; the picker's
+    search takes plain words ("ski", "bday"), and Use Guess goes back. A
+    trip's band shows its icon too; cards and the applet keep the plain star.
+    Icons are the family's, not each member's: `calendar_trips.icon` and
+    `calendar_event_icons` (migration 00235), stored by the list's ids. An
+    event's is on that one occurrence and moves onto the Google id as a star
+    does. The iPhone gets them with its Starred page.
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a
   popover off whatever was clicked (or beside the applet): a draft until its ✓
   (⌘Return; Return in a new event's title). Its star (⇧⌘L) stars it at once. What it asks (discard, this one or

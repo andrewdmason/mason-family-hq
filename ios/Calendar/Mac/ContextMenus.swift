@@ -117,6 +117,9 @@ struct EventMenu: View {
         StarButton(starred: store.isStarred(opened)) {
             withAnimation(.snappy) { store.toggleStar(opened, report: actions.report) }
         }
+        if !drive, store.isStarred(opened) {
+            Button("Change Icon…", systemImage: "square.grid.3x3") { model.window.pickIcon(.event(opened)) }
+        }
         if let join = event.joinURL, let url = URL(string: join) {
             Button("Join \(CalendarRules.joinName(join))", systemImage: "video") { openURL(url) }
         }
@@ -361,6 +364,7 @@ struct TripMenu: View {
         StarButton(starred: starred, shortcut: false) {
             withAnimation(.snappy) { store.setStar(trip, !starred) { window.report($0) } }
         }
+        Button("Change Icon…", systemImage: "square.grid.3x3") { window.pickIcon(.trip(trip.id)) }
         Button("Edit Trip…", systemImage: "pencil") {
             window.readyForTripDialog(subject)
             window.editTrip = trip
