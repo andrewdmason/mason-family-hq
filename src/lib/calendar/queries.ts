@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { memberPhotoUrl } from "@/lib/media/member-photo-url";
 import { memberColor } from "./calendar-utils";
 import { FAMILY_TZ } from "./drive-time";
+import type { ConflictKeep } from "./conflicts";
 import type {
   CalendarEvent,
   CalendarMember,
@@ -136,6 +137,16 @@ export interface LogisticsHints {
   bufferMinutes: number;
   // Formats ghost-block titles' "@ time" exactly as the server writes them.
   timeZone: string;
+}
+
+/** The conflicts kept on purpose ("Keep both"), so they stop warning. */
+export async function getConflictKeeps(): Promise<ConflictKeep[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("calendar_conflict_keeps")
+    .select("member_email, event_a, event_b, a_start, b_start");
+  if (error) console.error("[calendar] conflict keeps query failed:", error.message);
+  return (data ?? []) as ConflictKeep[];
 }
 
 /** The logistics facts the calendar client needs (read-only). */

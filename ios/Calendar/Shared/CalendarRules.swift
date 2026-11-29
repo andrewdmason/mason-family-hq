@@ -122,6 +122,15 @@ struct RGB: Hashable, Sendable {
     var muted: RGB { mixed(0.6, with: RGB(hex: "#6f6a5f")) }
 }
 
+/// Two of one member's events that overlap: `a` starts first.
+struct ConflictPair: Hashable, Sendable, Identifiable {
+    var member: String
+    var a: UUID
+    var b: UUID
+
+    var id: String { "\(a.uuidString)|\(b.uuidString)" }
+}
+
 /// Logical events: one row per real event, with who else is going.
 struct LogicalEvents: Sendable {
     var events: [CalEvent]
@@ -477,8 +486,6 @@ enum CalendarRules {
 
     // MARK: Conflicts
 
-    /// Events that overlap another of the same member's. All-day events don't
-    /// count; an event with no end is taken as two hours; back-to-back is fine.
     /// Whether an event with times is drawn as a bar across days rather than
     /// as a block of hours: a stay or a rental car of 12 hours or more (a
     /// night's stay is 3 PM to 11 AM), or anything a whole day or longer.
@@ -503,23 +510,69 @@ enum CalendarRules {
         return last > first ? last : nil
     }
 
-    static func conflicts(_ events: [CalEvent]) -> Set<UUID> {
-        var byMember: [String: [(id: UUID, start: Date, end: Date)]] = [:]
-        for e in events where !e.allDay {
-            byMember[e.memberEmail, default: []].append((e.id, e.start, e.end ?? e.start.addingTimeInterval(2 * 3600)))
+    /// Events that clash with another of the same member's: every id in
+    /// `conflictPairs`.
+    static func conflicts(_ events: [CalEvent], keeps: [ConflictKeep] = []) -> Set<UUID> {
+        Set(conflictPairs(events, keeps: keeps).flatMap { [$0.a, $0.b] })
+    }
+
+    /// Each pair of one member's events that overlap, earlier first. All-day
+    /// events don't count, nor an invite the member said no to in Google, nor
+    /// a pair the family kept on purpose. An event with no end is taken as
+    /// two hours; back-to-back is fine. The website's conflicts.ts.
+    static func conflictPairs(_ events: [CalEvent], keeps: [ConflictKeep] = []) -> [ConflictPair] {
+        var byMember: [String: [CalEvent]] = [:]
+        for e in events where !e.allDay && !ownerDeclined(e) {
+            byMember[e.memberEmail, default: []].append(e)
         }
-        var ids: Set<UUID> = []
-        for list in byMember.values {
-            let sorted = list.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        let kept = Set(keeps.map { keepKey($0.memberEmail, $0.a, $0.aStart, $0.b, $0.bStart) })
+        func end(_ e: CalEvent) -> Date { e.end ?? e.start.addingTimeInterval(2 * 3600) }
+        var pairs: [ConflictPair] = []
+        for (member, list) in byMember {
+            let sorted = list.sorted { ($0.start, end($0)) < ($1.start, end($1)) }
             for i in sorted.indices {
                 for j in sorted.indices[(i + 1)...] {
-                    if sorted[j].start >= sorted[i].end { break }
-                    ids.insert(sorted[i].id)
-                    ids.insert(sorted[j].id)
+                    let (x, y) = (sorted[i], sorted[j])
+                    if y.start >= end(x) { break }
+                    let (nx, ny) = (conflictName(x), conflictName(y))
+                    let key = nx < ny ? keepKey(member, nx, x.start, ny, y.start) : keepKey(member, ny, y.start, nx, x.start)
+                    if kept.contains(key) { continue }
+                    pairs.append(ConflictPair(member: member, a: x.id, b: y.id))
                 }
             }
         }
-        return ids
+        let starts = Dictionary(events.map { ($0.id, $0.start) }, uniquingKeysWith: { a, _ in a })
+        return pairs.sorted { a, b in
+            let (sa, sb) = (starts[a.a] ?? .distantPast, starts[b.a] ?? .distantPast)
+            return sa == sb ? a.id < b.id : sa < sb
+        }
+    }
+
+    private static func keepKey(_ member: String, _ a: String, _ aStart: Date, _ b: String, _ bStart: Date) -> String {
+        "\(member)|\(a)|\(Int(aStart.timeIntervalSince1970))|\(b)|\(Int(bStart.timeIntervalSince1970))"
+    }
+
+    /// What a kept conflict names an event by: as a hide does, its Google id
+    /// when it has one (every member's copy is the one event), else its row's.
+    static func conflictName(_ event: CalEvent) -> String { hideTarget(event) }
+
+    /// A Google invite its owner said no to.
+    static func ownerDeclined(_ event: CalEvent) -> Bool {
+        guestAnswer(event.memberEmail, in: event) == "declined"
+    }
+
+    /// `email`'s answer on the event's Google guest list, if they're on it:
+    /// "needsAction", "accepted", "tentative" or "declined".
+    static func guestAnswer(_ email: String, in event: CalEvent) -> String? {
+        event.guests?.first { $0.email.caseInsensitiveCompare(email) == .orderedSame }?.responseStatus
+    }
+
+    /// Whether `me` has yet to answer the event as a Google invite: they're
+    /// a guest who hasn't said, on someone else's event.
+    static func awaitsAnswer(from me: String, _ event: CalEvent) -> Bool {
+        guard !event.isDrive, let organizer = event.organizerEmail,
+              organizer.caseInsensitiveCompare(me) != .orderedSame else { return false }
+        return guestAnswer(me, in: event) == "needsAction"
     }
 
     // MARK: Places

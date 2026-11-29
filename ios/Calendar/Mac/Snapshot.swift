@@ -166,6 +166,22 @@ enum Snapshot {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: file)
     }
 
+    /// `--render-sidebar <file.png>`: the window's sidebar (the month, what's
+    /// waiting on an answer, the conflicts, the trips) drawn straight into a
+    /// picture, with no window opened.
+    static func renderSidebar(model: AppModel, to file: URL) {
+        let sidebar = CalendarSidebar(scrolls: false)
+            .frame(width: 260)
+            .background(CalendarStyle.ground)
+            .environment(model.store)
+            .environment(model)
+            .tint(CalendarStyle.accent)
+        let renderer = ImageRenderer(content: sidebar)
+        renderer.scale = 2
+        guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return }
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: file)
+    }
+
     /// `--render-trip <name> <folder>`: the trip whose name starts with
     /// `name` drawn straight into pictures, with no window opened: its card,
     /// the sidebar, the first suggestion's card, a linked booking's editor

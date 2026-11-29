@@ -811,6 +811,25 @@ is whoever signs in.
   the event's card with its delete question up, and Delete Trip… asks.
   Pasting a TeamSnap or feed event puts the copy on your own calendar; a copy
   doesn't repeat and has no RSVP or drives.
+- **Waiting on you** (`SidebarPending.swift`, rules in `Shared/Pending.swift`).
+  Under the sidebar's month, two lists, each gone when it's empty:
+  - **Needs a response**: Google invites to you that you haven't answered
+    (however far ahead), and the kids' TeamSnap events with no RSVP in the
+    next two weeks. A row opens the event's card off itself, as a trip's
+    row does; Accept / Maybe / Decline (or Going / Maybe / Not Going) are
+    glass buttons under it, the yes in olive. A right-click is the event's menu. The website's `respond` action writes your answer to your
+    copy on Google, which tells the organizer (`src/lib/calendar/invites.ts`).
+  - **Conflicts**: the clashes on your calendar and the kids' in the next two
+    weeks, one line a pair ("CrossFit & Dentist", then the day and the time
+    they share). A click takes the window to that day, scrolled to the clash,
+    to sort out on the calendar. A pair goes from the list the moment one
+    side is not going, declined, hidden or deleted, before the board is
+    worked out again. A right-click opens either event or keeps both: **Keep Both** stores the pair in
+    `calendar_conflict_keeps` (migration 00233), the family's, so it stops
+    warning on the website and the phone too, until one of the two moves. A
+    declined invite never clashes.
+  - `--render-sidebar <file.png>` draws the sidebar into a picture and quits,
+    opening nothing (`--demo --me andrew` has an invite and a clash).
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a
   popover off whatever was clicked (or beside the applet): a draft until its ✓
   (⌘Return; Return in a new event's title). What it asks (discard, this one or

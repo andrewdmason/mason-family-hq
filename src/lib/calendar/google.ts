@@ -62,6 +62,8 @@ export interface GoogleEvent {
     email?: string;
     responseStatus?: string;
     displayName?: string;
+    // True on the entry for whoever's calendar the event was read from.
+    self?: boolean;
   }>;
   // Who owns the event — used to pick the owner column for a shared event.
   organizer?: { email?: string; self?: boolean };

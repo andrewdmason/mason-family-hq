@@ -98,6 +98,8 @@ struct Board: Sendable {
     var trips: [TripView] = []
     /// Trips the calendar thinks are there, waiting for a yes.
     var suggestions: [TripSuggestion] = []
+    /// Each pair of one member's events that clash, earliest first.
+    var conflictPairs: [ConflictPair] = []
 
     /// The calendar `day` is drawn in: the trip's zone on a day away.
     func calendar(on day: Day, in base: Calendar = .current) -> Calendar {
@@ -268,7 +270,10 @@ struct Board: Sendable {
         }
         let long = Set(logical.events.filter { CalendarRules.isLong($0, kind: barKind($0)) }.map(\.id))
         // A four-night hotel isn't a clash with everything in those four days.
-        let conflicts = CalendarRules.conflicts(logical.events.filter { !hidden($0) && !long.contains($0.id) })
+        board.conflictPairs = CalendarRules.conflictPairs(
+            logical.events.filter { !hidden($0) && !long.contains($0.id) }, keeps: snapshot.keeps
+        )
+        let conflicts = Set(board.conflictPairs.flatMap { [$0.a, $0.b] })
         let mine = CalendarRules.hiddenByMember(
             logical, hides: snapshot.hides, me: me, duties: snapshot.duties, rows: board.rows
         )

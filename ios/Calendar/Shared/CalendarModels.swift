@@ -12,6 +12,11 @@ enum TeamsnapRsvp: String, Codable, Sendable {
     case going, maybe, notGoing = "not_going", noReply = "no_reply"
 }
 
+/// An answer to a Google invite, as Google has it.
+enum InviteAnswer: String, Sendable {
+    case accepted, tentative, declined
+}
+
 enum DutyKind: String, Codable, Sendable, CaseIterable {
     case dropoff, pickup
 
@@ -290,6 +295,40 @@ struct Logistics: Hashable, Codable, Sendable {
     var bufferMinutes: Int = 5
 }
 
+/// Two of one member's events that overlap on purpose ("Keep both"): a row
+/// of calendar_conflict_keeps, the family's, so the pair stops warning on
+/// every device. Events are named by `CalendarRules.conflictName`, `a` before
+/// `b`; if either has moved since, the pair warns again.
+struct ConflictKeep: Identifiable, Hashable, Codable, Sendable {
+    var id: UUID
+    var memberEmail: String
+    var a: String
+    var b: String
+    var aStart: Date
+    var bStart: Date
+    var createdBy: String?
+
+    static let columns = "id, member_email, event_a, event_b, a_start, b_start, created_by_email"
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case memberEmail = "member_email"
+        case a = "event_a", b = "event_b"
+        case aStart = "a_start", bStart = "b_start"
+        case createdBy = "created_by_email"
+    }
+
+    init(id: UUID = UUID(), memberEmail: String, a: String, b: String, aStart: Date, bStart: Date, createdBy: String? = nil) {
+        self.id = id
+        self.memberEmail = memberEmail
+        self.a = a
+        self.b = b
+        self.aStart = aStart
+        self.bStart = bStart
+        self.createdBy = createdBy
+    }
+}
+
 /// Something the signed-in member has hidden from their own view: one event,
 /// or every occurrence of a repeating one. A row of calendar_event_hides.
 struct EventHide: Identifiable, Hashable, Codable, Sendable {
@@ -368,6 +407,8 @@ struct CalendarSnapshot: Codable, Sendable {
     var trips: [Trip] = []
     /// Suggested trips the signed-in member said no to, by key.
     var tripDismissals: [String] = []
+    /// Conflicts the family kept on purpose.
+    var keeps: [ConflictKeep] = []
     var fetchedAt: Date?
 }
 
@@ -385,6 +426,7 @@ extension CalendarSnapshot {
         hides = try c.decodeIfPresent([EventHide].self, forKey: .hides) ?? []
         trips = (try? c.decodeIfPresent([Trip].self, forKey: .trips)) ?? []
         tripDismissals = (try? c.decodeIfPresent([String].self, forKey: .tripDismissals)) ?? []
+        keeps = (try? c.decodeIfPresent([ConflictKeep].self, forKey: .keeps)) ?? []
         fetchedAt = try c.decodeIfPresent(Date.self, forKey: .fetchedAt)
     }
 }

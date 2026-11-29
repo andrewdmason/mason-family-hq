@@ -1,0 +1,239 @@
+import SwiftUI
+
+// The sidebar's two to-do lists, under the month: what's waiting for your
+// answer (Google invites, and the kids' TeamSnap RSVPs), and the clashes on
+// your calendar and the kids'. Each list is gone when there's nothing in it.
+// Answering takes a row away; clicking a row opens the event's card off it.
+// A clash is one click, to its day on the calendar, where it's sorted out.
+
+/// "Thu, Nov 26 · 5:30 – 6:30pm": when, for a row.
+private func when(_ item: EventItem) -> String {
+    let date = MacStyle.shortDate(item.day)
+    return item.event.allDay ? date : "\(date) · \(CalendarRules.timeRange(item.event, in: item.calendar()))"
+}
+
+private func pendingAnchor(_ item: EventItem) -> String { "pending.\(item.id.uuidString)" }
+
+struct SidebarAwaiting: View {
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+
+    var body: some View {
+        if let me = model.me {
+            let items = store.board.awaitingAnswer(me: me)
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    PendingHeading(text: "Needs a response", count: items.count)
+                    ForEach(items) { item in
+                        AwaitingRow(item: item, me: me)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct AwaitingRow: View {
+    let item: EventItem
+    let me: String
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+
+    @State private var hover = false
+
+    var body: some View {
+        let e = item.event
+        let teamsnap = store.board.hasRsvp(e)
+        // An invite shows who sent it; a TeamSnap event, whose it is.
+        let face = teamsnap ? e.memberEmail : (e.organizerEmail ?? e.memberEmail)
+        let window = model.window
+        let anchor = pendingAnchor(item)
+        let selected = window.card?.itemID == item.id && window.cardAnchor == anchor
+        VStack(alignment: .leading, spacing: 6) {
+            // The row opens the event's card off itself, as a trip's row does.
+            HStack(alignment: .top, spacing: 8) {
+                Avatar(member: store.board.member(face), size: 22).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(2)
+                    Text(when(item)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(from(teamsnap: teamsnap)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+            .onTapGesture { open(anchor) }
+            .popover(item: Binding(
+                get: { window.cardAnchor == anchor ? window.card : nil },
+                set: { if $0 == nil, window.cardAnchor == anchor { window.closeCard() } }
+            ), arrowEdge: .trailing) { card in
+                EventPopover(request: card)
+            }
+            .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: anchor, model: model)) }
+            HStack(spacing: 6) {
+                if teamsnap {
+                    answer("Going", prominent: true) { store.rsvp(item, .going, report: model.window.report) }
+                    answer("Maybe") { store.rsvp(item, .maybe, report: model.window.report) }
+                    answer("Not Going") { store.rsvp(item, .notGoing, report: model.window.report) }
+                } else {
+                    answer("Accept", prominent: true) { store.answer(item, .accepted, report: model.window.report) }
+                    answer("Maybe") { store.answer(item, .tentative, report: model.window.report) }
+                    answer("Decline") { store.answer(item, .declined, report: model.window.report) }
+                }
+            }
+            .padding(.leading, 30)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? CalendarStyle.olive.opacity(0.16) : hover ? Color.primary.opacity(0.05) : .clear)
+        }
+        .onHover { hover = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// To its day, with its card open off the row; a second click puts it away.
+    private func open(_ anchor: String) {
+        let window = model.window
+        if window.card?.itemID == item.id, window.cardAnchor == anchor {
+            window.closeCard()
+            return
+        }
+        withAnimation(.snappy) { window.day = item.day }
+        window.open(item, anchor: anchor, in: store)
+    }
+
+    /// "From Jenny", "From oscar@school.org", "TeamSnap · Oscar".
+    private func from(teamsnap: Bool) -> String {
+        let board = store.board
+        if teamsnap {
+            let kid = board.member(item.event.memberEmail)?.firstName ?? ""
+            return item.sourceName.map { "\($0) · \(kid)" } ?? "TeamSnap · \(kid)"
+        }
+        guard let organizer = item.event.organizerEmail else { return "" }
+        let name = board.member(organizer)?.firstName
+            ?? item.event.guests?.first { $0.email.caseInsensitiveCompare(organizer) == .orderedSame }?.displayName
+            ?? organizer
+        return "From \(name)"
+    }
+
+    /// An answer, in glass as the app's other choices are: the yes in olive.
+    @ViewBuilder
+    private func answer(_ label: String, prominent: Bool = false, _ action: @escaping () -> Void) -> some View {
+        let button = Button(label) { withAnimation(.snappy) { action() } }.controlSize(.small)
+        if prominent {
+            button.buttonStyle(.glassProminent).tint(CalendarStyle.olive)
+        } else {
+            button.buttonStyle(.glass)
+        }
+    }
+}
+
+struct SidebarConflicts: View {
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+
+    var body: some View {
+        if let me = model.me {
+            let clashes = store.board.pendingConflicts(me: me)
+            if !clashes.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    PendingHeading(text: "Conflicts", count: clashes.count)
+                    ForEach(clashes) { clash in
+                        ConflictRow(clash: clash)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One clash, as one thing to click: whose, the two titles, and when. A
+/// click takes the window to that day with the clash in view, to sort out
+/// on the calendar; a right-click can keep both.
+private struct ConflictRow: View {
+    let clash: PendingConflict
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+    @State private var hover = false
+
+    var body: some View {
+        let (a, b) = (clash.a, clash.b)
+        Button(action: go) {
+            HStack(alignment: .top, spacing: 8) {
+                Avatar(member: store.board.member(clash.pair.member), size: 22).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 1) {
+                    // "CrossFit & Dentist", the & quieter, over two lines at most.
+                    (Text(a.title) + Text(" & ").foregroundStyle(.secondary) + Text(b.title))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(overlap).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(hover ? Color.primary.opacity(0.05) : .clear)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .contextMenu {
+            Button("Show on the Calendar", systemImage: "calendar") { go() }
+            let away = model.window.eventMenuAway(model: model)
+            Button("Open “\(a.title)”", systemImage: "arrow.up.forward.app") { away.open(a, false) }
+            Button("Open “\(b.title)”", systemImage: "arrow.up.forward.app") { away.open(b, false) }
+            Divider()
+            Button("Keep Both", systemImage: "checkmark.circle") {
+                withAnimation(.snappy) { store.keep(clash.pair, report: model.window.report) }
+            }
+        }
+        .accessibilityLabel("Conflict: \(a.title) and \(b.title), \(overlap)")
+    }
+
+    /// "Thu, Dec 10 · 5:30 – 6pm": the day, and the time the two share.
+    private var overlap: String {
+        let calendar = clash.a.calendar()
+        let from = max(clash.a.event.start, clash.b.event.start)
+        let ends = [clash.a.event, clash.b.event].map { $0.end ?? $0.start.addingTimeInterval(2 * 3600) }
+        let to = min(ends[0], ends[1])
+        let date = MacStyle.shortDate(clash.a.day)
+        return "\(date) · \(MacStyle.compactClock(from, in: calendar)) – \(MacStyle.compactClock(to, in: calendar))"
+    }
+
+    /// To the day, scrolled to where they overlap.
+    private func go() {
+        let window = model.window
+        window.closeCard()
+        window.closeTripCard()
+        let calendar = clash.a.calendar()
+        let from = max(clash.a.event.start, clash.b.event.start)
+        withAnimation(.snappy) { window.day = clash.a.day }
+        window.reveal = CalendarRules.minutes(from, in: calendar) / 60
+    }
+}
+
+/// "NEEDS A RESPONSE  3".
+private struct PendingHeading: View {
+    let text: String
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            SidebarHeading(text)
+            Text("\(count)")
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(Color.primary.opacity(0.08)))
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 2)
+    }
+}

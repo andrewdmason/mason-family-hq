@@ -121,6 +121,17 @@ enum DemoCalendar {
                 _ = add(jenny, "Farmers market", day: offset, h(9, 30), h(10, 30), at: "Temescal Farmers Market")
             }
         }
+        // Jenny's invite Andrew hasn't answered, and a clash on his Monday:
+        // the sidebar's lists on the Mac.
+        _ = add(jenny, "Grace gathering", day: 0, h(13, 30), h(15, 30), at: "Grace Church, Berkeley") {
+            $0.googleEventID = "demo-grace"
+            $0.organizerEmail = jenny
+            $0.guests = [
+                GoogleGuest(email: jenny, responseStatus: "accepted", displayName: "Jenny Mason"),
+                GoogleGuest(email: andrew, responseStatus: "needsAction", displayName: "Andrew Mason"),
+            ]
+        }
+        _ = add(andrew, "Dentist", day: 1, h(9, 30), h(10, 15), at: "Rockridge Dental")
         // Stands in for an event Google made from an email, which it won't
         // let anyone change: adding someone, or editing it, offers the swap.
         _ = add(andrew, "Flight to San José (UA 2312)", day: 1, h(11), h(17, 20), at: "San Francisco SFO") {
