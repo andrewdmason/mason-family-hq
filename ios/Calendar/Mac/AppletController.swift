@@ -30,7 +30,7 @@ final class AppletController: NSObject, NSWindowDelegate {
         item.button?.image = Self.icon(day: Day.today().day)
         item.button?.target = self
         item.button?.action = #selector(clicked)
-        item.button?.sendAction(on: [.leftMouseDown])
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         item.button?.setAccessibilityLabel("Calendar")
         // macOS remembers a hidden menubar item across launches; this one is
         // the app, so it's always there.
@@ -57,7 +57,46 @@ final class AppletController: NSObject, NSWindowDelegate {
 
     var isOpen: Bool { panel.isVisible }
 
-    @objc private func clicked() { toggle() }
+    /// A click opens the applet; a right-click or a Control-click, the menu.
+    @objc private func clicked() {
+        guard let event = NSApp.currentEvent else { return toggle() }
+        if event.type == .rightMouseDown || event.modifierFlags.contains(.control) {
+            showMenu()
+        } else {
+            toggle()
+        }
+    }
+
+    /// The menubar item's menu, dropped from it the way any menubar item's is.
+    private func showMenu() {
+        if isOpen {
+            dismiss()
+            // A card with changes is asking about them first.
+            if isOpen { return }
+        }
+        let menu = NSMenu(title: "Calendar")
+        menu.autoenablesItems = false
+        func entry(_ title: String, _ key: String = "", _ flags: NSEvent.ModifierFlags = .command, enabled: Bool = true, _ run: @escaping () -> Void) -> NSMenuItem {
+            let entry = MenuAction(title: title, key: key, run: run)
+            entry.keyEquivalentModifierMask = flags
+            entry.isEnabled = enabled
+            return entry
+        }
+        menu.items = [
+            entry("Open Calendar") { [model] in model.showWindow() },
+            entry("New Event", "n", enabled: model.ready && model.me != nil) { [model] in model.newEvent() },
+            .separator(),
+            entry("Refresh", "r", enabled: model.ready) { [model] in Task { await model.sync(force: true) } },
+            entry("Settings…", ",") { [model] in model.showSettings() },
+            .separator(),
+            entry("Quit Completely", "q", [.command, .option]) { [model] in model.quitCompletely() },
+        ]
+        // Handing the item the menu for one click drops it from the item,
+        // highlighted, the system's own way; without it a click is the applet's.
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
 
     func toggle() {
         if isOpen { dismiss() } else { show() }
@@ -171,6 +210,22 @@ final class AppletController: NSObject, NSWindowDelegate {
         image.isTemplate = true
         return image
     }
+}
+
+/// A menu item that runs a closure.
+private final class MenuAction: NSMenuItem {
+    private let run: () -> Void
+
+    init(title: String, key: String, run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: key)
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func fire() { run() }
 }
 
 /// A borderless panel that can still be typed in.
