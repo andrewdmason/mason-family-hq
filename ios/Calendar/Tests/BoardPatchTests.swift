@@ -1,0 +1,123 @@
+import Foundation
+import Testing
+@testable import FamilyCalendar
+
+// Saving and deleting show at once: the store patches the rows that changed
+// into the board (Shared/BoardPatch.swift) and works the rest out off the
+// main thread, so the card closes and the grid moves without waiting.
+
+@MainActor
+private func demoStore() -> CalendarStore {
+    CalendarStore(demo: DemoCalendar.make())
+}
+
+/// A timed event of the demo's that doesn't repeat and isn't a drive.
+@MainActor
+private func plainEvent(_ store: CalendarStore) -> EventItem {
+    store.board.items.first {
+        !$0.event.allDay && !$0.event.isDrive && !CalendarRules.repeats($0.event) && store.board.isEditable($0.event)
+    }!
+}
+
+@MainActor
+private func untilBuilt(_ store: CalendarStore) async {
+    for _ in 0..<500 where !store.isBoardCurrent {
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+}
+
+@MainActor
+@Suite struct OptimisticSaves {
+    @Test func aMoveShowsBeforeTheBoardIsRebuilt() async {
+        let store = demoStore()
+        let item = plainEvent(store)
+        let before = store.cardDraft(for: item)
+        var after = before
+        after.event.start = before.event.start.addingTimeInterval(86_400 + 3600)
+        after.event.end = before.event.end.addingTimeInterval(86_400 + 3600)
+        store.save(CardSave(event: item.event, before: before, after: after)) { Issue.record("reported \($0)") }
+
+        let moved = store.board.item(item.id)
+        #expect(moved?.event.start == after.event.start)
+        #expect(moved?.day == Day(after.event.start))
+        #expect(store.board.events(on: Day(after.event.start), showHidden: true).contains { $0.id == item.id })
+        #expect(!store.board.events(on: item.day, showHidden: true).contains { $0.id == item.id })
+
+        // The whole board, worked out again, agrees.
+        await untilBuilt(store)
+        #expect(store.isBoardCurrent)
+        let rebuilt = Board.build(store.snapshot, me: DemoCalendar.me)
+        #expect(store.board.item(item.id) == rebuilt.item(item.id))
+    }
+
+    @Test func aDeleteGoesAtOnce() async {
+        let store = demoStore()
+        let item = plainEvent(store)
+        store.delete(item.event) { Issue.record("reported \($0)") }
+        #expect(store.board.item(item.id) == nil)
+        #expect(store.board.rows[item.id] == nil)
+        await untilBuilt(store)
+        #expect(store.board.item(item.id) == nil)
+    }
+
+    @Test func aSeriesEditChangesEveryOccurrenceAtOnce() async {
+        let store = demoStore()
+        let item = store.board.items.first { $0.event.recurringEventID == "demo-crossfit" }!
+        let count = store.board.items.filter { $0.event.recurringEventID == "demo-crossfit" }.count
+        #expect(count > 1)
+        let before = store.cardDraft(for: item)
+        var after = before
+        after.event.title = "Morning CrossFit"
+        store.save(CardSave(event: item.event, before: before, after: after, series: true)) { Issue.record("reported \($0)") }
+
+        let series = store.board.items.filter { $0.event.recurringEventID == "demo-crossfit" }
+        #expect(series.count == count)
+        #expect(series.allSatisfy { $0.event.title == "Morning CrossFit" })
+        await untilBuilt(store)
+        #expect(store.board.items.filter { $0.event.title == "Morning CrossFit" }.count == count)
+    }
+
+    @Test func aNewEventShowsAtOnce() {
+        let store = demoStore()
+        let item = plainEvent(store)
+        var draft = store.cardDraft(for: item)
+        draft.event.title = "Dentist"
+        draft.going = []
+        draft.duties = [:]
+        draft.repeats = nil
+        store.save(CardSave(event: nil, before: draft, after: draft)) { Issue.record("reported \($0)") }
+        #expect(store.board.items.contains { $0.event.title == "Dentist" && $0.day == Day(draft.event.start) })
+    }
+}
+
+@Suite struct BoardPatching {
+    @Test func patchingMatchesBuildingForTheRowsThatChanged() {
+        let snapshot = DemoCalendar.make()
+        let board = Board.build(snapshot, me: DemoCalendar.me)
+        var events = snapshot.events
+        let at = events.firstIndex { !$0.allDay && !$0.isDrive }!
+        events[at].start = events[at].start.addingTimeInterval(2 * 86_400)
+        events[at].end = events[at].end?.addingTimeInterval(2 * 86_400)
+        events[at].title = "Moved"
+
+        var patched = board
+        patched.patch(events: events, going: snapshot.going, me: DemoCalendar.me)
+        var changed = snapshot
+        changed.events = events
+        let built = Board.build(changed, me: DemoCalendar.me)
+
+        let id = events[at].id
+        #expect(patched.item(id)?.event == built.item(id)?.event)
+        #expect(patched.item(id)?.day == built.item(id)?.day)
+        #expect(patched.items.map(\.id) == built.items.map(\.id))
+        #expect(Set(patched.byDay.keys) == Set(built.byDay.keys))
+    }
+
+    @Test func nothingChangedLeavesTheBoardAlone() {
+        let snapshot = DemoCalendar.make()
+        let board = Board.build(snapshot, me: DemoCalendar.me)
+        var patched = board
+        patched.patch(events: snapshot.events, going: snapshot.going, me: DemoCalendar.me)
+        #expect(patched.items == board.items)
+    }
+}
