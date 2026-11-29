@@ -25,6 +25,8 @@ final class Prefs {
     var showHidden: Bool { didSet { defaults.set(showHidden, forKey: "calendar.showHidden") } }
     /// The view the window was last on.
     var view: WindowView { didSet { defaults.set(view.rawValue, forKey: "calendar.windowView") } }
+    /// The window's left sidebar (the month and the trips) is showing.
+    var sidebar: Bool { didSet { defaults.set(sidebar, forKey: "calendar.sidebar") } }
     /// The applet lists the day as stops and the time between (an
     /// experiment, on unless switched off from the applet's gear).
     var gaps: Bool { didSet { defaults.set(gaps, forKey: "calendar.appletGaps") } }
@@ -37,6 +39,7 @@ final class Prefs {
         order = defaults.stringArray(forKey: "calendar.order") ?? []
         showHidden = defaults.bool(forKey: "calendar.showHidden")
         view = WindowView(rawValue: defaults.string(forKey: "calendar.windowView") ?? "") ?? .week
+        sidebar = defaults.object(forKey: "calendar.sidebar") as? Bool ?? true
         gaps = defaults.object(forKey: "calendar.appletGaps") as? Bool ?? true
         let args = CommandLine.arguments
         if let at = args.firstIndex(of: "--view"), args.count > at + 1, let asked = WindowView(rawValue: args[at + 1]) {
@@ -128,10 +131,8 @@ final class WindowState {
     /// An hour for the grid to scroll into view: a new event made from the
     /// menu, which may be out of sight.
     var reveal: Int?
-    /// The trip open in the side panel.
-    var trip: UUID?
-    /// The Trips list, dropped from the toolbar.
-    var tripsOpen = false
+    /// The trip or suggested trip whose card is open, and what it hangs off.
+    var tripCard: TripCardRequest?
     /// A new trip being made, by hand or from a suggestion.
     var newTrip: Trip?
     /// A piece of a trip open in its editor.
@@ -151,7 +152,26 @@ final class WindowState {
         attaching = nil
     }
 
+    /// The trip whose card is open.
+    var openTrip: UUID? {
+        if case .trip(let id) = tripCard?.subject { id } else { nil }
+    }
+
+    /// A trip's card or a suggestion's, off a band or a sidebar row.
+    func openTripCard(_ subject: TripCardRequest.Subject, anchor: String) {
+        closeCard()
+        closeTripDialog()
+        tripCard = TripCardRequest(subject: subject, anchor: anchor)
+    }
+
+    /// The card put away, and whatever was open in it.
+    func closeTripCard() {
+        tripCard = nil
+        closeTripDialog()
+    }
+
     func open(_ item: EventItem, anchor: String, in store: CalendarStore) {
+        closeTripCard()
         peek = nil
         ghost = nil
         let opened = store.board.opened(item)
@@ -182,6 +202,34 @@ final class WindowState {
         Task {
             try? await Task.sleep(for: .seconds(5))
             if self.problem == problem { self.problem = nil }
+        }
+    }
+}
+
+/// A trip's card, or a suggested trip's, in a popover off what was clicked:
+/// its band at the top of the week or its row in the sidebar.
+struct TripCardRequest: Equatable, Identifiable {
+    enum Subject: Equatable {
+        case trip(UUID)
+        /// A suggestion, by its key.
+        case suggestion(String)
+    }
+
+    var subject: Subject
+    var anchor: String
+    var id: String { anchor }
+}
+
+/// What a trip's card hangs off.
+enum TripAnchor {
+    static func band(_ subject: TripCardRequest.Subject) -> String { "band-\(key(subject))" }
+    static func row(_ subject: TripCardRequest.Subject) -> String { "row-\(key(subject))" }
+    static func isRow(_ anchor: String) -> Bool { anchor.hasPrefix("row-") }
+
+    private static func key(_ subject: TripCardRequest.Subject) -> String {
+        switch subject {
+        case .trip(let id): id.uuidString
+        case .suggestion(let key): "suggested-\(key)"
         }
     }
 }
@@ -277,6 +325,30 @@ final class AppModel {
 
     /// Whose Mac it is, by email.
     var me: String? { store.isDemo ? DemoCalendar.me : session.email?.lowercased() }
+
+    /// The days the window shows: its week, or its day.
+    var daysInView: [Day] {
+        prefs.view == .week ? (0..<7).map { window.day.weekStart().adding(days: $0) } : [window.day]
+    }
+
+    /// A trip's card off its band, from somewhere else (the event card, the
+    /// applet, a trip just made): the window goes to the trip first if it
+    /// isn't in view, and the card opens once the band is drawn. `row`: off
+    /// its sidebar row instead.
+    func showTrip(_ id: UUID, row: Bool = false, after delay: Double = 0.2) {
+        guard let trip = store.board.trip(id)?.trip else { return }
+        let window = window
+        window.closeCard()
+        window.closeTripCard()
+        let days = daysInView
+        if !row, let first = days.first, let last = days.last, trip.end < first || trip.start > last {
+            window.day = trip.start
+        }
+        let subject = TripCardRequest.Subject.trip(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            window.openTripCard(subject, anchor: row ? TripAnchor.row(subject) : TripAnchor.band(subject))
+        }
+    }
 
     /// Signed in as one of the family (or the demo): there's a calendar to show.
     var ready: Bool { store.isDemo || (session.isSignedIn && session.role != nil) }

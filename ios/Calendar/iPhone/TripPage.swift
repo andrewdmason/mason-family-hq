@@ -850,7 +850,7 @@ struct PieceForm: View {
             }
             Picker("\(label) time", selection: zone) {
                 Text("Home time").tag(String?.none)
-                ForEach(trip.map(TripFormat.zones) ?? [], id: \.self) { id in
+                ForEach(TripFormat.zones(for: trip), id: \.self) { id in
                     Text(CalendarRules.zonePlace(TimeZone(identifier: id) ?? .current)).tag(String?.some(id))
                 }
             }

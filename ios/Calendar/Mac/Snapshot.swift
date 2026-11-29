@@ -167,9 +167,10 @@ enum Snapshot {
     }
 
     /// `--render-trip <name> <folder>`: the trip whose name starts with
-    /// `name` drawn straight into pictures, with no window opened: its panel,
-    /// the Trips list, its band across its first week and the applet's line
-    /// on its second day.
+    /// `name` drawn straight into pictures, with no window opened: its card,
+    /// the sidebar, the first suggestion's card, a linked booking's editor
+    /// (on its own and inside the card), its band across its first week
+    /// and the applet's line on its second day.
     static func renderTrip(model: AppModel, name: String, to folder: URL) {
         let store = model.store
         guard let view = store.board.trips.first(where: { $0.trip.name.lowercased().hasPrefix(name.lowercased()) }) else { return }
@@ -186,8 +187,15 @@ enum Snapshot {
             guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return }
             try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appending(path: file))
         }
-        write(TripPanel(id: trip.id, scrolls: false), width: 400, "trip-panel.png")
-        write(TripsList(), width: 400, "trips-list.png")
+        write(TripDetails(id: trip.id, scrolls: false), width: 400, "trip-card.png")
+        write(CalendarSidebar(scrolls: false), width: 260, "sidebar.png")
+        if let linked = trip.pieces.first(where: { $0.eventID != nil && !$0.dayOnly }) {
+            write(PieceEditor(edit: PieceEdit(piece: linked, isNew: false), close: {}), width: 500, "piece-editor.png")
+            write(PieceEditor(edit: PieceEdit(piece: linked, isNew: false), close: {}).environment(\.inTripCard, true), width: 500, "piece-in-card.png")
+        }
+        if let first = store.board.suggestions.first {
+            write(SuggestionCard(key: first.key, scrolls: false), width: 370, "suggestion-card.png")
+        }
         let days = (0..<7).map { trip.start.weekStart().adding(days: $0) }
         let metrics = GridMetrics(width: 1200, days: 7, others: 3, style: .week)
         let week = VStack(alignment: .leading, spacing: 4) {
@@ -200,6 +208,7 @@ enum Snapshot {
                 }
             }
             TripBands(days: days, metrics: metrics)
+            SpanBars(days: days, members: Set(store.board.members.map(\.email)), metrics: metrics)
         }
         .padding(.vertical, 8)
         write(week, width: 1200, "trip-band.png")

@@ -26,6 +26,9 @@ struct EventCardMac: View {
     /// Whether closing now would lose something: for whoever holds the card
     /// to know before putting it away.
     var dirty: (Bool) -> Void = { _ in }
+    /// Opens the trip a booking belongs to: where there's a trip card to open
+    /// (the window), its "Part of …" line.
+    var openTrip: ((UUID) -> Void)?
 
     @Environment(CalendarStore.self) private var store
     @Environment(\.openURL) private var openURL
@@ -56,7 +59,7 @@ struct EventCardMac: View {
     init(
         request: CardRequest, me: String?, maxHeight: CGFloat = 620, escapes: Int = 0, leaves: Int = 0,
         report: @escaping (String) -> Void, close: @escaping () -> Void, added: @escaping (Day) -> Void = { _ in },
-        dirty: @escaping (Bool) -> Void = { _ in }
+        dirty: @escaping (Bool) -> Void = { _ in }, openTrip: ((UUID) -> Void)? = nil
     ) {
         self.request = request
         self.me = me
@@ -67,6 +70,7 @@ struct EventCardMac: View {
         self.close = close
         self.added = added
         self.dirty = dirty
+        self.openTrip = openTrip
         _draft = State(initialValue: request.draft)
         _base = State(initialValue: request.draft)
     }
@@ -125,6 +129,7 @@ struct EventCardMac: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     titleRow
+                    tripRow
                     divider
                     if editable { whenRows } else if let item { lockedWhen(item.event) }
                     whereRows
@@ -921,6 +926,39 @@ struct EventCardMac: View {
             out[range].underlineStyle = .single
         }
         return out
+    }
+
+    /// The trip this event is a booking of: a flight, a stay.
+    private var trip: TripView? {
+        guard let item else { return nil }
+        return store.board.trips.first { view in
+            view.trip.pieces.contains { p in
+                p.eventID == item.id || (p.eventGoogleID != nil && p.eventGoogleID == item.event.googleEventID)
+            }
+        }
+    }
+
+    /// "Part of Costa Rica ›", to the trip's card.
+    @ViewBuilder
+    private var tripRow: some View {
+        if let openTrip, let trip, !isNew {
+            Button {
+                guard !changed else { asking = .discard; return }
+                openTrip(trip.id)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "suitcase.fill").font(.system(size: 11)).foregroundStyle(CalendarStyle.olive)
+                    Text("Part of \(trip.trip.name)").font(.system(size: 12.5, weight: .medium))
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+                }
+                .padding(.leading, 15)
+                .padding(.bottom, 8)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(CalendarStyle.accent)
+            .help("Open \(trip.trip.name)")
+        }
     }
 
     @ViewBuilder

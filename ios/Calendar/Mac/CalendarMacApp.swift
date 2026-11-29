@@ -21,7 +21,7 @@ import SwiftUI
 //   --month           with --applet: the month dropped open
 //   --settings        open Settings
 //   --trip <name>     open the trip whose name starts with this, at its week
-//   --trips           drop the Trips list open
+//   --trips           show the sidebar, with the trips
 //   --dark            in the dark appearance
 
 @main
@@ -89,17 +89,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if args.contains("--new") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.newEvent() }
         }
-        // A trip's panel open (`--trip Costa`), or the Trips list (`--trips`).
+        // A trip's card open (`--trip Costa`), or the sidebar with the trips (`--trips`).
         if let at = args.firstIndex(of: "--trip"), args.count > at + 1 {
             let name = args[at + 1].lowercased()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [model] in
                 guard let view = model.store.board.trips.first(where: { $0.trip.name.lowercased().hasPrefix(name) }) else { return }
                 model.window.day = view.trip.start
-                model.window.trip = view.id
+                model.showTrip(view.id)
             }
         }
         if args.contains("--trips") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [model] in model.window.tripsOpen = true }
+            model.prefs.sidebar = true
         }
         if let at = args.firstIndex(of: "--open"), args.count > at + 1 {
             let title = args[at + 1]
@@ -234,10 +234,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.window.newTrip = Trip(name: "", start: today, end: today.adding(days: 2), travelers: model.me.map { [$0] } ?? [])
     }
 
+    @objc private func toggleSidebar() {
+        guard model.ready else { return }
+        showWindow()
+        withAnimation(.snappy) { model.prefs.sidebar.toggle() }
+    }
+
+    /// The trips are in the sidebar: show it.
     @objc private func showTrips() {
         guard model.ready else { return }
         showWindow()
-        model.window.tripsOpen = true
+        model.prefs.sidebar = true
     }
 
     @objc private func showSettings() {
@@ -325,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 item("Week", #selector(weekView), "1", target: self),
                 item("Day", #selector(dayView), "2", target: self),
                 .separator(),
+                item("Toggle Sidebar", #selector(toggleSidebar), "s", [.command, .control], target: self),
                 item("Trips", #selector(showTrips), "t", [.command, .shift], target: self),
                 .separator(),
                 item("Today", #selector(goToToday), "t", target: self),

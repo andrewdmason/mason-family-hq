@@ -1112,14 +1112,17 @@ final class CalendarStore {
     }
 
     /// Say no to a suggested trip, for this member.
+    /// A no to a suggestion: to everything it was suggested from, so none
+    /// of it comes back as a suggestion of its own.
     func dismiss(_ suggestion: TripSuggestion, report: @escaping (String) -> Void) {
-        guard !snapshot.tripDismissals.contains(suggestion.key) else { return }
-        snapshot.tripDismissals.append(suggestion.key)
-        let row = TripRows.DismissalRow(key: suggestion.key)
-        write(revert: { self.snapshot.tripDismissals.removeAll { $0 == suggestion.key } }, failed: {
+        let keys = (suggestion.keys.isEmpty ? [suggestion.key] : suggestion.keys).filter { !snapshot.tripDismissals.contains($0) }
+        guard !keys.isEmpty else { return }
+        snapshot.tripDismissals.append(contentsOf: keys)
+        let rows = keys.map { TripRows.DismissalRow(key: $0) }
+        write(revert: { self.snapshot.tripDismissals.removeAll { keys.contains($0) } }, failed: {
             report("“\(suggestion.name)” will be suggested again: \($0)")
         }) {
-            try await self.db.from("calendar_trip_dismissals").insert(row).execute()
+            try await self.db.from("calendar_trip_dismissals").insert(rows).execute()
         }
     }
 

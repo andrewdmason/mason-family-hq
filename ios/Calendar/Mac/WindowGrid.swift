@@ -3,6 +3,16 @@ import SwiftUI
 /// Which drawing of an event its card hangs off.
 enum GridAnchor {
     static let new = "new"
+    static func bar(_ id: UUID) -> String { "bar-\(id)" }
+    /// Where an event's card hangs when it's opened from somewhere else (a
+    /// trip, a suggestion): its bar, its all-day chip, or its block.
+    static func home(_ item: EventItem) -> String {
+        if let band = item.foldedInto { return fold(band) }
+        return item.isBar ? bar(item.id) : item.event.allDay ? allDay(item.day, item.id) : card(item.day, item.id)
+    }
+    /// A bar folded into a trip's band (or a suggestion's): its card hangs
+    /// off the band.
+    static func fold(_ band: String) -> String { "fold-\(band)" }
     static func card(_ day: Day, _ id: UUID) -> String { "card-\(day)-\(id)" }
     static func line(_ day: Day, _ member: String, _ id: UUID) -> String { "line-\(day)-\(member)-\(id)" }
     static func allDay(_ day: Day, _ id: UUID) -> String { "allday-\(day)-\(id)" }
@@ -72,12 +82,12 @@ struct CalendarGrid: View {
         let members = members
         let others = Array(members.dropFirst())
         let layouts = days.map {
-            DayLayout.build(day: $0, board: store.board, shown: members, me: me, showHidden: model.prefs.showHidden)
+            DayLayout.build(day: $0, board: store.board, shown: members, me: me, showHidden: model.prefs.showHidden, bars: true)
         }
         GeometryReader { geo in
             let metrics = GridMetrics(width: geo.size.width, days: days.count, others: others.count, style: style)
             VStack(spacing: 0) {
-                GridHeader(days: days, layouts: layouts, others: others, metrics: metrics)
+                GridHeader(days: days, layouts: layouts, members: members, others: others, metrics: metrics)
                 Rectangle().fill(CalendarStyle.line).frame(height: 1)
                 ScrollViewReader { proxy in
                     ScrollView(.vertical) {
@@ -185,7 +195,8 @@ struct EventPopover: View {
         EventCardMac(
             request: request, me: model.me, maxHeight: 600,
             report: { window.report($0) }, close: { window.closeCard() },
-            added: { day in if model.prefs.view == .day { window.day = day } }
+            added: { day in if model.prefs.view == .day { window.day = day } },
+            openTrip: { id in model.showTrip(id) }
         )
         .frame(width: 372)
         .environment(model.store)
@@ -801,6 +812,8 @@ private struct NowLine: View {
 private struct GridHeader: View {
     let days: [Day]
     let layouts: [DayLayout]
+    /// Everyone shown, for whose bars to draw.
+    let members: [Member]
     let others: [Member]
     let metrics: GridMetrics
     @Environment(AppModel.self) private var model
@@ -818,6 +831,8 @@ private struct GridHeader: View {
             }
             // A trip's band runs across its days, over the all-day events.
             TripBands(days: days, metrics: metrics)
+            // Stays, cars and long all-day events run across their days too.
+            SpanBars(days: days, members: Set(members.map(\.email)), metrics: metrics)
             HStack(alignment: .top, spacing: 0) {
                 Color.clear.frame(width: MacStyle.gutter, height: 1)
                 ForEach(layouts, id: \.day) { layout in
@@ -924,6 +939,109 @@ private struct GridHeader: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 9)
         }
+    }
+}
+
+/// Events that run across days, as bars under the trip bands: a stay from
+/// check-in to check-out, a rental car, an all-day event of two days or more.
+/// Overlapping ones stack. A click opens the event's card.
+struct SpanBars: View {
+    let days: [Day]
+    let members: Set<String>
+    let metrics: GridMetrics
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+
+    /// The bars in rows, each row holding ones that don't overlap.
+    private var rows: [[(item: EventItem, run: ClosedRange<Int>)]] {
+        let bars = store.board.bars(across: days, showHidden: model.prefs.showHidden).filter { bar in
+            members.contains(bar.item.event.memberEmail) || !members.isDisjoint(with: bar.item.attendees)
+        }
+        var rows: [[(item: EventItem, run: ClosedRange<Int>)]] = []
+        for bar in bars {
+            if let at = rows.firstIndex(where: { row in row.allSatisfy { !$0.run.overlaps(bar.run) } }) {
+                rows[at].append(bar)
+            } else {
+                rows.append([bar])
+            }
+        }
+        return rows
+    }
+
+    var body: some View {
+        let rows = rows
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(rows.indices, id: \.self) { r in
+                    ZStack(alignment: .leading) {
+                        ForEach(rows[r], id: \.item.id) { bar in
+                            SpanBar(item: bar.item, continued: bar.item.day < days[bar.run.lowerBound],
+                                    goesOn: (bar.item.through ?? bar.item.day) > days[bar.run.upperBound])
+                                .frame(width: metrics.dayWidth * CGFloat(bar.run.count) - 6, height: 18)
+                                .offset(x: metrics.x(bar.run.lowerBound) + 3)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 3)
+        }
+    }
+}
+
+private struct SpanBar: View {
+    let item: EventItem
+    /// Started before the first day shown, or runs past the last.
+    let continued: Bool
+    let goesOn: Bool
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+
+    var body: some View {
+        let window = model.window
+        let anchor = GridAnchor.bar(item.id)
+        let symbol: String? = switch item.barKind {
+        case .stay: "bed.double.fill"
+        case .car: "car.fill"
+        default: nil
+        }
+        Button {
+            window.open(item, anchor: anchor, in: store)
+        } label: {
+            HStack(spacing: 5) {
+                if continued { Image(systemName: "chevron.left").font(.system(size: 8, weight: .bold)).opacity(0.6) }
+                if let symbol { Image(systemName: symbol).font(.system(size: 9.5)) }
+                Text(item.title).font(.system(size: 11, weight: item.involved ? .semibold : .regular)).lineLimit(1)
+                Spacer(minLength: 0)
+                if goesOn { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).opacity(0.6) }
+            }
+            .foregroundStyle(CalendarStyle.ink(item.color))
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(CalendarStyle.wash(item.color, item.involved ? 0.26 : 0.1), in: .rect(cornerRadius: 5, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .popover(item: Binding(
+            get: { window.cardAnchor == anchor ? window.card : nil },
+            set: { if $0 == nil, window.cardAnchor == anchor { window.closeCard() } }
+        ), attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) { card in
+            EventPopover(request: card)
+        }
+        .contextMenu { HideMenu(item: item) { window.report($0) } }
+        .opacity(item.hidden ? 0.5 : 1)
+    }
+
+    /// "Montage Deer Valley stay · Sat 13 3:00 PM – Wed 17 11:00 AM".
+    private var help: String {
+        let e = item.event
+        guard let last = item.through else { return item.title }
+        if e.allDay { return "\(item.title) · \(TripFormat.dates(item.day, last))" }
+        let zone = item.zone ?? e.locationZone.flatMap(TimeZone.init(identifier:))
+        let end = e.end.map { " – \(TripFormat.moment($0, in: zone))" } ?? ""
+        return "\(item.title) · \(TripFormat.moment(e.start, in: zone))\(end)"
     }
 }
 

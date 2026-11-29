@@ -34,8 +34,28 @@ struct EventItem: Identifiable, Hashable, Sendable {
     /// Drop-off and pick-up, when the event is one that needs driving to.
     var duties: [DutyKind: DutyChip]?
     var isTeamsnap = false
+    /// The last day of one drawn as a bar across days rather than on one:
+    /// an all-day event of two days or more, or a stay or rental car (or
+    /// anything a day or longer) with times. Nil for the rest.
+    var through: Day?
+    /// What a bar is, for its icon: a stay or a car, else nothing in particular.
+    var barKind: PieceKind?
+    /// A trip's stay (attached to it, or a hotel within its dates for its
+    /// people): the trip's band and panel say it, so the week doesn't.
+    var tripStay = false
+    /// The trip or suggested trip whose band a bar is folded into, rather
+    /// than drawn across the week as well: a trip's stays, an all-day event
+    /// over the same days ("Spring Break"), what a suggestion is from. A
+    /// trip's id, or a suggestion's key; its card says what's folded in.
+    var foldedInto: String?
 
     var id: UUID { event.id }
+
+    /// Whether it's drawn as a bar across its days.
+    var isBar: Bool { through != nil }
+
+    /// Whether a bar covers `day`.
+    func covers(_ day: Day) -> Bool { through.map { self.day <= day && day <= $0 } ?? false }
 
     /// The calendar its times are read in: the trip's, on a day away.
     func calendar(in base: Calendar = .current) -> Calendar {
@@ -96,9 +116,9 @@ struct Board: Sendable {
         return CalendarRules.zoneNote(calendar.timeZone, home: home, at: noon)
     }
 
-    /// Just the place of that note ("Costa Rica"), for where the whole of it won't fit.
+    /// Just the place of that note ("Costa Rica", "Mountain"), for where the whole of it won't fit.
     func zonePlace(on day: Day, in base: Calendar = .current, home: TimeZone = CalendarRules.familyZone) -> String? {
-        zoneNote(on: day, in: base, home: home).map { _ in CalendarRules.zonePlace(calendar(on: day, in: base).timeZone) }
+        zoneNote(on: day, in: base, home: home).map { _ in CalendarRules.clockPlace(calendar(on: day, in: base).timeZone) }
     }
 
     func trip(_ id: UUID?) -> TripView? {
@@ -143,6 +163,20 @@ struct Board: Sendable {
     /// A day's events, hidden ones left out unless asked for.
     func events(on day: Day, showHidden: Bool) -> [EventItem] {
         (byDay[day] ?? []).filter { showHidden || !$0.hidden }
+    }
+
+    /// The bars across `days` (stays, cars, long all-day events), each with
+    /// the run of `days` it covers, earliest and longest first.
+    func bars(across days: [Day], showHidden: Bool) -> [(item: EventItem, run: ClosedRange<Int>)] {
+        guard let first = days.first, let last = days.last else { return [] }
+        return items
+            .filter { $0.isBar && !$0.tripStay && $0.foldedInto == nil && !$0.event.isDrive && (showHidden || !$0.hidden) && $0.day <= last && ($0.through ?? $0.day) >= first }
+            .compactMap { item in
+                let inside = days.indices.filter { item.covers(days[$0]) }
+                guard let a = inside.first, let b = inside.last else { return nil }
+                return (item, a...b)
+            }
+            .sorted { ($0.item.day, $1.item.through ?? $1.item.day, $0.item.event.title) < ($1.item.day, $0.item.through ?? $0.item.day, $1.item.event.title) }
     }
 
     /// Whether the kid's own going / not going applies: a kid's event that
@@ -215,21 +249,34 @@ struct Board: Sendable {
         }
         // An event the member has only hidden from themselves is still on,
         // so it still counts as a conflict for whoever's it is.
-        let conflicts = CalendarRules.conflicts(logical.events.filter { !hidden($0) })
+        // Stays and cars that run overnight are bars across their days: what
+        // each is, from the trip it's attached to, else from its own words.
+        var attachedKind: [UUID: PieceKind] = [:]
+        var attachedGoogle: [String: PieceKind] = [:]
+        for trip in snapshot.trips {
+            for piece in trip.pieces {
+                if let id = piece.eventID { attachedKind[id] = piece.kind }
+                if let g = piece.eventGoogleID { attachedGoogle[g] = piece.kind }
+            }
+        }
+        func barKind(_ e: CalEvent) -> PieceKind? {
+            attachedKind[e.id] ?? e.googleEventID.flatMap { attachedGoogle[$0] } ?? TripPrefill.kind(of: e)
+        }
+        let long = Set(logical.events.filter { CalendarRules.isLong($0, kind: barKind($0)) }.map(\.id))
+        // A four-night hotel isn't a clash with everything in those four days.
+        let conflicts = CalendarRules.conflicts(logical.events.filter { !hidden($0) && !long.contains($0.id) })
         let mine = CalendarRules.hiddenByMember(
             logical, hides: snapshot.hides, me: me, duties: snapshot.duties, rows: board.rows
         )
 
         // Where the phone's owner will be: their own events say. With nobody
         // signed in (a preview), everyone's do.
-        board.away = CalendarRules.awayZones(
-            logical.events.filter { e in
-                !hidden(e) && !mine.contains(e.id) && (me == nil || CalendarRules.isInvolved(
-                    me, in: e, attendees: logical.attendees[e.id] ?? [], duties: snapshot.duties[e.id]
-                ))
-            },
-            home: calendar.timeZone
-        )
+        let placing = logical.events.filter { e in
+            !hidden(e) && !mine.contains(e.id) && (me == nil || CalendarRules.isInvolved(
+                me, in: e, attendees: logical.attendees[e.id] ?? [], duties: snapshot.duties[e.id]
+            ))
+        }
+        board.away = CalendarRules.awayZones(placing, home: calendar.timeZone)
         // A trip knows better than the guess: its days are in the time of
         // where its travelers sleep, home's included.
         let byGoogleID = Dictionary(
@@ -270,6 +317,18 @@ struct Board: Sendable {
             let zone = e.allDay ? nil : CalendarRules.zone(at: e.start, away: away)
             var local = calendar
             if let zone { local.timeZone = zone }
+            let through = CalendarRules.lastDay(of: e, in: local, long: long.contains(e.id))
+            let first = CalendarRules.day(of: e, in: local)
+            // A stay the trip has, or a hotel booking inside the dates of a
+            // trip its people are on: the trip's band and panel say it. A
+            // booking says so in its title and covers a night; an activity
+            // at a resort (its place says "resort") is neither.
+            let people = Set([e.memberEmail] + (logical.attendees[e.id] ?? []))
+            let attached = (attachedKind[e.id] ?? e.googleEventID.flatMap { attachedGoogle[$0] }) == .stay
+            let booking = TripPrefill.isStayTitle(e.title) && (e.allDay || long.contains(e.id))
+            let tripStay = attached || (booking && snapshot.trips.contains { trip in
+                trip.start <= (through ?? first) && first <= trip.end && !people.isDisjoint(with: trip.travelers)
+            })
             return EventItem(
                 event: e,
                 day: CalendarRules.day(of: e, in: local),
@@ -287,7 +346,10 @@ struct Board: Sendable {
                     me, in: e, attendees: logical.attendees[e.id] ?? [], duties: snapshot.duties[e.id]
                 ),
                 duties: duties,
-                isTeamsnap: e.sourceType == .teamsnap
+                isTeamsnap: e.sourceType == .teamsnap,
+                through: through,
+                barKind: through == nil ? nil : barKind(e).flatMap { [.stay, .car].contains($0) ? $0 : nil },
+                tripStay: tripStay
             )
         }
         .sorted { a, b in
@@ -296,10 +358,17 @@ struct Board: Sendable {
             return a.event.title < b.event.title
         }
         board.byDay = Dictionary(grouping: board.items, by: \.day)
+        // A trip is days away from home, not from wherever the device's
+        // clock is: in Costa Rica, a week back in LA isn't a trip.
+        let home = CalendarRules.familyZone
+        let awayFromHome = calendar.timeZone.identifier == home.identifier
+            ? inferred : CalendarRules.awayZones(placing, home: home)
         board.suggestions = Trips.suggestions(
-            events: board.items, away: inferred, trips: snapshot.trips, dismissed: Set(snapshot.tripDismissals),
+            events: board.items, away: awayFromHome, trips: snapshot.trips, dismissed: Set(snapshot.tripDismissals),
             me: me, today: Day.today(in: calendar), home: CalendarRules.familyZone
         )
+        Trips.fold(&board.items, trips: board.trips.map(\.trip), suggestions: board.suggestions)
+        board.byDay = Dictionary(grouping: board.items, by: \.day)
         return board
     }
 }
@@ -363,10 +432,14 @@ struct DayLayout: Sendable {
     /// the signed-in one first, each member's own events packed into lanes,
     /// and the events they attend drawn in their column too, taking in their
     /// own drive legs.
+    /// `bars`: whether bars are drawn across the days by the caller (the
+    /// Mac), so they're left out of the columns here, and a trip's stays
+    /// with them (its band says where it sleeps).
     static func build(
-        day: Day, board: Board, shown: [Member], me: String?, showHidden: Bool, in calendar: Calendar = .current
+        day: Day, board: Board, shown: [Member], me: String?, showHidden: Bool, bars: Bool = false,
+        in calendar: Calendar = .current
     ) -> DayLayout {
-        let items = board.events(on: day, showHidden: showHidden)
+        let items = board.events(on: day, showHidden: showHidden).filter { !bars || (!$0.isBar && !$0.tripStay) }
         let timed = items.filter { !$0.event.allDay }
         let members = order(shown, me: me)
 

@@ -418,8 +418,12 @@ struct TripView: Identifiable, Hashable, Sendable {
     }
 
     /// "4 to book", or "1 to do" when only the list's own items are left.
+    /// What's still to book, as things to sort out: nights in a row open the
+    /// same way (three nights at a hotel not yet booked) are one.
+    var toBook: Int { openGroups.count }
+
     var openLabel: String? {
-        if !open.isEmpty { return "\(open.count) to book" }
+        if !open.isEmpty { return "\(toBook) to book" }
         if !openItems.isEmpty { return "\(openItems.count) to do" }
         return nil
     }
@@ -434,7 +438,7 @@ struct TripView: Identifiable, Hashable, Sendable {
     var placeName: String? {
         var counts: [String: Int] = [:]
         for zones in zones.values { for zone in zones.values { counts[zone.identifier, default: 0] += 1 } }
-        return counts.max { ($0.value, $1.key) < ($1.value, $0.key) }.map { CalendarRules.zonePlace(TimeZone(identifier: $0.key)!) }
+        return counts.max { ($0.value, $1.key) < ($1.value, $0.key) }.map { CalendarRules.clockOrPlace(TimeZone(identifier: $0.key)!) }
     }
 }
 
@@ -623,6 +627,26 @@ enum Trips {
         return trip
     }
 
+    // MARK: Where it sleeps
+
+    /// Where `member` sleeps across the trip (everyone's stays with no one
+    /// given), as runs: each from the night it starts, a stay at the same
+    /// place as the night before running on. Nights with no stay are skipped.
+    static func stayRuns(of trip: Trip, for member: String?, home: TimeZone) -> [(start: Day, name: String)] {
+        let stays = trip.pieces.filter { p in
+            p.kind == .stay && (member.map { (p.travelers ?? trip.travelers).contains($0) } ?? true)
+        }
+        var night: [Day: String] = [:]
+        for stay in stays.sorted(by: { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }) {
+            for day in nights(stay, home: home) where night[day] == nil { night[day] = TripFormat.stayName(stay) }
+        }
+        var runs: [(start: Day, name: String)] = []
+        for day in night.keys.sorted() where runs.last?.name != night[day] {
+            runs.append((day, night[day]!))
+        }
+        return runs
+    }
+
     // MARK: Days drawn in the trip's time
 
     /// The signed-in member's days in their trips' zones: a zone where the
@@ -648,6 +672,33 @@ enum Trips {
 
     // MARK: Suggestions
 
+    /// Folds bars into the band of the trip or suggestion they belong to,
+    /// so a stretch is one band, not three: a trip's stays; what a
+    /// suggestion is from; and an all-day event over the same days (a day
+    /// either way) that its people are on, as Spring Break is to a week in
+    /// Kona. Bars of other days, or other people, stay on the week.
+    static func fold(_ items: inout [EventItem], trips: [Trip], suggestions: [TripSuggestion]) {
+        let utc = CalendarRules.utc
+        func near(_ a: Day, _ b: Day) -> Bool { abs(a.days(to: b, in: utc)) <= 1 }
+        for i in items.indices {
+            let item = items[i]
+            guard let through = item.through else { continue }
+            let people = Set([item.event.memberEmail] + item.attendees)
+            let sameDays = { (start: Day, end: Day, travelers: [String]) in
+                item.event.allDay && near(item.day, start) && near(through, end) && !people.isDisjoint(with: travelers)
+            }
+            if let trip = trips.first(where: { trip in
+                (item.tripStay && trip.start <= through && item.day <= trip.end && !people.isDisjoint(with: trip.travelers))
+                    || trip.pieces.contains { $0.eventID == item.id }
+                    || sameDays(trip.start, trip.end, trip.travelers)
+            }) {
+                items[i].foldedInto = trip.id.uuidString
+            } else if let s = suggestions.first(where: { $0.because.contains(item.id) || sameDays($0.start, $0.end, $0.travelers) }) {
+                items[i].foldedInto = s.key
+            }
+        }
+    }
+
     /// The days the band covers this week: each trip's run across `days`.
     static func runs(_ trip: Trip, across days: [Day]) -> ClosedRange<Int>? {
         let inside = days.indices.filter { trip.contains(days[$0]) }
@@ -668,6 +719,12 @@ struct TripSuggestion: Identifiable, Hashable, Sendable {
     var eventIDs: [UUID]
     /// Why it's suggested, in a few words: "Days in Costa Rica time".
     var reason: String
+    /// The events it was suggested from: the flights, the hotel, the ones
+    /// placed in the other zone, the long all-day event.
+    var because: [UUID] = []
+    /// What a no is remembered by, for everything it was suggested from:
+    /// said no to, none of it comes back as a suggestion of its own.
+    var keys: [String] = []
 
     var id: String { key }
 
@@ -675,19 +732,47 @@ struct TripSuggestion: Identifiable, Hashable, Sendable {
 }
 
 extension Trips {
-    /// Trips the calendar suggests: runs of days away (two or more in one
-    /// zone), all-day events that run two days or more, and flights out with
-    /// a flight back. None that overlaps a trip of the member's, has been
-    /// said no to, or is over.
+    /// One thing on the calendar that says there's a trip.
+    private struct Signal {
+        enum Kind { case flights, away, stay, event }
+        var kind: Kind
+        var key: String
+        var start: Day
+        var end: Day
+        var travelers: Set<String>
+        /// Flights and stays to attach when it's made.
+        var attach: [UUID] = []
+        var because: [UUID]
+        /// What it would call the trip.
+        var name: String?
+        /// What it says about the trip: "Flights to Kona and back".
+        var reason: String
+        /// A run of days away: in another country's clock, which names the
+        /// trip better than a flight's airport.
+        var foreign = false
+        var travel: Bool { kind != .event }
+    }
+
+    /// Trips the calendar suggests, one for each stretch of days, from what
+    /// says there's a trip in it: days away (two or more in another clock), a
+    /// flight out with a flight back, a hotel stay, and an all-day event of
+    /// two days or more. What's together in one stretch is one suggestion,
+    /// named for where it goes, with all of it as the reasons. A long event
+    /// with no travel is one on its own. None that overlaps a trip of the
+    /// member's, has been said no to, or is over.
     static func suggestions(
         events: [EventItem], away: [Day: TimeZone], trips: [Trip], dismissed: Set<String>, me: String?,
         today: Day, home: TimeZone
     ) -> [TripSuggestion] {
         guard let me else { return [] }
         let utc = CalendarRules.utc
-        var out: [TripSuggestion] = []
+        var signals: [Signal] = []
         func involves(_ item: EventItem) -> Bool { item.involved && !item.hidden && !item.event.isDrive }
         let mine = events.filter(involves)
+        func people(_ item: EventItem) -> Set<String> { Set([item.event.memberEmail] + item.attendees) }
+        func isHome(_ zone: TimeZone?, at date: Date) -> Bool {
+            zone.map { $0.secondsFromGMT(for: date) == home.secondsFromGMT(for: date) } ?? false
+        }
 
         // Days away, in runs of one zone.
         let days = away.keys.sorted()
@@ -696,17 +781,18 @@ extension Trips {
             defer { run = [] }
             guard run.count >= 2, let zone = away[run[0]] else { return }
             let start = run[0], end = run[run.count - 1]
+            // Home's own clock is never a trip, whatever `away` was measured from.
+            guard !isHome(zone, at: start.at(minutes: 12 * 60, in: utc)) else { return }
             let inside = mine.filter { $0.day >= start.adding(days: -1, in: utc) && $0.day <= end.adding(days: 1, in: utc) }
             var travelers = Set([me])
-            for item in inside where item.event.locationZone == zone.identifier {
-                travelers.insert(item.event.memberEmail)
-                travelers.formUnion(item.attendees)
-            }
-            let attach = inside.filter { [.flight, .stay, .car, .train].contains(TripPrefill.kind(of: $0.event)) }
-            out.append(TripSuggestion(
-                key: "away:\(zone.identifier):\(start)", name: CalendarRules.zonePlace(zone), start: start, end: end,
-                travelers: Array(travelers).sorted(), eventIDs: attach.map(\.id),
-                reason: "Days in \(CalendarRules.zonePlace(zone)) time"
+            for item in inside where item.event.locationZone == zone.identifier { travelers.formUnion(people(item)) }
+            let attach = Self.distinct(inside.filter { [.flight, .stay, .car, .train].contains(TripPrefill.kind(of: $0.event)) })
+            let placed = inside.filter { !$0.event.allDay && $0.event.locationZone == zone.identifier }
+                .sorted { $0.event.start < $1.event.start }
+            signals.append(Signal(
+                kind: .away, key: "away:\(zone.identifier):\(start)", start: start, end: end, travelers: travelers,
+                attach: attach.map(\.id), because: placed.map(\.id), name: CalendarRules.clockPlace(zone),
+                reason: "Days in \(CalendarRules.clockName(zone))", foreign: !CalendarRules.isUSClock(zone)
             ))
         }
         for day in days {
@@ -719,22 +805,10 @@ extension Trips {
         }
         close()
 
-        // All-day events two days or more.
-        for item in mine where item.event.allDay {
-            let first = Day(item.event.start, in: utc)
-            guard let end = item.event.end else { continue }
-            let last = Day(end.addingTimeInterval(-1), in: utc)
-            guard first < last else { continue }
-            out.append(TripSuggestion(
-                key: "event:\(item.event.googleEventID ?? item.event.id.uuidString.lowercased())", name: item.event.title,
-                start: first, end: last, travelers: Array(Set([item.event.memberEmail] + item.attendees)).sorted(),
-                eventIDs: [], reason: "A \(first.days(to: last, in: utc) + 1)-day event"
-            ))
-        }
-
-        // A flight out and the next one back within three weeks.
-        let flights = mine.filter { !$0.event.allDay && TripPrefill.kind(of: $0.event) == .flight }
-            .sorted { $0.event.start < $1.event.start }
+        // A flight out and the next one back within three weeks. A first
+        // flight that lands at home is someone coming to visit (a Gmail
+        // copy of their itinerary on our calendars), not a trip of ours.
+        let flights = Self.distinct(mine.filter { !$0.event.allDay && TripPrefill.kind(of: $0.event) == .flight })
         var used: Set<UUID> = []
         for (n, outbound) in flights.enumerated() where !used.contains(outbound.id) {
             let back = flights.dropFirst(n + 1).first { f in
@@ -744,22 +818,69 @@ extension Trips {
             guard let back else { continue }
             used.formUnion([outbound.id, back.id])
             let prefill = TripPrefill.piece(from: outbound.event, tripID: UUID())
-            let start = Trips.day(outbound.event.start, in: prefill.startZone, home: home)
+            guard !isHome(prefill.toZone.flatMap(TimeZone.init(identifier:)), at: outbound.event.end ?? outbound.event.start) else { continue }
             let returning = TripPrefill.piece(from: back.event, tripID: UUID())
-            let end = Trips.day(back.event.start, in: returning.startZone, home: home)
-            let name = prefill.toPlace ?? "Trip"
-            out.append(TripSuggestion(
-                key: "flight:\(outbound.event.googleEventID ?? outbound.id.uuidString.lowercased())", name: name,
-                start: start, end: end,
-                travelers: Array(Set([outbound.event.memberEmail] + outbound.attendees)).sorted(),
-                eventIDs: [outbound.id, back.id], reason: "A flight out and one back"
+            let place = prefill.toPlace
+            signals.append(Signal(
+                kind: .flights, key: "flight:\(outbound.event.googleEventID ?? outbound.id.uuidString.lowercased())",
+                start: Trips.day(outbound.event.start, in: prefill.startZone, home: home),
+                end: Trips.day(back.event.start, in: returning.startZone, home: home),
+                travelers: people(outbound), attach: [outbound.id, back.id], because: [outbound.id, back.id],
+                name: place, reason: place.map { "Flights to \($0) and back" } ?? "A flight out and one back"
             ))
         }
 
-        // One suggestion per stretch: the first found wins (days away, then
-        // a long event, then flights), and none overlaps a trip already made.
+        // A hotel for a night or more.
+        for item in Self.distinct(mine.filter { TripPrefill.kind(of: $0.event) == .stay && !$0.tripStay }) {
+            guard let through = item.through, through > item.day else { continue }
+            let name = TripFormat.stayName(TripPrefill.piece(from: item.event, tripID: UUID()))
+            signals.append(Signal(
+                kind: .stay, key: "stay:\(item.event.googleEventID ?? item.event.id.uuidString.lowercased())",
+                start: item.day, end: through, travelers: people(item), attach: [item.id], because: [item.id],
+                name: Self.town(item.event.location), reason: "Staying at \(name)"
+            ))
+        }
+
+        // All-day events two days or more.
+        for item in mine where item.event.allDay {
+            let first = Day(item.event.start, in: utc)
+            guard let end = item.event.end else { continue }
+            let last = Day(end.addingTimeInterval(-1), in: utc)
+            guard first < last else { continue }
+            signals.append(Signal(
+                kind: .event, key: "event:\(item.event.googleEventID ?? item.event.id.uuidString.lowercased())",
+                start: first, end: last, travelers: people(item), because: [item.id], name: item.event.title,
+                reason: item.event.title
+            ))
+        }
+
+        signals.removeAll { dismissed.contains($0.key) }
+
+        // The travel in one stretch together: overlapping, or a day apart.
+        var stretches: [[Signal]] = []
+        for signal in signals.filter(\.travel).sorted(by: { ($0.start, $0.end) < ($1.start, $1.end) }) {
+            if let last = stretches.last, let end = last.map(\.end).max(), signal.start <= end.adding(days: 1, in: utc) {
+                stretches[stretches.count - 1].append(signal)
+            } else {
+                stretches.append([signal])
+            }
+        }
+        // A long event joins the stretch it's the same days as (Spring
+        // Break, the week in Kona); one much longer (a semester) doesn't.
+        var alone: [Signal] = []
+        for event in signals.filter({ !$0.travel }) {
+            let at = stretches.firstIndex { stretch in
+                let start = stretch.map(\.start).min()!, end = stretch.map(\.end).max()!
+                return abs(start.days(to: event.start, in: utc)) <= 2 && abs(end.days(to: event.end, in: utc)) <= 2
+            }
+            if let at { stretches[at].append(event) } else { alone.append(event) }
+        }
+
+        let made = stretches.map(Self.suggestion) + alone.map { Self.suggestion([$0]) }
+        // One for each stretch: travel before a long event on its own; none
+        // that overlaps a trip already made.
         var kept: [TripSuggestion] = []
-        for s in out where s.end >= today && !dismissed.contains(s.key) {
+        for s in made where s.end >= today {
             let overlapsTrip = trips.contains { t in
                 t.start <= s.end && s.start <= t.end && (t.travelers.contains(me) || !Set(t.travelers).isDisjoint(with: s.travelers))
             }
@@ -767,6 +888,69 @@ extension Trips {
             if !overlapsTrip && !overlapsKept { kept.append(s) }
         }
         return kept.sorted { $0.start < $1.start }
+    }
+
+    /// The suggestion a stretch makes. Its days are the travel's (a long
+    /// event only when that's all there is); its name, the foreign country
+    /// it's in, else where the flight goes, else the hotel's town, else the
+    /// clock, else the event; its reasons, all of them.
+    private static func suggestion(_ stretch: [Signal]) -> TripSuggestion {
+        let travel = stretch.filter(\.travel)
+        let span = travel.isEmpty ? stretch : travel
+        let order: [Signal.Kind] = [.flights, .away, .stay, .event]
+        let ranked = stretch.sorted { order.firstIndex(of: $0.kind)! < order.firstIndex(of: $1.kind)! }
+        let naming: [(Signal) -> Bool] = [
+            { $0.kind == .away && $0.foreign }, { $0.kind == .flights }, { $0.kind == .stay }, { $0.kind == .away }, { _ in true },
+        ]
+        var name = "Trip"
+        for rule in naming {
+            if let found = stretch.first(where: { rule($0) && $0.name != nil })?.name {
+                name = found
+                break
+            }
+        }
+        let reason: String
+        if stretch.count == 1, let only = stretch.first, only.kind == .event {
+            let days = only.start.days(to: only.end, in: CalendarRules.utc) + 1
+            reason = "A \(days)-day event"
+        } else {
+            // Days in a clock says little beside a flight or a hotel.
+            let said = ranked.filter { $0.kind != .away || ranked.count == 1 || !ranked.contains { $0.kind == .flights || $0.kind == .stay } }
+            reason = said.map(\.reason).joined(separator: " · ")
+        }
+        var attach: [UUID] = [], because: [UUID] = []
+        for signal in ranked {
+            for id in signal.attach where !attach.contains(id) { attach.append(id) }
+            for id in signal.because where !because.contains(id) { because.append(id) }
+        }
+        return TripSuggestion(
+            key: ranked[0].key, name: name, start: span.map(\.start).min()!, end: span.map(\.end).max()!,
+            travelers: Array(stretch.reduce(into: Set<String>()) { $0.formUnion($1.travelers) }).sorted(),
+            eventIDs: attach, reason: reason, because: because, keys: ranked.map(\.key)
+        )
+    }
+
+    /// The same booking once: a flight or a hotel on the calendar twice
+    /// (Gmail's copy and one made by hand) by its kind and start.
+    private static func distinct(_ items: [EventItem]) -> [EventItem] {
+        var seen: Set<String> = []
+        // By id too, so every rule keeps the same copy.
+        return items.sorted { ($0.event.start, $0.id.uuidString) < ($1.event.start, $1.id.uuidString) }.filter { item in
+            seen.insert("\(TripPrefill.kind(of: item.event).rawValue)|\(item.event.start.timeIntervalSince1970)").inserted
+        }
+    }
+
+    /// "Kailua-Kona" from "Kona Village, 72-300 Maheawalu Drive, Kailua-Kona,
+    /// HI 96740": the last part of an address with no numbers, once the
+    /// state, postcode and country are off the end.
+    static func town(_ address: String?) -> String? {
+        guard let address else { return nil }
+        var parts = address.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard parts.count >= 2 else { return nil }
+        let tail = /^([A-Z]{2}( \d{4,5}(-\d{4})?)?|\d{4,6}|USA|United States|US|Canada|Mexico|Costa Rica)$/
+        while let last = parts.last, parts.count > 1, last.wholeMatch(of: tail) != nil { parts.removeLast() }
+        // The first part is the place's own name, not a town.
+        return parts.dropFirst().last { !$0.contains(where: \.isNumber) }
     }
 }
 
@@ -851,6 +1035,7 @@ enum TripPrefill {
         "hotel", "inn", "resort", "lodge", "motel", "airbnb", "vrbo", "hostel", "suites", "check-in", "check in",
         "stay at", "staying at", "b&b", "bed and breakfast", "marriott", "hilton", "hyatt", "westin", "sheraton",
         "holiday inn", "hampton", "courtyard", "four seasons", "ritz", "residence inn", "embassy suites", "doubletree",
+        "montage", "st. regis", "condo", "cabin", "chalet", "villa", "lodging", "accommodation",
     ]
     private static let trainWords = ["train", "amtrak", "eurostar", "rail", "tgv", "lner", "avanti", "caltrain"]
 
@@ -939,9 +1124,17 @@ enum TripPrefill {
             || (carCompanies.contains { has($0.lowercased(), in: lower) } && carWords.contains { has($0, in: lower) }) {
             return .car
         }
-        if stayWords.contains(where: { has($0, in: lower) }) { return .stay }
+        if stayWords.contains(where: { has($0, in: lower) }) || isStayTitle(event.title) { return .stay }
         if title.hasPrefix("drive") || title.contains("road trip") { return .drive }
         return .other
+    }
+
+    /// Whether the title itself says it's a hotel booking ("Stay at The
+    /// Springs", "Montage Deer Valley stay", "Hotel Arenal Kioro"), not
+    /// just its place: a dinner at a resort isn't a stay.
+    static func isStayTitle(_ title: String) -> Bool {
+        let lower = title.lowercased()
+        return lower.hasSuffix(" stay") || stayWords.contains { has($0, in: lower) }
     }
 
     /// A stay on all-day events: check-in at 3pm on its first day and out at

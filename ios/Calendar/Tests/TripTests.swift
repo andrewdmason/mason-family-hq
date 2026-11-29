@@ -211,6 +211,12 @@ private func stay(_ from: Int, _ to: Int, _ name: String = "Arenal Kioro", booke
         #expect(Trips.suggestions(events: [], away: away, trips: [], dismissed: [key], me: andrew, today: d(1), home: home).isEmpty)
     }
 
+    @Test func daysInHomeTimeAreNeverATrip() {
+        // Measured from a Mac still on Costa Rica time, home looks like away.
+        let away = [d(28): home, d(29): home, d(30): home]
+        #expect(Trips.suggestions(events: [], away: away, trips: [], dismissed: [], me: andrew, today: d(1), home: home).isEmpty)
+    }
+
     @Test func aLongAllDayEventAndAPairOfFlights() {
         var tahoe = CalEvent(memberEmail: andrew, title: "Tahoe", start: CalendarRules.allDayInstant(d(10)), allDay: true)
         tahoe.end = CalendarRules.allDayInstant(d(13))
@@ -222,5 +228,272 @@ private func stay(_ from: Int, _ to: Int, _ name: String = "Arenal Kioro", booke
         #expect(found[1].start == d(20))
         #expect(found[1].end == d(28))
         #expect(found[1].eventIDs == [out.id, back.id])
+        #expect(found[0].because == [tahoe.id])
+        #expect(found[1].because == [out.id, back.id])
+    }
+
+    @Test func daysAwaySayWhichEventsPutThemThere() {
+        let away = [d(22): costaRica, d(23): costaRica]
+        let zipline = CalEvent(memberEmail: andrew, title: "Zipline", location: "Arenal", start: at(23, 9, costaRica), locationZone: costaRica.identifier)
+        let tubing = CalEvent(memberEmail: andrew, title: "Tubing", location: "Arenal", start: at(22, 9, costaRica), locationZone: costaRica.identifier)
+        let call = CalEvent(memberEmail: andrew, title: "Call", location: "Zoom", start: at(22, 15), locationZone: home.identifier)
+        let found = Trips.suggestions(events: [zipline, tubing, call].map(item), away: away, trips: [], dismissed: [], me: andrew, today: d(1), home: home)
+        #expect(found.first?.because == [tubing.id, zipline.id])
+    }
+}
+
+@Suite struct TripWording {
+    @Test func clocksGoByWhatPeopleCallThem() {
+        #expect(CalendarRules.clockName(zone("America/Denver")) == "Mountain time")
+        #expect(CalendarRules.clockName(costaRica) == "Costa Rica time")
+        let noon = d(28).at(minutes: 12 * 60, in: calendar(home))
+        #expect(CalendarRules.zoneNote(zone("America/Denver"), home: home, at: noon) == "Mountain time · 1h ahead")
+        #expect(TripFormat.zoneName(zone("America/Denver"), at: noon) == "Mountain time")
+    }
+
+    @Test func aMomentReadsWithItsDay() {
+        // 3 PM in Big Sky is 2 PM at home.
+        let checkIn = at(28, 14)
+        // The clock puts a narrow space before PM.
+        let said = TripFormat.moment(checkIn, in: zone("America/Denver")).replacingOccurrences(of: "\u{202F}", with: " ")
+        #expect(said == "Sat, Nov 28, 3:00 PM")
+    }
+
+    @Test func oneZonePerClockName() {
+        let zones = TripFormat.zones(for: nil)
+        let names = zones.compactMap(TimeZone.init(identifier:)).map(CalendarRules.clockName)
+        #expect(names.count == Set(names).count)
+        #expect(zones.first == home.identifier)
+        // A piece's own zone stays, even when another already has its name.
+        #expect(TripFormat.zones(for: nil, keeping: ["America/Boise"]).contains("America/Boise"))
+    }
+}
+
+@Suite struct BarsAcrossDays {
+    private func board(_ events: [CalEvent]) -> Board {
+        var snapshot = CalendarSnapshot()
+        snapshot.members = [Member(email: andrew, name: "Andrew", role: .owner, color: "#2563eb")]
+        snapshot.events = events
+        return Board.build(snapshot, me: andrew, in: calendar(home))
+    }
+
+    @Test func aStayRunsAcrossItsNightsAndClashesWithNothing() {
+        let stay = CalEvent(memberEmail: andrew, title: "Montage Deer Valley stay", location: "Park City",
+                            start: at(13, 14), end: at(17, 10))
+        let flight = CalEvent(memberEmail: andrew, title: "Flight to Salt Lake City (DL 4134)", location: "Oakland OAK",
+                              start: at(13, 13), end: at(13, 15))
+        let lesson = CalEvent(memberEmail: andrew, title: "Ski lesson", start: at(14, 9), end: at(14, 12))
+        let built = board([stay, flight, lesson])
+        let item = built.item(stay.id)!
+        #expect(item.through == d(17))
+        #expect(item.barKind == .stay)
+        #expect(!item.conflict)
+        #expect(built.item(flight.id)?.conflict == false)
+        #expect(built.item(lesson.id)?.conflict == false)
+        // Out of the day's hours where the caller draws bars, in them where it doesn't.
+        let mac = DayLayout.build(day: d(13), board: built, shown: built.members, me: andrew, showHidden: false, bars: true)
+        #expect(!mac.columns[0].blocks.contains { $0.item.id == stay.id })
+        let phone = DayLayout.build(day: d(13), board: built, shown: built.members, me: andrew, showHidden: false)
+        #expect(phone.columns[0].blocks.contains { $0.item.id == stay.id })
+        // Across a week from Wednesday the 11th: Saturday to Wednesday is runs 2 to 6.
+        let week = (11...17).map { d($0) }
+        #expect(built.bars(across: week, showHidden: false).first { $0.item.id == stay.id }?.run == 2...6)
+    }
+
+    @Test func aLongAllDayEventIsABarAndAShortTimedOneIsNot() {
+        var tickets = CalEvent(memberEmail: andrew, title: "Lift tickets", start: CalendarRules.allDayInstant(d(14)), allDay: true)
+        tickets.end = CalendarRules.allDayInstant(d(17))
+        let dinner = CalEvent(memberEmail: andrew, title: "Dinner", start: at(14, 18), end: at(14, 20))
+        // Long, but not a stay or a car, and under a day: still hours.
+        let shift = CalEvent(memberEmail: andrew, title: "Night shift", start: at(14, 20), end: at(15, 8))
+        let built = board([tickets, dinner, shift])
+        #expect(built.item(tickets.id)?.through == d(16))
+        #expect(built.item(dinner.id)?.through == nil)
+        #expect(built.item(shift.id)?.through == nil)
+    }
+}
+
+@Suite struct WhereItSleeps {
+    @Test func theBandSplitsWhereTheStayChanges() {
+        let t = trip([
+            stay(22, 24, "The Springs"), stay(24, 25, "The Springs"),
+            stay(25, 29, "Stay at FOUR SEASONS RESORT PENINSULA PAPAGAYO, COSTA RICA"),
+        ])
+        let runs = Trips.stayRuns(of: t, for: andrew, home: home)
+        #expect(runs.map(\.start) == [d(22), d(25)])
+        // Two bookings at one place are one stay; a shouted name is calmed.
+        #expect(runs.map(\.name) == ["The Springs", "Four Seasons Resort Peninsula Papagayo, Costa Rica"])
+    }
+
+    @Test func onlyTheMembersOwnStays() {
+        let t = trip([stay(22, 29, "Lodge"), stay(25, 29, "Beach house", for: [jenny])])
+        #expect(Trips.stayRuns(of: t, for: andrew, home: home).map(\.name) == ["Lodge"])
+    }
+
+    @Test func aStayNameLosesItsWrapping() {
+        var p = stay(22, 25, "Montage Deer Valley stay")
+        #expect(TripFormat.stayName(p) == "Montage Deer Valley")
+        p.title = "Stay at Arenal Kioro"
+        #expect(TripFormat.stayName(p) == "Arenal Kioro")
+    }
+
+    @Test func aTripsStayIsOffTheWeek() {
+        let event = CalEvent(memberEmail: andrew, title: "Montage Deer Valley stay", location: "Park City",
+                             start: at(13, 14), end: at(17, 10))
+        var t = Trip(name: "Deer Valley", start: d(13), end: d(17), travelers: [andrew])
+        var piece = TripPiece(tripID: t.id, kind: .stay, start: event.start, end: event.end)
+        piece.eventID = event.id
+        t.pieces = [piece]
+        var snapshot = CalendarSnapshot()
+        snapshot.members = [Member(email: andrew, name: "Andrew", role: .owner, color: "#2563eb")]
+        snapshot.events = [event]
+        snapshot.trips = [t]
+        let built = Board.build(snapshot, me: andrew, in: calendar(home))
+        #expect(built.item(event.id)?.tripStay == true)
+        #expect(built.bars(across: (11...17).map { d($0) }, showHidden: false).isEmpty)
+        let mac = DayLayout.build(day: d(13), board: built, shown: built.members, me: andrew, showHidden: false, bars: true)
+        #expect(mac.columns[0].blocks.isEmpty && mac.columns[0].allDay.isEmpty)
+    }
+
+    @Test func aHotelInsideATripIsOffTheWeekUnattachedToo() {
+        // Made by hand on the trip, so not linked; the calendar has it all-day.
+        var hotel = CalEvent(memberEmail: andrew, title: "Stay at FOUR SEASONS RESORT PENINSULA PAPAGAYO, COSTA RICA",
+                             start: CalendarRules.allDayInstant(d(25)), allDay: true)
+        hotel.end = CalendarRules.allDayInstant(d(29))
+        var tickets = CalEvent(memberEmail: andrew, title: "Lift tickets", start: CalendarRules.allDayInstant(d(25)), allDay: true)
+        tickets.end = CalendarRules.allDayInstant(d(27))
+        var snapshot = CalendarSnapshot()
+        snapshot.members = [Member(email: andrew, name: "Andrew", role: .owner, color: "#2563eb")]
+        snapshot.events = [hotel, tickets]
+        snapshot.trips = [trip()]
+        let built = Board.build(snapshot, me: andrew, in: calendar(home))
+        #expect(built.item(hotel.id)?.tripStay == true)
+        // Not a stay: still a bar.
+        #expect(built.item(tickets.id)?.tripStay == false)
+        #expect(built.bars(across: (23...29).map { d($0) }, showHidden: false).map(\.item.id) == [tickets.id])
+    }
+
+    @Test func anActivityAtAResortStaysOnTheWeek() {
+        let golf = CalEvent(memberEmail: andrew, title: "Golf lesson (9-hole private)", location: "Four Seasons Papagayo",
+                            start: at(26, 8, costaRica), end: at(26, 10, costaRica))
+        let dinner = CalEvent(memberEmail: andrew, title: "Dinner: Las Ventanas", location: "The Springs Resort & Spa",
+                              start: at(24, 18, costaRica), end: at(24, 20, costaRica))
+        var snapshot = CalendarSnapshot()
+        snapshot.members = [Member(email: andrew, name: "Andrew", role: .owner, color: "#2563eb")]
+        snapshot.events = [golf, dinner]
+        snapshot.trips = [trip()]
+        let built = Board.build(snapshot, me: andrew, in: calendar(home))
+        #expect(built.item(golf.id)?.tripStay == false)
+        #expect(built.item(dinner.id)?.tripStay == false)
+        let mac = DayLayout.build(day: d(26), board: built, shown: built.members, me: andrew, showHidden: false, bars: true)
+        #expect(mac.columns[0].blocks.contains { $0.item.id == golf.id })
+    }
+}
+
+/// A week in Kona next spring, as it's on the calendar: the school's Spring
+/// Break, a flight out, the hotel, the flight back twice (Gmail's copy and
+/// one made by hand) and a birthday in the middle.
+@Suite struct OneBandAStretch {
+    private let hawaii = zone("Pacific/Honolulu")
+    private func a(_ day: Int) -> Day { Day(year: 2027, month: 4, day: day) }
+    private func at(_ day: Int, _ minutes: Int, _ tz: TimeZone) -> Date { a(day).at(minutes: minutes, in: calendar(tz)) }
+
+    private func allDay(_ title: String, _ from: Int, through: Int, _ who: String = andrew) -> CalEvent {
+        var e = CalEvent(memberEmail: who, title: title, start: CalendarRules.allDayInstant(a(from)), allDay: true)
+        e.end = CalendarRules.allDayInstant(a(through + 1))
+        return e
+    }
+
+    private var springBreak: CalEvent { allDay("Bentley Spring Break (No School)", 5, through: 9) }
+    private let out = CalEvent(memberEmail: andrew, title: "Flight to Kona (UA 694)", location: "San Francisco International Airport (SFO)",
+                               start: Day(year: 2027, month: 4, day: 5).at(minutes: 10 * 60 + 5, in: calendar(home)),
+                               end: Day(year: 2027, month: 4, day: 5).at(minutes: 15 * 60 + 39, in: calendar(home)),
+                               locationZone: "America/Los_Angeles")
+
+    private func week() -> (events: [CalEvent], stay: CalEvent, back: CalEvent, spring: CalEvent) {
+        let stay = CalEvent(memberEmail: andrew, title: "Kona Village, A Rosewood Resort",
+                            location: "Kona Village, A Rosewood Resort, 72-300 Maheawalu Drive, Kailua-Kona, HI 96740",
+                            start: at(5, 15 * 60, hawaii), end: at(9, 12 * 60, hawaii), locationZone: hawaii.identifier)
+        let back = CalEvent(memberEmail: andrew, title: "Flight to San Francisco (UA 1722)", location: "Kona International Airport (KOA)",
+                            start: at(9, 12 * 60 + 10, hawaii), end: at(9, 20 * 60 + 17, hawaii), locationZone: hawaii.identifier)
+        let copy = CalEvent(memberEmail: andrew, title: "Flight to San Francisco (UA 1722)", location: "Kona KOA",
+                            start: back.start, end: back.end, locationZone: hawaii.identifier)
+        let birthday = allDay("Evan birthday", 8, through: 8)
+        let spring = springBreak
+        return ([spring, out, stay, back, copy, birthday], stay, back, spring)
+    }
+
+    private func board(_ events: [CalEvent], trips: [Trip] = []) -> Board {
+        var snapshot = CalendarSnapshot()
+        snapshot.members = [Member(email: andrew, name: "Andrew", role: .owner, color: "#2563eb")]
+        snapshot.events = events
+        snapshot.trips = trips
+        return Board.build(snapshot, me: andrew, in: calendar(home))
+    }
+
+    @Test func theFlightsTheHotelAndSpringBreakAreOneSuggestionNamedForKona() {
+        let (events, stay, _, spring) = week()
+        let built = board(events)
+        #expect(built.suggestions.count == 1)
+        let s = built.suggestions[0]
+        #expect(s.name == "Kona")
+        #expect(s.start == a(5))
+        #expect(s.end == a(9))
+        // Out, the hotel, and the flight back once.
+        #expect(s.eventIDs.count == 3)
+        #expect(s.eventIDs.contains(out.id) && s.eventIDs.contains(stay.id))
+        #expect(s.because.contains(spring.id))
+        #expect(s.reason.hasPrefix("Flights to Kona and back"))
+        #expect(s.keys.count >= 3)
+    }
+
+    @Test func itsBarsFoldIntoItsBand() {
+        let (events, stay, _, spring) = week()
+        let built = board(events)
+        let key = built.suggestions.first?.key
+        #expect(key != nil)
+        #expect(built.item(stay.id)?.foldedInto == key)
+        #expect(built.item(spring.id)?.foldedInto == key)
+        #expect(built.bars(across: (5...11).map(a), showHidden: false).isEmpty)
+    }
+
+    @Test func aHotelsNightsAreDaysWhereItIs() {
+        let (events, _, _, _) = week()
+        let away = board(events).away
+        for day in 5...9 { #expect(away[a(day)]?.identifier == hawaii.identifier) }
+        #expect(away[a(10)] == nil)
+    }
+
+    @Test func anAllDayEventOverATripsDaysFoldsIntoTheTrip() {
+        let kona = Trip(name: "Kona", start: a(5), end: a(9), travelers: [andrew])
+        let semester = allDay("Spring semester", 1, through: 28)
+        let spring = springBreak
+        let built = board([spring, semester], trips: [kona])
+        #expect(built.item(spring.id)?.foldedInto == kona.id.uuidString)
+        #expect(built.item(semester.id)?.foldedInto == nil)
+    }
+
+    @Test func flightsIntoHomeAreSomeoneVisiting() {
+        let pittsburgh = zone("America/New_York")
+        let lands = CalEvent(memberEmail: andrew, title: "Flight to San Francisco (UA 583)", location: "Pittsburgh PIT",
+                             start: at(5, 8 * 60, pittsburgh), end: at(5, 10 * 60 + 56, home), locationZone: pittsburgh.identifier)
+        let leaves = CalEvent(memberEmail: andrew, title: "Flight to Pittsburgh (UA 1123)", location: "San Francisco SFO",
+                              start: at(20, 12 * 60 + 39, home), end: at(20, 20 * 60 + 35, pittsburgh), locationZone: home.identifier)
+        #expect(board([lands, leaves]).suggestions.isEmpty)
+    }
+
+    @Test func aMuchLongerEventIsntPartOfTheStretch() {
+        let (events, _, _, _) = week()
+        let semester = allDay("Spring semester", 1, through: 28)
+        let built = board(events + [semester])
+        #expect(built.suggestions.count == 1)
+        #expect(built.suggestions[0].because.contains(semester.id) == false)
+        #expect(built.item(semester.id)?.foldedInto == nil)
+    }
+
+    @Test func aTownFromAnAddress() {
+        #expect(Trips.town("Kona Village, A Rosewood Resort, 72-300 Maheawalu Drive, Kailua-Kona, HI 96740") == "Kailua-Kona")
+        #expect(Trips.town("1 Main St, Truckee, CA 96161, USA") == "Truckee")
+        #expect(Trips.town("Park City") == nil)
     }
 }

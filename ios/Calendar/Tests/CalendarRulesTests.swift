@@ -146,6 +146,18 @@ private func event(
         #expect(board([placed(1, in: "America/Los_Angeles")]).zoneNote(on: day, in: pacific) == nil)
     }
 
+    @Test func homeIsNeverSuggestedAsATripFromAway() {
+        // Opened in Costa Rica: the weeks back in LA look away from the
+        // device's clock, but they're home, so they're no trip. Far enough
+        // out that they're still to come whenever this runs.
+        var there = pacific
+        there.timeZone = TimeZone(identifier: costaRica)!
+        let la = (0..<6).map { placed(10 + $0, day: 400 + $0, in: "America/Los_Angeles") }
+        let cr = (0..<3).map { placed(20 + $0, day: 420 + $0, in: costaRica) }
+        let built = board(la + cr, in: there)
+        #expect(built.suggestions.map(\.name) == ["Costa Rica"])
+    }
+
     @Test func aDayAwayReadsInItsOwnTime() {
         // 8:45 Pacific is 10:45 in Costa Rica; dinner has no place but is that day.
         let tubing = placed(1, from: 8 * 60 + 45, in: costaRica)
@@ -184,8 +196,8 @@ private func event(
 
     @Test func theNoteSaysHowFar() {
         let at = day.at(minutes: 12 * 60, in: pacific)
-        #expect(CalendarRules.zoneNote(TimeZone(identifier: "America/New_York")!, home: home, at: at) == "New York time · 3h ahead")
-        #expect(CalendarRules.zoneNote(TimeZone(identifier: "Pacific/Honolulu")!, home: home, at: at) == "Honolulu time · 2h behind")
+        #expect(CalendarRules.zoneNote(TimeZone(identifier: "America/New_York")!, home: home, at: at) == "Eastern time · 3h ahead")
+        #expect(CalendarRules.zoneNote(TimeZone(identifier: "Pacific/Honolulu")!, home: home, at: at) == "Hawaii time · 2h behind")
         #expect(CalendarRules.zoneNote(TimeZone(identifier: "Asia/Kolkata")!, home: home, at: at) == "Kolkata time · 13h 30m ahead")
     }
 
