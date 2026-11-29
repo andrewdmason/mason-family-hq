@@ -43,6 +43,8 @@ final class CalendarStore {
     let isDemo: Bool
 
     private var owner: UUID?
+    /// Reading the saved copy, from `open`.
+    @ObservationIgnored private var opening: Task<Void, Never>?
     private var followUp: Task<Void, Never>?
     /// Changes on their way to the website. Reading waits for them, so a
     /// read that left before a change landed can't put the old state back.
@@ -145,20 +147,38 @@ final class CalendarStore {
 
     // MARK: The local copy
 
-    /// Open on what this member last saw here.
+    /// Open on what this member last saw here. Reading the copy, and
+    /// working the calendar out from it, happen off the main thread: the
+    /// window and the menubar are up straight away, and the copy shows a
+    /// moment later. A read waits for it (`refresh`).
     func open(for user: UUID, email: String?) {
         guard !isDemo, owner != user else { return }
         owner = user
         me = email?.lowercased()
         if let email { CalendarShared.who = .init(user: user, email: email.lowercased()) }
-        if let data = try? Data(contentsOf: CalendarShared.copy(user)),
-           let saved = try? JSONDecoder().decode(CalendarSnapshot.self, from: data) {
-            publish(saved, board: Board.build(saved, me: me))
-            loaded = true
-            for member in saved.members {
-                if let data = try? Data(contentsOf: CalendarShared.photo(member.email)) { photos[member.email] = data }
-            }
+        let (me, started) = (me, version)
+        opening = Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { Self.readCopy(of: user, me: me) }.value
+            // Nothing from before a change since, or for someone else.
+            guard let self, self.owner == user, self.version == started, let found else { return }
+            self.publish(found.snapshot, board: found.board)
+            self.loaded = true
+            self.photos.merge(found.photos) { have, _ in have }
         }
+    }
+
+    /// The copy saved for `user`, worked out, with members' photos.
+    private nonisolated static func readCopy(
+        of user: UUID, me: String?
+    ) -> (snapshot: CalendarSnapshot, board: Board, photos: [String: Data])? {
+        guard let data = try? Data(contentsOf: CalendarShared.copy(user)),
+              let saved = try? JSONDecoder().decode(CalendarSnapshot.self, from: data)
+        else { return nil }
+        var photos: [String: Data] = [:]
+        for member in saved.members {
+            if let data = try? Data(contentsOf: CalendarShared.photo(member.email)) { photos[member.email] = data }
+        }
+        return (saved, Board.build(saved, me: me), photos)
     }
 
     private func save() {
@@ -180,6 +200,7 @@ final class CalendarStore {
         if let owner { try? FileManager.default.removeItem(at: CalendarShared.copy(owner)) }
         owner = nil
         me = nil
+        opening = nil
         CalendarShared.who = nil
         reloadWidget()
         followUp?.cancel()
@@ -198,6 +219,8 @@ final class CalendarStore {
         guard !isDemo, Session.shared.isSignedIn, !refreshing, sending == 0 else { return }
         refreshing = true
         defer { refreshing = false }
+        // What's read falls back on the saved copy where a part doesn't come.
+        await opening?.value
         do {
             async let members = fetchMembers()
             async let sources = fetchSources()

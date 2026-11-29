@@ -121,3 +121,29 @@ private func untilBuilt(_ store: CalendarStore) async {
         #expect(patched.items == board.items)
     }
 }
+
+@MainActor
+@Suite(.serialized) struct OpeningTheCopy {
+    @Test func theSavedCopyIsReadAndWorkedOutOffTheMainThread() async throws {
+        let user = UUID()
+        let saved = DemoCalendar.make()
+        let file = CalendarShared.copy(user)
+        try JSONEncoder().encode(saved).write(to: file, options: .atomic)
+        let who = CalendarShared.who
+        defer {
+            try? FileManager.default.removeItem(at: file)
+            CalendarShared.who = who
+        }
+
+        let store = CalendarStore()
+        store.open(for: user, email: DemoCalendar.me)
+        // Nothing yet: it's being read.
+        #expect(!store.loaded)
+        for _ in 0..<500 where !store.loaded {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.loaded)
+        #expect(store.isBoardCurrent)
+        #expect(store.board.items == Board.build(saved, me: DemoCalendar.me).items)
+    }
+}
