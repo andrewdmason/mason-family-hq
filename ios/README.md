@@ -731,6 +731,10 @@ is whoever signs in.
     it's tomorrow, in a tinted panel with hollow bars so it reads as not yet.
   - A click on an event opens **its card beside the applet**, the whole of
     it, to change in place.
+  - One of your own events on a call (Zoom, Meet, Teams… anything with a
+    join link) has a **Join** button on its row until it's over: pale until
+    ten minutes before the start, then filled. A click opens the link and
+    closes the applet.
   - **The time between** (an experiment, on by default; *Show Time Between
     Events* in the applet's gear switches back to the plain list). The day is
     the member's stops and the gaps between them (`Shared/Rundown.swift`,
