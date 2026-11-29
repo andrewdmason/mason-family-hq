@@ -13,12 +13,22 @@ import WidgetKit
 @Observable
 final class CalendarStore {
     private(set) var snapshot = CalendarSnapshot() {
-        didSet { board = Board.build(snapshot, me: me) }
+        didSet { if holding == 0 { changed(from: oldValue) } }
     }
     /// Whose phone it is, by email: their own hides apply.
     private var me: String?
-    /// The calendar worked out from the copy; what the views read.
+    /// The calendar worked out from the copy; what the views read. Working
+    /// it all out takes a while with a few months of a family's events, so
+    /// it's done off the main thread after a change: the rows changed are
+    /// patched in at once, and the whole of it follows (`rebuild`).
     private(set) var board = Board()
+    /// Changes being made together, shown as one (`batch`).
+    @ObservationIgnored private var holding = 0
+    /// Counts changes to the copy; `board` is worked out from `boardVersion`
+    /// of them, and `building` while it's catching up.
+    @ObservationIgnored private var version = 0
+    @ObservationIgnored private var boardVersion = 0
+    @ObservationIgnored private var building = false
     /// Members' photos, by email.
     private(set) var photos: [String: Data] = [:]
     /// False until there's something to show (a saved copy, or the first read).
@@ -33,6 +43,8 @@ final class CalendarStore {
     let isDemo: Bool
 
     private var owner: UUID?
+    /// Reading the saved copy, from `open`.
+    @ObservationIgnored private var opening: Task<Void, Never>?
     private var followUp: Task<Void, Never>?
     /// Changes on their way to the website. Reading waits for them, so a
     /// read that left before a change landed can't put the old state back.
@@ -66,22 +78,107 @@ final class CalendarStore {
 
     var lastUpdated: Date? { snapshot.fetchedAt }
 
+    // MARK: The board
+
+    /// The copy changed: the rows that did show at once, and the rest of the
+    /// board is worked out again in the background.
+    private func changed(from old: CalendarSnapshot) {
+        version += 1
+        if old.events != snapshot.events { board.patch(events: snapshot.events, going: snapshot.going, me: me) }
+        rebuild()
+    }
+
+    /// Several changes as one: the board is patched and rebuilt once, after
+    /// the last, not once for each (a series is every occurrence).
+    private func batch(_ body: () -> Void) {
+        let before = hold()
+        body()
+        release(before)
+    }
+
+    /// The start of changes made together, for when they're more than a
+    /// closure can hold; `release` with what this returns at the end.
+    private func hold() -> CalendarSnapshot {
+        holding += 1
+        return snapshot
+    }
+
+    private func release(_ before: CalendarSnapshot) {
+        holding -= 1
+        if holding == 0 { changed(from: before) }
+    }
+
+    /// Work the board out again off the main thread, from the copy as it is
+    /// then. Changes while it's at it are taken in by going round again; a
+    /// board from a copy that's since changed is never shown.
+    private func rebuild() {
+        guard !building else { return }
+        building = true
+        Task { [weak self] in
+            while let self, self.boardVersion != self.version {
+                let (wanted, copy, me) = (self.version, self.snapshot, self.me)
+                let built = await Self.build(copy, me: me)
+                if self.version == wanted {
+                    self.board = built
+                    self.boardVersion = wanted
+                }
+            }
+            self?.building = false
+        }
+    }
+
+    /// A whole new copy with its board already worked out.
+    private func publish(_ fresh: CalendarSnapshot, board built: Board) {
+        holding += 1
+        snapshot = fresh
+        holding -= 1
+        version += 1
+        board = built
+        boardVersion = version
+    }
+
+    /// Whether the board is worked out from the copy as it is now, not
+    /// patched while that catches up.
+    var isBoardCurrent: Bool { boardVersion == version && !building }
+
+    private static func build(_ snapshot: CalendarSnapshot, me: String?) async -> Board {
+        await Task.detached(priority: .userInitiated) { Board.build(snapshot, me: me) }.value
+    }
+
     // MARK: The local copy
 
-    /// Open on what this member last saw here.
+    /// Open on what this member last saw here. Reading the copy, and
+    /// working the calendar out from it, happen off the main thread: the
+    /// window and the menubar are up straight away, and the copy shows a
+    /// moment later. A read waits for it (`refresh`).
     func open(for user: UUID, email: String?) {
         guard !isDemo, owner != user else { return }
         owner = user
         me = email?.lowercased()
         if let email { CalendarShared.who = .init(user: user, email: email.lowercased()) }
-        if let data = try? Data(contentsOf: CalendarShared.copy(user)),
-           let saved = try? JSONDecoder().decode(CalendarSnapshot.self, from: data) {
-            snapshot = saved
-            loaded = true
-            for member in saved.members {
-                if let data = try? Data(contentsOf: CalendarShared.photo(member.email)) { photos[member.email] = data }
-            }
+        let (me, started) = (me, version)
+        opening = Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { Self.readCopy(of: user, me: me) }.value
+            // Nothing from before a change since, or for someone else.
+            guard let self, self.owner == user, self.version == started, let found else { return }
+            self.publish(found.snapshot, board: found.board)
+            self.loaded = true
+            self.photos.merge(found.photos) { have, _ in have }
         }
+    }
+
+    /// The copy saved for `user`, worked out, with members' photos.
+    private nonisolated static func readCopy(
+        of user: UUID, me: String?
+    ) -> (snapshot: CalendarSnapshot, board: Board, photos: [String: Data])? {
+        guard let data = try? Data(contentsOf: CalendarShared.copy(user)),
+              let saved = try? JSONDecoder().decode(CalendarSnapshot.self, from: data)
+        else { return nil }
+        var photos: [String: Data] = [:]
+        for member in saved.members {
+            if let data = try? Data(contentsOf: CalendarShared.photo(member.email)) { photos[member.email] = data }
+        }
+        return (saved, Board.build(saved, me: me), photos)
     }
 
     private func save() {
@@ -103,13 +200,14 @@ final class CalendarStore {
         if let owner { try? FileManager.default.removeItem(at: CalendarShared.copy(owner)) }
         owner = nil
         me = nil
+        opening = nil
         CalendarShared.who = nil
         reloadWidget()
         followUp?.cancel()
         provisional = [:]
         serverIDs = [:]
         creating = [:]
-        snapshot = CalendarSnapshot()
+        publish(CalendarSnapshot(), board: Board())
         photos = [:]
         loaded = false
     }
@@ -121,6 +219,8 @@ final class CalendarStore {
         guard !isDemo, Session.shared.isSignedIn, !refreshing, sending == 0 else { return }
         refreshing = true
         defer { refreshing = false }
+        // What's read falls back on the saved copy where a part doesn't come.
+        await opening?.value
         do {
             async let members = fetchMembers()
             async let sources = fetchSources()
@@ -149,15 +249,23 @@ final class CalendarStore {
             // A new event stays on screen under its made-up id until the
             // website's own row for it has been read.
             let read = Set(fresh.events.map(\.id))
+            var settled: [UUID] = []
             for (id, event) in provisional {
                 if let real = serverIDs[id], read.contains(real) {
-                    provisional[id] = nil
-                    serverIDs[id] = nil
+                    settled.append(id)
                 } else {
                     fresh.events.append(event)
                 }
             }
-            snapshot = fresh
+            // Worked out off the main thread: a few months of events takes
+            // long enough to stall the window.
+            let built = await Self.build(fresh, me: me)
+            guard sending == 0 else { return }
+            for id in settled {
+                provisional[id] = nil
+                serverIDs[id] = nil
+            }
+            publish(fresh, board: built)
             offline = false
             loaded = true
             save()
@@ -504,10 +612,12 @@ final class CalendarStore {
 
     private func saveNew(_ draft: CardDraft, report: @escaping (String) -> Void) {
         let rule = draft.repeats.flatMap { CalendarRules.rrule($0, allDay: draft.event.allDay) }
+        let shown = hold()
         let event = create(draft.event, rule: rule, report: report)
         let local = event.id
         if !draft.going.isEmpty { snapshot.going[local] = draft.going }
         if !draft.duties.isEmpty { snapshot.duties[local] = draft.duties }
+        release(shown)
         guard !isDemo, let making = creating[local], !(draft.going.isEmpty && draft.duties.isEmpty) else { return }
         sending += 1
         Task { [weak self] in
@@ -515,8 +625,10 @@ final class CalendarStore {
             defer { self.sending -= 1 }
             // Who's going and who's driving wait for the event to exist.
             guard let real = await making.value else {
-                self.snapshot.going[local] = nil
-                self.snapshot.duties[local] = nil
+                self.batch {
+                    self.snapshot.going[local] = nil
+                    self.snapshot.duties[local] = nil
+                }
                 return
             }
             let id = real.uuidString.lowercased()
@@ -568,7 +680,8 @@ final class CalendarStore {
         let rsvpChanged = answersTeamsnap && was.rsvp != now.rsvp
         let holderGoingChanged = !answersTeamsnap && was.holderGoing != now.holderGoing
 
-        // Show all of it now.
+        // Show all of it now, as one change.
+        let shown = hold()
         let siblings = whole ? CalendarRules.series(of: row, in: snapshot.events).filter { $0.id != id } : []
         var removed: [CalEvent] = []
         if fieldsChanged || ruleChanged {
@@ -606,19 +719,21 @@ final class CalendarStore {
             }
         }
         let putFieldsBack = {
-            for before in [row] + siblings {
-                self.mutate(before.id) {
-                    $0.title = before.title
-                    $0.location = before.location
-                    $0.notes = before.notes
-                    $0.allDay = before.allDay
-                    $0.start = before.start
-                    $0.end = before.end
-                    $0.rrule = before.rrule
-                    $0.recurringEventID = before.recurringEventID
+            self.batch {
+                for before in [row] + siblings {
+                    self.mutate(before.id) {
+                        $0.title = before.title
+                        $0.location = before.location
+                        $0.notes = before.notes
+                        $0.allDay = before.allDay
+                        $0.start = before.start
+                        $0.end = before.end
+                        $0.rrule = before.rrule
+                        $0.recurringEventID = before.recurringEventID
+                    }
                 }
+                self.snapshot.events += removed.filter { gone in !self.snapshot.events.contains { $0.id == gone.id } }
             }
-            self.snapshot.events += removed.filter { gone in !self.snapshot.events.contains { $0.id == gone.id } }
         }
         if moved { mutate(id) { $0.memberEmail = now.event.memberEmail } }
         let goingBefore = snapshot.going[id]
@@ -639,6 +754,7 @@ final class CalendarStore {
             }
         }
         for duty in dutyChanges { snapshot.duties[id, default: [:]][duty] = now.duties[duty] }
+        release(shown)
 
         guard !isDemo else { return }
         sending += 1
@@ -659,11 +775,13 @@ final class CalendarStore {
                     _ = try await CalendarAPI.post("update", body, timeout: 90)
                 } catch CalendarProblem.googleMade {
                     // Nothing saved; offer the swap, which makes this save afterwards.
-                    putFieldsBack()
-                    self.mutate(id) { $0.memberEmail = row.memberEmail }
-                    self.snapshot.going[id] = goingBefore
-                    putAnswerBack()
-                    for duty in dutyChanges { self.snapshot.duties[id, default: [:]][duty] = was.duties[duty] }
+                    self.batch {
+                        putFieldsBack()
+                        self.mutate(id) { $0.memberEmail = row.memberEmail }
+                        self.snapshot.going[id] = goingBefore
+                        putAnswerBack()
+                        for duty in dutyChanges { self.snapshot.duties[id, default: [:]][duty] = was.duties[duty] }
+                    }
                     self.conversion = Conversion(event: row, save: save)
                     return
                 } catch {
