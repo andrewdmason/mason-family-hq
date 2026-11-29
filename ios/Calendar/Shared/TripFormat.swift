@@ -26,6 +26,22 @@ enum TripFormat {
         return day.at(minutes: 12 * 60, in: utc).formatted(Date.FormatStyle(locale: english, timeZone: utc.timeZone).weekday(.abbreviated).day())
     }
 
+    /// A stay as the band says it: "Four Seasons Resort Peninsula Papagayo,
+    /// Costa Rica" from "Stay at FOUR SEASONS RESORT PENINSULA PAPAGAYO, COSTA
+    /// RICA", "Montage Deer Valley" from "Montage Deer Valley stay".
+    static func stayName(_ stay: TripPiece) -> String {
+        var name = stay.displayTitle
+        for prefix in ["stay at ", "staying at ", "hotel stay at ", "check-in at ", "check in at "]
+        where name.lowercased().hasPrefix(prefix) {
+            name = String(name.dropFirst(prefix.count))
+            break
+        }
+        if name.lowercased().hasSuffix(" stay") { name = String(name.dropLast(5)) }
+        // Shouted, as some booking emails are.
+        if name == name.uppercased(), name.contains(where: \.isLetter) { name = name.capitalized }
+        return name.trimmingCharacters(in: .whitespaces)
+    }
+
     /// "7:05 AM", in a zone's clock.
     static func time(_ date: Date, in zone: TimeZone?) -> String {
         var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: english)
@@ -33,10 +49,17 @@ enum TripFormat {
         return date.formatted(style)
     }
 
-    /// "Costa Rica time" when a zone isn't home's, else nothing.
+    /// "Costa Rica time", "Mountain time" when a zone isn't home's, else nothing.
     static func zoneName(_ zone: TimeZone?, at date: Date) -> String? {
         guard let zone, zone.secondsFromGMT(for: date) != CalendarRules.familyZone.secondsFromGMT(for: date) else { return nil }
-        return "\(CalendarRules.zonePlace(zone)) time"
+        return CalendarRules.clockName(zone)
+    }
+
+    /// "Mon Dec 28, 3:00 PM", in a zone's clock.
+    static func moment(_ date: Date, in zone: TimeZone?) -> String {
+        var style = Date.FormatStyle(locale: english).weekday(.abbreviated).month(.abbreviated).day()
+        style.timeZone = zone ?? CalendarRules.familyZone
+        return "\(date.formatted(style)), \(time(date, in: zone))"
     }
 
     /// "Andrew and Jenny", "everyone".
@@ -58,12 +81,19 @@ enum TripFormat {
         return out
     }
 
-    /// The zones a piece can be set in: home's, the ones on the trip, the airports'.
-    static func zones(for trip: Trip) -> [String] {
+    /// The zones a piece can be set in: home's, the ones on the trip and
+    /// `keeping` (the piece's own), then the airports' — one per clock name,
+    /// so Boise doesn't sit beside Denver as a second "Mountain time".
+    static func zones(for trip: Trip?, keeping: [String] = []) -> [String] {
         var seen = [CalendarRules.familyZone.identifier]
-        for p in trip.pieces { for z in [p.fromZone, p.toZone].compactMap({ $0 }) where !seen.contains(z) { seen.append(z) } }
-        let more = Set(TripPrefill.airports.values.map(\.zone)).subtracting(seen).sorted()
-        return seen + more
+        let theirs = (trip?.pieces ?? []).flatMap { [$0.fromZone, $0.toZone].compactMap { $0 } }
+        for z in theirs + keeping where !seen.contains(z) { seen.append(z) }
+        var names = Set(seen.compactMap(TimeZone.init(identifier:)).map(CalendarRules.clockName))
+        for z in Set(TripPrefill.airports.values.map(\.zone)).subtracting(seen).sorted() {
+            guard let zone = TimeZone(identifier: z), names.insert(CalendarRules.clockName(zone)).inserted else { continue }
+            seen.append(z)
+        }
+        return seen
     }
 }
 

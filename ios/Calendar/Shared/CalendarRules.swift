@@ -282,30 +282,55 @@ enum CalendarRules {
     /// row with nothing placed, between two days away in the same zone, are
     /// part of the trip too. Pass the events that say where the phone's owner
     /// will be: theirs, not hidden, one per real event.
+    ///
+    /// Where you sleep settles a day: a placed event over a night (a hotel,
+    /// twelve hours or more past midnight) makes each night it covers a day
+    /// in its zone, whatever else is on it. The day you fly to Kona and
+    /// check in is a day in Hawaii, and so is each one at the hotel after.
     static func awayZones(_ events: [CalEvent], home: TimeZone, gap: Int = 3) -> [Day: TimeZone] {
         var placed: [Day: [String: Int]] = [:]
         var noon: [Day: Date] = [:]
+        var slept: [Day: String] = [:]
         for e in events where !e.allDay && !e.isDrive && e.location != nil {
             guard let name = e.locationZone, let zone = TimeZone(identifier: name) else { continue }
+            let local = calendar(in: zone)
             // Counted on the day it's on where it is.
-            let day = Day(e.start, in: calendar(in: zone))
+            let day = Day(e.start, in: local)
             placed[day, default: [:]][name, default: 0] += 1
             noon[day] = e.start
+            // Its nights: each day from its first to the one before it ends.
+            if let end = e.end, end.timeIntervalSince(e.start) >= 12 * 3600 {
+                var night = day
+                let out = Day(end, in: local)
+                while night < out {
+                    slept[night] = name
+                    noon[night] = noon[night] ?? night.at(minutes: 12 * 60, in: local)
+                    night = night.adding(days: 1, in: utc)
+                }
+            }
         }
 
         var away: [Day: TimeZone] = [:]
-        for (day, counts) in placed {
-            let total = counts.values.reduce(0, +)
-            // The busiest zone, by name when two tie, so it doesn't flicker.
-            guard let (name, count) = counts.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }),
-                  count * 2 >= total, let zone = TimeZone(identifier: name), let at = noon[day],
+        for day in Set(placed.keys).union(slept.keys) {
+            let name: String
+            if let night = slept[day] {
+                name = night
+            } else {
+                let counts = placed[day] ?? [:]
+                let total = counts.values.reduce(0, +)
+                // The busiest zone, by name when two tie, so it doesn't flicker.
+                guard let (busiest, count) = counts.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }),
+                      count * 2 >= total else { continue }
+                name = busiest
+            }
+            guard let zone = TimeZone(identifier: name), let at = noon[day],
                   zone.secondsFromGMT(for: at) != home.secondsFromGMT(for: at)
             else { continue }
             away[day] = zone
         }
 
         // The days of a trip with nothing placed on them.
-        let days = placed.keys.sorted()
+        let days = Set(placed.keys).union(slept.keys).sorted()
         for (before, after) in zip(days, days.dropFirst()) {
             guard let zone = away[before], away[after]?.identifier == zone.identifier else { continue }
             let between = before.days(to: after, in: utc) - 1
@@ -334,14 +359,46 @@ enum CalendarRules {
         zone.identifier.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? zone.identifier
     }
 
+    /// The US clocks by what people call them, not by the city they're keyed by.
+    private static let usClocks: [String: String] = [
+        "America/Los_Angeles": "Pacific", "America/Vancouver": "Pacific", "America/Tijuana": "Pacific",
+        "America/Denver": "Mountain", "America/Boise": "Mountain", "America/Edmonton": "Mountain",
+        "America/Phoenix": "Arizona",
+        "America/Chicago": "Central", "America/Winnipeg": "Central",
+        "America/New_York": "Eastern", "America/Detroit": "Eastern", "America/Toronto": "Eastern",
+        "America/Indiana/Indianapolis": "Eastern", "America/Kentucky/Louisville": "Eastern",
+        "America/Anchorage": "Alaska", "Pacific/Honolulu": "Hawaii",
+    ]
+
+    /// "Mountain time" for Denver's clock, "Costa Rica time" for one with no
+    /// common name: a zone as people say it.
+    static func clockName(_ zone: TimeZone) -> String {
+        "\(clockPlace(zone)) time"
+    }
+
+    /// "Mountain", "Costa Rica": the clock's name alone, for tight places.
+    static func clockPlace(_ zone: TimeZone) -> String {
+        usClocks[zone.identifier] ?? zonePlace(zone)
+    }
+
+    /// One of the US clocks: a trip in it is named for where it goes, not
+    /// for its clock.
+    static func isUSClock(_ zone: TimeZone) -> Bool { usClocks[zone.identifier] != nil }
+
+    /// A US clock's common name ("Mountain time"), else the place ("Costa
+    /// Rica"): where a trip is, when all that's known is its clock.
+    static func clockOrPlace(_ zone: TimeZone) -> String {
+        usClocks[zone.identifier] != nil ? clockName(zone) : zonePlace(zone)
+    }
+
     /// "Costa Rica time · 2h ahead": what a day away says about its clock.
     static func zoneNote(_ zone: TimeZone, home: TimeZone, at date: Date) -> String {
-        let place = zonePlace(zone)
+        let place = clockName(zone)
         let minutes = (zone.secondsFromGMT(for: date) - home.secondsFromGMT(for: date)) / 60
-        guard minutes != 0 else { return "\(place) time" }
+        guard minutes != 0 else { return place }
         let (h, m) = (abs(minutes) / 60, abs(minutes) % 60)
         let length = m == 0 ? "\(h)h" : h == 0 ? "\(m)m" : "\(h)h \(m)m"
-        return "\(place) time · \(length) \(minutes > 0 ? "ahead" : "behind")"
+        return "\(place) · \(length) \(minutes > 0 ? "ahead" : "behind")"
     }
 
     // MARK: Blocks on the axis
@@ -408,6 +465,30 @@ enum CalendarRules {
 
     /// Events that overlap another of the same member's. All-day events don't
     /// count; an event with no end is taken as two hours; back-to-back is fine.
+    /// Whether an event with times is drawn as a bar across days rather than
+    /// as a block of hours: a stay or a rental car of 12 hours or more (a
+    /// night's stay is 3 PM to 11 AM), or anything a whole day or longer.
+    static func isLong(_ e: CalEvent, kind: PieceKind?) -> Bool {
+        guard !e.allDay, !e.isDrive, let end = e.end else { return false }
+        let hours = end.timeIntervalSince(e.start) / 3600
+        return hours >= 24 || (hours >= 12 && (kind == .stay || kind == .car))
+    }
+
+    /// The last day of an event drawn as a bar, in `calendar`: an all-day one
+    /// of two days or more, or a long one (`isLong`) that ends on a later day.
+    static func lastDay(of e: CalEvent, in calendar: Calendar, long: Bool) -> Day? {
+        guard let end = e.end else { return nil }
+        let first = day(of: e, in: calendar)
+        let last: Day
+        if e.allDay {
+            last = Day(end.addingTimeInterval(-1), in: utc)
+        } else {
+            guard long else { return nil }
+            last = Day(end.addingTimeInterval(-1), in: calendar)
+        }
+        return last > first ? last : nil
+    }
+
     static func conflicts(_ events: [CalEvent]) -> Set<UUID> {
         var byMember: [String: [(id: UUID, start: Date, end: Date)]] = [:]
         for e in events where !e.allDay {

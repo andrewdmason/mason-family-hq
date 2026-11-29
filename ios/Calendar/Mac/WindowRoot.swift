@@ -34,9 +34,10 @@ struct WindowRoot: View {
     }
 }
 
-/// The calendar in the window: Week or Day under a glass toolbar. The month's
-/// name opens the month to jump by; T is today, the arrows move a week or a
-/// day, W and D switch views.
+/// The calendar in the window: the sidebar (the month and the trips) at the
+/// left, Week or Day under a glass toolbar. With the sidebar hidden, the
+/// month's name opens the month to jump by; T is today, the arrows move a
+/// week or a day, W and D switch views.
 struct CalendarWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(CalendarStore.self) private var store
@@ -45,13 +46,37 @@ struct CalendarWindow: View {
         @Bindable var prefs = model.prefs
         @Bindable var window = model.window
         let days = prefs.view == .week ? (0..<7).map { window.day.weekStart().adding(days: $0) } : [window.day]
+        NavigationSplitView(columnVisibility: Binding(
+            get: { prefs.sidebar ? .all : .detailOnly },
+            set: { prefs.sidebar = $0 != .detailOnly }
+        )) {
+            CalendarSidebar()
+                .navigationSplitViewColumnWidth(min: 230, ideal: 250, max: 320)
+        } detail: {
+            grid(days)
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    @ViewBuilder
+    private func grid(_ days: [Day]) -> some View {
+        @Bindable var prefs = model.prefs
+        @Bindable var window = model.window
         CalendarGrid(days: days, style: prefs.view)
-            // An open trip's panel floats at the right; the week makes room.
-            .padding(.trailing, window.trip == nil ? 0 : TripOverlays.panelWidth + 14)
-            .animation(.snappy(duration: 0.25), value: window.trip)
             .overlay { TripOverlays() }
             .overlay(alignment: .bottom) { banners }
             .toolbar {
+                // The sidebar has the month already: with it open, the days in
+                // view ("Apr 5 – 11"), just words; without it, the month, which
+                // opens a month to jump by.
+                ToolbarItem(placement: .navigation) {
+                    Text(MacStyle.rangeTitle(days))
+                        .font(.system(size: 17, weight: .semibold, design: .serif))
+                        .padding(.horizontal, 6)
+                        .fixedSize()
+                }
+                .sharedBackgroundVisibility(.hidden)
+                .hidden(!prefs.sidebar)
                 ToolbarItem(placement: .navigation) {
                     Button {
                         window.monthOpen.toggle()
@@ -73,6 +98,7 @@ struct CalendarWindow: View {
                         .environment(store)
                     }
                 }
+                .hidden(prefs.sidebar)
                 ToolbarItem(placement: .principal) {
                     Picker("View", selection: $prefs.view) {
                         ForEach(WindowView.allCases) { view in
@@ -91,13 +117,6 @@ struct CalendarWindow: View {
                         Button("Earlier", systemImage: "chevron.left") { step(-1) }
                         Button("Later", systemImage: "chevron.right") { step(1) }
                     }
-                    Button("Trips", systemImage: "suitcase") { window.tripsOpen.toggle() }
-                        .help("Trips (⇧⌘T)")
-                        .popover(isPresented: $window.tripsOpen, arrowEdge: .bottom) {
-                            TripsList()
-                                .environment(model)
-                                .environment(store)
-                        }
                     Button("New Event", systemImage: "plus") { compose(days) }
                         .help("New event (⌘N)")
                 }

@@ -31,6 +31,17 @@ enum MacStyle {
         day.at(minutes: 12 * 60).formatted(.dateTime.month(.wide).year())
     }
 
+    /// The days in view, beside the sidebar's month: "Apr 5 – 11", "Mar 29 –
+    /// Apr 4", or one day, "Mon, Apr 5". The year only when it isn't this
+    /// one: "Dec 28 – Jan 3, 2027".
+    static func rangeTitle(_ days: [Day], today: Day = .today()) -> String {
+        guard let first = days.first, let last = days.last else { return "" }
+        let words = first == last
+            ? first.at(minutes: 12 * 60).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            : TripFormat.dates(first, last)
+        return first.year == today.year && last.year == today.year ? words : "\(words), \(last.year)"
+    }
+
     /// "Today", "Tomorrow", "Yesterday", else the weekday.
     static func dayName(_ day: Day, today: Day = .today()) -> String {
         switch today.days(to: day) {
@@ -166,6 +177,8 @@ struct DayPicker: View {
     /// Six weeks, not one.
     let wholeMonth: Bool
     var cell: CGFloat = 30
+    /// The days the window shows: a week's row is marked behind them.
+    var inView: [Day] = []
     let pick: (Day) -> Void
 
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
@@ -183,6 +196,7 @@ struct DayPicker: View {
                 }
             }
             ForEach(weeks, id: \.first) { week in
+                let marked = inView.count > 1 && week.contains { inView.contains($0) }
                 HStack(spacing: 0) {
                     ForEach(week, id: \.self) { day in
                         Button {
@@ -193,6 +207,9 @@ struct DayPicker: View {
                         .buttonStyle(.plain)
                         .frame(maxWidth: .infinity)
                     }
+                }
+                .background {
+                    if marked { RoundedRectangle(cornerRadius: cell / 2, style: .continuous).fill(CalendarStyle.olive.opacity(0.12)) }
                 }
             }
         }
