@@ -196,7 +196,8 @@ struct EventPopover: View {
             request: request, me: model.me, maxHeight: 600,
             report: { window.report($0) }, close: { window.closeCard() },
             added: { day in if model.prefs.view == .day { window.day = day } },
-            openTrip: { id in model.showTrip(id) }
+            openTrip: { id in model.showTrip(id) },
+            onPutAway: { window.keepCard = $0 }
         )
         .id(request.id)
         .frame(width: 372)

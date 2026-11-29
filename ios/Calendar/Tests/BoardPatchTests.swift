@@ -50,6 +50,29 @@ private func untilBuilt(_ store: CalendarStore) async {
         #expect(store.board.item(item.id) == rebuilt.item(item.id))
     }
 
+    /// The Mac card keeps a move as it's clicked, with the card still open:
+    /// read straight back, it must already be on the new calendar with the
+    /// old owner going along, or the card would put the old faces back.
+    @Test func aCalendarMoveShowsItsNewFacesAtOnce() async {
+        let store = demoStore()
+        let item = plainEvent(store)
+        let kid = store.board.members.first { $0.role == .kid && $0.email != item.event.memberEmail }!
+        let before = store.cardDraft(for: item)
+        var after = before
+        after.event.memberEmail = kid.email
+        after.going = CalendarRules.goingAfterMove(before.going, from: item.event.memberEmail, to: kid.email)
+        store.save(CardSave(event: item.event, before: before, after: after)) { Issue.record("reported \($0)") }
+
+        let moved = store.board.item(item.id)!
+        #expect(moved.event.memberEmail == kid.email)
+        #expect(moved.color == kid.color)
+        #expect(Set(moved.attendees) == Set(after.going))
+        #expect(store.cardDraft(for: moved) == after)
+
+        await untilBuilt(store)
+        #expect(Set(store.board.item(item.id)!.attendees) == Set(after.going))
+    }
+
     @Test func aDeleteGoesAtOnce() async {
         let store = demoStore()
         let item = plainEvent(store)

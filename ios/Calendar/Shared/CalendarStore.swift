@@ -55,6 +55,10 @@ final class CalendarStore {
     private var provisional: [UUID: CalEvent] = [:]
     private var serverIDs: [UUID: UUID] = [:]
     private var creating: [UUID: Task<UUID?, Never>] = [:]
+    /// The last change to an event on its way to the website. Each waits for
+    /// the one before, so changes made a moment apart (a move, then who's
+    /// going) reach it in the order they were made.
+    @ObservationIgnored private var lastChange: Task<Void, Never>?
     private var db: SupabaseClient { Session.shared.client }
 
     static var isDemoLaunch: Bool { CommandLine.arguments.contains("--demo") }
@@ -85,7 +89,7 @@ final class CalendarStore {
     private func changed(from old: CalendarSnapshot) {
         version += 1
         if old.events != snapshot.events {
-            board.patch(events: snapshot.events, going: snapshot.going, me: me)
+            board.patch(events: snapshot.events, going: snapshot.going, wasGoing: old.going, me: me)
             board.dropSettledConflicts()
         }
         rebuild()
@@ -772,7 +776,9 @@ final class CalendarStore {
 
         guard !isDemo else { return }
         sending += 1
-        Task { [weak self] in
+        let before = lastChange
+        lastChange = Task { [weak self] in
+            await before?.value
             guard let self else { return }
             defer { self.sending -= 1 }
             let sid = await self.id(event)
