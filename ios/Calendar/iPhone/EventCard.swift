@@ -8,8 +8,12 @@ import SwiftUI
 /// screen of its own to change it: WhenScreen slides over from the right,
 /// LocationCard comes up over the card.
 ///
-/// It all sits in a draft until the ✓, which saves the lot and closes the
-/// card; ✕, or a swipe down, asks before dropping changes. An event
+/// What's changed is kept when the card is put away, however that happens
+/// (✕, a swipe down, the trip it's part of opened): there's no Save. A new
+/// event with no title isn't kept, and an existing one emptied keeps its old
+/// title. A change to a repeating event is the one thing that can't be kept
+/// without asking (this one or all of them, or stop repeating?), so then
+/// putting the card away asks first. An event
 /// that can't be edited here (TeamSnap's, a school feed's) shows its fields as
 /// plain words, with the family's rows still live. The card is as tall as
 /// what's on it.
@@ -29,7 +33,6 @@ struct EventCard: View {
     @State private var note: String?
     /// Slid over to the screen where the day, times and repeat are set.
     @State private var settingWhen = false
-    @State private var confirmDiscard = false
     @State private var confirmDelete = false
     @State private var askScope = false
     @State private var confirmStop = false
@@ -83,16 +86,44 @@ struct EventCard: View {
     private var holder: Member? { store.board.member(draft.event.memberEmail) }
     private var titleIsEmpty: Bool { draft.event.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var changed: Bool { draft != base }
-    private var canSave: Bool { !titleIsEmpty && (isNew || changed) }
-    /// Something here would be lost by closing: a change, or a new event begun.
-    private var hasWork: Bool { changed }
 
-    /// The words, the time or the place changed: what an edit to a repeating
-    /// event can make to all of them.
-    private var fieldsChanged: Bool {
-        var fields = draft.event
+    /// What putting the card away keeps: the changes, with the old title back
+    /// if it was emptied. Nil: nothing to keep (a new event with no title, an
+    /// event no longer on the calendar, or no changes).
+    private var keeping: CardDraft? {
+        if isNew { return titleIsEmpty ? nil : draft }
+        guard item != nil, changed else { return nil }
+        var kept = draft
+        if titleIsEmpty { kept.event.title = base.event.title }
+        return kept == base ? nil : kept
+    }
+
+    /// How what's kept goes to the calendar: for a repeating event, to this
+    /// one or the whole series, or a question that decides it.
+    private enum Plan {
+        case send(series: Bool)
+        /// This one or all of them?
+        case askScope
+        /// Stop repeating?
+        case askStop
+    }
+
+    private var plan: Plan {
+        guard let kept = keeping, let event = item?.event, CalendarRules.repeats(event) else { return .send(series: false) }
+        if kept.repeats != base.repeats {
+            // How it repeats is the whole series' business.
+            return kept.repeats == nil ? .askStop : .send(series: true)
+        }
+        // The words, the time or the place changed: what an edit to a
+        // repeating event can make to all of them.
+        var fields = kept.event
         fields.memberEmail = base.event.memberEmail
-        return fields != base.event
+        return fields != base.event ? .askScope : .send(series: false)
+    }
+
+    /// Putting the card away now needs a question answered first.
+    private var mustAsk: Bool {
+        if case .send = plan { false } else { true }
     }
 
     /// Whether the event is, or would be, on a Google calendar: what can
@@ -143,17 +174,28 @@ struct EventCard: View {
         // The page's paper, part see-through: glass enough to feel the day
         // behind it, solid enough that a bright block doesn't bleed into the words.
         .presentationBackground { CalendarStyle.ground.opacity(0.82).background(.ultraThinMaterial) }
-        .interactiveDismissDisabled(hasWork)
-        // A swipe down with changes doesn't close the card (above); it asks
-        // about them, as ✕ does. Not on the time screen, where a wheel may
+        // A swipe down puts the card away, keeping what was changed, unless
+        // there's a question to ask first: then it doesn't close (here) and
+        // asks (below), as ✕ does. Not on the time screen, where a wheel may
         // be under the finger.
+        .interactiveDismissDisabled(mustAsk)
         .simultaneousGesture(
             DragGesture(minimumDistance: 40).onEnded { drag in
                 let down = drag.translation.height
-                guard hasWork, atTop, !settingWhen, focus == nil else { return }
-                if down > 90, down > abs(drag.translation.width) * 2 { confirmDiscard = true }
+                guard mustAsk, atTop, !settingWhen, focus == nil else { return }
+                if down > 90, down > abs(drag.translation.width) * 2 { finish() }
             }
         )
+        .onDisappear {
+            // Put away from outside: a swipe down, the trip opened. What was
+            // changed is kept.
+            guard !leaving, let kept = keeping else { return }
+            if case .send(let series) = plan {
+                save(kept, series: series)
+            } else {
+                nav.problem = "Changes to “\(base.event.title)” weren't saved: it repeats, and it wasn't said whether they're for this event or all of them."
+            }
+        }
         // On the card as a whole, not its front: the front is away while the
         // time screen is up, and a new event's title is focused only once.
         .onAppear { if isNew { focus = .title } }
@@ -226,12 +268,12 @@ struct EventCard: View {
         )
     }
 
-    // MARK: ✕ and ✓
+    // MARK: ✕
 
     private var header: some View {
         HStack {
             Button {
-                if hasWork { confirmDiscard = true } else { leave() }
+                finish()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 16, weight: .semibold))
@@ -240,23 +282,6 @@ struct EventCard: View {
             }
             .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityLabel("Close")
-            .confirmationDialog("This event has changes", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) { leave() }
-            }
-
-            Spacer()
-
-            Button {
-                commit()
-            } label: {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 16, weight: .bold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(.circle)
-            }
-            .disabled(!canSave)
-            .glassEffect(canSave ? .regular.tint(CalendarStyle.olive.opacity(0.45)).interactive() : .regular, in: .circle)
-            .accessibilityLabel(isNew ? "Add" : "Save")
             .confirmationDialog("This is a repeating event", isPresented: $askScope, titleVisibility: .visible) {
                 Button("This Event Only") { send(series: false) }
                 Button("All Events") { send(series: true) }
@@ -275,7 +300,6 @@ struct EventCard: View {
         .padding(.top, 16)
         .padding(.bottom, 10)
         .frame(height: Self.headerHeight)
-        .animation(.snappy, value: canSave)
     }
 
     private func leave() {
@@ -283,34 +307,34 @@ struct EventCard: View {
         dismiss()
     }
 
-    private func commit() {
-        guard canSave else { return }
+    /// Put the card away, keeping what was changed: at once, or once the
+    /// question it needs is answered.
+    private func finish() {
         focus = nil
-        if let event = item?.event, CalendarRules.repeats(event) {
-            if draft.repeats != base.repeats {
-                // How it repeats is the whole series' business.
-                if draft.repeats == nil { confirmStop = true } else { send(series: true) }
-                return
-            }
-            if fieldsChanged {
-                askScope = true
-                return
-            }
+        switch plan {
+        case .send(let series): send(series: series)
+        case .askScope: askScope = true
+        case .askStop: confirmStop = true
         }
-        send(series: false)
     }
 
-    /// Save and close at once. The website hears in the background; whatever
-    /// it refuses is put back and the calendar says so.
+    /// Keep what was changed and close. The website hears in the background;
+    /// whatever it refuses is put back and the calendar says so.
     private func send(series: Bool) {
-        var after = draft
+        if let kept = keeping {
+            save(kept, series: series)
+            // Show the day a new event landed on.
+            if isNew { nav.day = Day(kept.event.start) }
+        }
+        leave()
+    }
+
+    private func save(_ kept: CardDraft, series: Bool) {
+        var after = kept
         // Drivers picked for an event that turned out not to need driving to.
         if !needsDrives { after.duties = base.duties }
         let nav = nav
         store.save(CardSave(event: item?.event, before: base, after: after, series: series)) { nav.problem = $0 }
-        // Show the day a new event landed on.
-        if isNew { nav.day = Day(draft.event.start) }
-        leave()
     }
 
     // MARK: Rows
@@ -456,7 +480,9 @@ struct EventCard: View {
             }
         }) {
             Button {
-                nav.showTrip(trip.id)
+                // Opening the trip puts the card away, keeping what was
+                // changed; a question about that comes first.
+                if mustAsk { finish() } else { nav.showTrip(trip.id) }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "suitcase.fill").font(.footnote).foregroundStyle(CalendarStyle.olive)
@@ -469,7 +495,6 @@ struct EventCard: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(CalendarStyle.accent)
-            .disabled(changed)
         }
     }
 

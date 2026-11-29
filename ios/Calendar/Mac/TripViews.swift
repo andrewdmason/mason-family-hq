@@ -16,9 +16,14 @@ extension EnvironmentValues {
 }
 
 /// A dialog floating over the calendar as the event card does: glass, with
-/// ✕ (Escape) and ✓ (⌘Return) in its header and the trash when there's
-/// something to remove. Inside a trip's card it's the card's page, with ‹
-/// back to the trip where the ✕ would be.
+/// ✕ (Escape) in its header, ✓ (⌘Return) when something new is being made,
+/// and the trash when there's something to remove. Inside a trip's card it's
+/// the card's page, with ‹ back to the trip where the ✕ would be.
+///
+/// A dialog changing something that's there has no ✓: what was changed is
+/// kept as it goes, however it goes (see `EditTripSheet`, `PieceEditor`).
+/// Something new keeps its ✓, since it opens filled in (from a suggestion,
+/// from an event attached) and backing out shouldn't make it.
 struct GlassDialog<Content: View>: View {
     let title: String
     var symbol: String?
@@ -1266,22 +1271,32 @@ private struct PieceRow: View {
 
 // MARK: Editing a trip
 
+/// A trip's name, days, travelers and notes. What's changed is kept as the
+/// dialog goes, however it goes (✕ or ‹, Escape, a click away); a name
+/// emptied or every traveler taken off goes back to what it was.
 struct EditTripSheet: View {
     @State var trip: Trip
+    /// The trip as it opened: what's kept is what differs from it.
+    private let original: Trip
     let close: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(CalendarStore.self) private var store
 
+    init(trip: Trip, close: @escaping () -> Void) {
+        _trip = State(initialValue: trip)
+        original = trip
+        self.close = close
+    }
+
+    private var keeping: Trip? {
+        var kept = trip
+        if kept.name.trimmingCharacters(in: .whitespaces).isEmpty { kept.name = original.name }
+        if kept.travelers.isEmpty { kept.travelers = original.travelers }
+        return kept == original ? nil : kept
+    }
+
     var body: some View {
-        GlassDialog(
-            title: "Edit Trip", symbol: "suitcase.fill",
-            canSave: !trip.name.trimmingCharacters(in: .whitespaces).isEmpty && !trip.travelers.isEmpty,
-            close: close,
-            save: {
-                store.updateTrip(trip) { model.window.report($0) }
-                close()
-            }
-        ) {
+        GlassDialog(title: "Edit Trip", symbol: "suitcase.fill", close: close) {
           VStack(alignment: .leading, spacing: 14) {
             TripFields(trip: $trip)
             VStack(alignment: .leading, spacing: 4) {
@@ -1294,6 +1309,9 @@ struct EditTripSheet: View {
                     .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 8, style: .continuous))
             }
           }
+        }
+        .onDisappear {
+            if let kept = keeping { store.updateTrip(kept) { model.window.report($0) } }
         }
     }
 }
@@ -1377,6 +1395,8 @@ struct AttachSheet: View {
 
 /// A flight, stay or rental car: what it is, when and where, its
 /// confirmation code and the rest, who it's for, and whether it's booked.
+/// A new one is added with the ✓; one that's there keeps what was changed
+/// as the editor goes.
 struct PieceEditor: View {
     @State var edit: PieceEdit
     let close: () -> Void
@@ -1384,27 +1404,48 @@ struct PieceEditor: View {
     @Environment(CalendarStore.self) private var store
     /// The event just unlinked, to put back with Undo until it's saved.
     @State private var unlinked: (id: UUID, googleID: String?, title: String)?
+    /// The piece as it opened: what's kept of one already there is what
+    /// differs from it.
+    private let original: TripPiece
+    /// Removed, or added with the ✓: nothing more to keep as it goes.
+    @State private var done = false
+
+    init(edit: PieceEdit, close: @escaping () -> Void) {
+        _edit = State(initialValue: edit)
+        original = edit.piece
+        self.close = close
+    }
 
     private var piece: Binding<TripPiece> { $edit.piece }
+
+    /// The piece as it's saved: its name trimmed, and no leg on what isn't
+    /// travel.
+    private var tidied: TripPiece {
+        var saved = edit.piece
+        saved.title = saved.title.trimmingCharacters(in: .whitespaces)
+        if !saved.kind.isTravel { saved.leg = nil }
+        return saved
+    }
 
     var body: some View {
         let trip = store.board.trip(edit.piece.tripID)?.trip
         let p = edit.piece
         GlassDialog(
             title: edit.isNew ? "Add \(p.kind.label)" : p.displayTitle, symbol: p.kind.symbol, width: 500,
-            saveLabel: edit.isNew ? "Add" : "Save",
+            saveLabel: "Add",
             remove: edit.isNew ? nil : {
+                done = true
                 store.deletePiece(edit.piece) { model.window.report($0) }
                 close()
             },
             close: close,
-            save: {
-                var saved = edit.piece
-                saved.title = saved.title.trimmingCharacters(in: .whitespaces)
-                if !saved.kind.isTravel { saved.leg = nil }
-                store.savePiece(saved) { model.window.report($0) }
+            // A new piece is added with the ✓; one that's there is kept as
+            // the editor goes (below).
+            save: edit.isNew ? {
+                done = true
+                store.savePiece(tidied) { model.window.report($0) }
                 close()
-            }
+            } : nil
         ) {
           VStack(alignment: .leading, spacing: 12) {
             if let eventID = p.eventID, let event = store.board.rows[eventID] {
@@ -1516,6 +1557,13 @@ struct PieceEditor: View {
                 }
             }
           }
+        }
+        // A piece that's there keeps what was changed as the editor goes,
+        // however it goes (✕ or ‹, Escape, a click away).
+        .onDisappear {
+            guard !edit.isNew, !done else { return }
+            let kept = tidied
+            if kept != original { store.savePiece(kept) { model.window.report($0) } }
         }
     }
 
