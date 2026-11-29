@@ -359,15 +359,39 @@ private func event(
         #expect(CalendarRules.goingAfterMove(["jenny@x.io"], from: "seb@x.io", to: "seb@x.io") == ["jenny@x.io"])
     }
 
-    @Test func allDayGoesAsMidnightUTCWithNoEnd() {
+    @Test func allDayGoesAsMidnightUTCToTheMidnightAfter() {
         var draft = EventDraft(memberEmail: "seb@x.io", start: day.at(minutes: 540, in: pacific), end: day.at(minutes: 600, in: pacific))
         draft.title = " Science fair "
         draft.allDay = true
         let body = CalendarAPI.body(draft, sourceID: nil, in: pacific)
         #expect(body["startTime"] as? String == "2026-11-18T00:00:00.000Z")
-        #expect(body["endTime"] is NSNull)
+        #expect(body["endTime"] as? String == "2026-11-19T00:00:00.000Z")
         #expect(body["title"] as? String == "Science fair")
         #expect(body["location"] is NSNull)
+    }
+
+    @Test func aMultiDayAllDayEventKeepsItsLastDay() {
+        // Sat Nov 21 to Sun Nov 22: stored ending the midnight after Sunday.
+        var weekend = event(1, allDay: true)
+        weekend.start = CalendarRules.allDayInstant(Day(year: 2026, month: 11, day: 21))
+        weekend.end = CalendarRules.allDayInstant(Day(year: 2026, month: 11, day: 23))
+        #expect(CalendarRules.lastAllDay(of: weekend) == Day(year: 2026, month: 11, day: 22))
+        #expect(CalendarRules.lastAllDay(of: event(2, allDay: true)) == day)
+
+        // Opened in the card and saved untouched, it's still two days.
+        var draft = EventDraft(
+            memberEmail: "seb@x.io", start: Day(year: 2026, month: 11, day: 21).at(minutes: 540, in: pacific),
+            end: Day(year: 2026, month: 11, day: 22).at(minutes: 600, in: pacific), allDay: true
+        )
+        #expect(CalendarAPI.body(draft, sourceID: nil, in: pacific)["endTime"] as? String == "2026-11-23T00:00:00.000Z")
+
+        // Moving the first day keeps its length; a last day before the first is the first.
+        CalendarRules.moveStart(&draft, to: Day(year: 2026, month: 11, day: 28).at(minutes: 540, in: pacific))
+        #expect(Day(draft.end, in: pacific) == Day(year: 2026, month: 11, day: 29))
+        CalendarRules.moveEnd(&draft, to: Day(year: 2026, month: 11, day: 20).at(minutes: 600, in: pacific), in: pacific)
+        #expect(Day(draft.end, in: pacific) == Day(year: 2026, month: 11, day: 28))
+        CalendarRules.moveEnd(&draft, to: Day(year: 2026, month: 12, day: 1).at(minutes: 0, in: pacific), in: pacific)
+        #expect(CalendarAPI.body(draft, sourceID: nil, in: pacific)["endTime"] as? String == "2026-12-02T00:00:00.000Z")
     }
 }
 

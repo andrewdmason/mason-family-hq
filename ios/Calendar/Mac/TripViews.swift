@@ -238,21 +238,26 @@ struct TripBands: View {
     }
 
     var body: some View {
-        let rows = rows
-        if !rows.isEmpty {
+        let lanes = Trips.lanes(rows, range: \.range)
+        if !lanes.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
-                ForEach(rows) { row in
-                    let x = metrics.x(row.range.lowerBound) + 3
-                    let width = metrics.dayWidth * CGFloat(row.range.count) - 6
-                    Group {
-                        if let view = row.view {
-                            TripBand(view: view, days: days, range: row.range, dayWidth: metrics.dayWidth)
-                        } else if let s = row.suggestion {
-                            SuggestionBand(suggestion: s, days: days)
+                ForEach(lanes.indices, id: \.self) { lane in
+                    ZStack(alignment: .leading) {
+                        ForEach(lanes[lane]) { row in
+                            let x = metrics.x(row.range.lowerBound) + 3
+                            let width = metrics.dayWidth * CGFloat(row.range.count) - 6
+                            Group {
+                                if let view = row.view {
+                                    TripBand(view: view, days: days, range: row.range, dayWidth: metrics.dayWidth)
+                                } else if let s = row.suggestion {
+                                    SuggestionBand(suggestion: s, days: days)
+                                }
+                            }
+                            .frame(width: width, height: 22)
+                            .offset(x: x)
                         }
                     }
-                    .frame(width: width, height: 22)
-                    .offset(x: x)
+                    .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22, alignment: .leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

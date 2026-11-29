@@ -88,7 +88,7 @@ enum CalendarAPI {
     }
 
     /// An event as the website's ManualEventInput. An all-day event is sent
-    /// as midnight UTC of its date, with no end.
+    /// as midnight UTC of its first day, ending at the midnight after its last.
     /// `rule` is sent only when how the event repeats is being set:
     /// `.some(nil)` stops it repeating.
     static func body(
@@ -112,7 +112,11 @@ enum CalendarAPI {
             "location": text(draft.location),
             "description": text(draft.notes),
             "startTime": Instant.string(start),
-            "endTime": draft.allDay ? NSNull() : Instant.string(draft.end) as Any,
+            // All day, the midnight after its last day: Google's end, which
+            // isn't one of its days. Without it an edit made it one day long.
+            "endTime": Instant.string(draft.allDay
+                ? CalendarRules.allDayEnd(Day(draft.start, in: calendar), Day(draft.end, in: calendar))
+                : draft.end),
             "allDay": draft.allDay,
         ]
     }

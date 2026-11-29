@@ -519,11 +519,13 @@ final class CalendarStore {
 
     func draft(for event: CalEvent) -> EventDraft {
         if event.allDay {
-            // The date is the stored UTC date; the hidden times are 9 to 10.
+            // The dates are the stored UTC dates, first and last; the hidden
+            // times are 9 to 10.
             let day = CalendarRules.day(of: event)
+            let last = CalendarRules.lastAllDay(of: event)
             return EventDraft(
                 title: event.title, memberEmail: event.memberEmail,
-                start: day.at(minutes: 9 * 60), end: day.at(minutes: 10 * 60), allDay: true,
+                start: day.at(minutes: 9 * 60), end: last.at(minutes: 10 * 60), allDay: true,
                 location: event.location ?? "", notes: event.notes ?? ""
             )
         }
@@ -1175,7 +1177,7 @@ final class CalendarStore {
         e.notes = notes.isEmpty ? nil : notes
         e.allDay = draft.allDay
         e.start = draft.allDay ? CalendarRules.allDayInstant(Day(draft.start)) : draft.start
-        e.end = draft.allDay ? nil : draft.end
+        e.end = draft.allDay ? CalendarRules.allDayEnd(Day(draft.start), Day(draft.end)) : draft.end
         return e
     }
 
