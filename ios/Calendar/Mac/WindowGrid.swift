@@ -466,6 +466,7 @@ private struct OwnCard: View {
 
     var body: some View {
         let ink = CalendarStyle.ink(item.color)
+        let guests = GuestMark.of(item, in: store.board)
         HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(CalendarStyle.muted(item.color)).frame(width: 3.5)
             VStack(alignment: .leading, spacing: 1) {
@@ -475,6 +476,7 @@ private struct OwnCard: View {
                         .foregroundStyle(ink)
                         .lineLimit(height >= 58 ? 2 : 1)
                     if item.conflict { ConflictMark() }
+                    if height < 38, width >= 70, let guests { GuestMark(mark: guests, compact: true).foregroundStyle(ink.opacity(0.75)) }
                     Spacer(minLength: 0)
                     if height < 38 { trailing(onlyUnset: true) }
                 }
@@ -484,6 +486,10 @@ private struct OwnCard: View {
                             .font(.system(size: 10.5))
                             .foregroundStyle(ink.opacity(0.75))
                             .lineLimit(1)
+                            .layoutPriority(1)
+                        if let guests {
+                            GuestMark(mark: guests, compact: width < 110).foregroundStyle(ink.opacity(0.75))
+                        }
                         Spacer(minLength: 0)
                         trailing(onlyUnset: false)
                     }
@@ -502,6 +508,7 @@ private struct OwnCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(CalendarStyle.wash(item.color))
         .clipShape(.rect(cornerRadius: 6, style: .continuous))
+        .help(ifAny: guests.map { "Invited: \($0.names)" })
     }
 
     @ViewBuilder
@@ -566,10 +573,16 @@ private struct AttendingCard: View {
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(height - legTop - legBottom >= 58 ? 2 : 1)
                     if height - legTop - legBottom >= 38 {
-                        Text(CalendarRules.timeRange(item.event, in: item.calendar()))
-                            .font(.system(size: 10.5))
-                            .opacity(0.85)
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                                .font(.system(size: 10.5))
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            if let guests = GuestMark.of(item, in: store.board) {
+                                GuestMark(mark: guests, compact: false)
+                            }
+                        }
+                        .opacity(0.85)
                     }
                 }
                 .foregroundStyle(.white.opacity(0.96))
@@ -580,6 +593,55 @@ private struct AttendingCard: View {
             .offset(y: legTop)
         }
         .clipShape(.rect(cornerRadius: 6, style: .continuous))
+        .help(ifAny: GuestMark.of(item, in: store.board).map { "Invited: \($0.names)" })
+    }
+}
+
+#if DEBUG
+/// For `--render-guests`: the member's own card at a size, as the grid draws it.
+struct OwnCardPreview: View {
+    let item: EventItem
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        OwnCard(item: item, height: height, width: width).frame(width: width, height: height)
+    }
+}
+#endif
+
+/// People from outside the family invited to one of the family's events: a
+/// pair of people and how many haven't said no ("👥 2"), just the people
+/// where the card is narrow, faded when every one of them has said no. The
+/// pointer over the card names them, with their answers.
+struct GuestMark: View {
+    struct Mark: Equatable {
+        var count: Int
+        var allDeclined: Bool
+        var names: String
+    }
+
+    let mark: Mark
+    let compact: Bool
+
+    static func of(_ item: EventItem, in board: Board) -> Mark? {
+        let family = board.family
+        guard let mark = CalendarRules.guestMark(item.event, family: family) else { return nil }
+        let names = CalendarRules.guestSummary(CalendarRules.outsideGuests(item.event, family: family))
+        return Mark(count: mark.count, allDeclined: mark.allDeclined, names: names)
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "person.2.fill").font(.system(size: 8.5))
+            if !compact, !mark.allDeclined {
+                Text("\(mark.count)").font(.system(size: 10, weight: .medium)).monospacedDigit()
+            }
+        }
+        .opacity(mark.allDeclined ? 0.45 : 1)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(mark.allDeclined ? "Everyone invited said no" : "\(mark.count) invited")
     }
 }
 

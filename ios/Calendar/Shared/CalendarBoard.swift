@@ -158,6 +158,19 @@ struct Board: Sendable {
 
     var parents: [Member] { members.filter { $0.role.isParent } }
 
+    /// Everyone in the family by email, lowercased: who isn't an outside guest.
+    var family: Set<String> { Set(members.map { $0.email.lowercased() }) }
+
+    /// The people from outside the family on the event's guest list.
+    func outsideGuests(_ event: CalEvent) -> [GoogleGuest] {
+        CalendarRules.outsideGuests(event, family: family)
+    }
+
+    /// Whether the family can invite people to the event.
+    func invitesOutsiders(_ event: CalEvent) -> Bool {
+        CalendarRules.invitesOutsiders(event, family: family)
+    }
+
     func item(_ id: UUID) -> EventItem? { items.first { $0.id == id } }
 
     /// The event a tap opens: a drive block opens the kid's event it's for.

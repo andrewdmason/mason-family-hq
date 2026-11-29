@@ -854,3 +854,103 @@ private func event(
         #expect(CalendarRules.matching(places, "") == places)
     }
 }
+
+// People from outside the family: src/lib/calendar/guest-list.ts, and the
+// same cases in scripts/verify-calendar-guests.mts.
+@Suite struct OutsideGuests {
+    private let family: Set<String> = ["andrew@x.io", "jenny@x.io", "seb@x.io"]
+
+    private func guest(_ email: String, _ answer: String = "needsAction", _ name: String? = nil) -> GoogleGuest {
+        GoogleGuest(email: email, responseStatus: answer, displayName: name)
+    }
+
+    @Test func addresses() {
+        #expect(CalendarRules.isEmail("grandma@example.com"))
+        #expect(CalendarRules.isEmail(" coach.b@club.org "))
+        for no in ["grandma", "grandma@", "@example.com", "Jo <jo@example.com>", "a@b", "a b@c.com", ""] {
+            #expect(!CalendarRules.isEmail(no), "\(no)")
+        }
+        #expect(CalendarRules.isCalendarAddress("c_1@resource.calendar.google.com"))
+        #expect(!CalendarRules.isCalendarAddress("grandma@example.com"))
+    }
+
+    @Test func onlyTheFamilysOwnEventsTakeInvites() {
+        func invites(_ type: SourceType, _ organizer: String?) -> Bool {
+            CalendarRules.invitesOutsiders(event(1) { $0.sourceType = type; $0.organizerEmail = organizer }, family: family)
+        }
+        #expect(invites(.google, nil))
+        #expect(invites(.google, "jenny@x.io"))
+        #expect(invites(.google, "fam@group.calendar.google.com"))
+        #expect(!invites(.google, "boss@work.com"))
+        #expect(invites(.teamsnap, nil))
+        #expect(invites(.ics, nil))
+        #expect(!invites(.manual, nil))
+        #expect(!CalendarRules.invitesOutsiders(event(1) { $0.sourceType = .google; $0.driveSourceEventID = id(2) }, family: family))
+    }
+
+    @Test func theFamilyRoomsAndOrganizerArentGuests() {
+        let e = event(1) {
+            $0.sourceType = .google
+            $0.organizerEmail = "andrew@x.io"
+            $0.guests = [
+                guest("Andrew@x.io", "accepted"), guest("jenny@x.io", "accepted"),
+                guest("grandma@example.com", "accepted", "Grandma"), guest("room@resource.calendar.google.com"),
+                guest("coach@club.org", "declined"),
+            ]
+        }
+        #expect(CalendarRules.outsideGuests(e, family: family).map(\.email) == ["grandma@example.com", "coach@club.org"])
+        let mark = CalendarRules.guestMark(e, family: family)
+        #expect(mark?.count == 1)
+        #expect(mark?.allDeclined == false)
+        #expect(CalendarRules.guestSummary(CalendarRules.outsideGuests(e, family: family)) == "Grandma (yes), Coach (no)")
+    }
+
+    @Test func theMarkFadesWhenEveryoneSaysNoAndIsntOnOthersEvents() {
+        var e = event(1) { $0.sourceType = .google; $0.guests = [guest("coach@club.org", "declined")] }
+        #expect(CalendarRules.guestMark(e, family: family)?.allDeclined == true)
+        e.organizerEmail = "boss@work.com"
+        #expect(CalendarRules.guestMark(e, family: family) == nil)
+        e.organizerEmail = nil
+        e.guests = [guest("jenny@x.io", "accepted")]
+        #expect(CalendarRules.guestMark(e, family: family) == nil)
+    }
+
+    @Test func pastGuestsNearestFirstOnceEach() {
+        let now = day.at(minutes: 12 * 60, in: pacific)
+        let near = event(1) { $0.sourceType = .google; $0.guests = [guest("grandma@example.com")] }
+        let far = event(2) {
+            $0.sourceType = .google
+            $0.start = $0.start.addingTimeInterval(-30 * 86_400)
+            $0.guests = [guest("grandma@example.com", "accepted", "Grandma"), guest("coach@club.org")]
+        }
+        let others = event(3) { $0.sourceType = .google; $0.organizerEmail = "boss@work.com"; $0.guests = [guest("boss2@work.com")] }
+        let past = CalendarRules.pastGuests([far, near, others], family: family, now: now)
+        #expect(past.map(\.email) == ["grandma@example.com", "coach@club.org"])
+        #expect(past.first?.displayName == "Grandma")
+    }
+
+    @Test func aGuestsNameFromTheirEmail() {
+        #expect(guest("grandma.mason@example.com").name == "Grandma Mason")
+        #expect(guest("x@y.com", "needsAction", "Coach B").initials == "CB")
+        #expect(guest("jo_lee@y.com").firstName == "Jo")
+    }
+
+    @Test func savingMergesAsTheWebsiteDoes() {
+        let current = [guest("jenny@x.io", "accepted"), guest("Coach@club.org", "tentative")]
+        let added = CalendarRules.mergedGuests(current, adding: [guest(" Grandma@Example.com ", "accepted", "Grandma")], removing: [])
+        #expect(added?.map(\.email) == ["jenny@x.io", "Coach@club.org", "grandma@example.com"])
+        #expect(added?.last?.responseStatus == "needsAction")
+        #expect(CalendarRules.mergedGuests(current, adding: [guest("coach@club.org")], removing: [])?.count == 2)
+        #expect(CalendarRules.mergedGuests(current, adding: [], removing: ["COACH@club.org"])?.map(\.email) == ["jenny@x.io"])
+        #expect(CalendarRules.mergedGuests([guest("a@b.co")], adding: [], removing: ["a@b.co"]) == nil)
+    }
+
+    @Test func aReadUnderTheCardKeepsWhoWasInvitedThere() {
+        let base = CardDraft(event: EventDraft(title: "Dinner", memberEmail: "andrew@x.io", start: Date(), end: Date()), guests: [guest("a@b.co")])
+        var mine = base
+        mine.guests = [guest("c@d.co")]
+        var fresh = base
+        fresh.guests = [guest("a@b.co", "accepted"), guest("e@f.co")]
+        #expect(mine.rebased(from: base, onto: fresh).guests.map(\.email) == ["e@f.co", "c@d.co"])
+    }
+}

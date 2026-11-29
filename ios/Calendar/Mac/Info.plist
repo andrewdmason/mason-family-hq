@@ -35,5 +35,7 @@
 	<string>public.app-category.productivity</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSContactsUsageDescription</key>
+	<string>Family Calendar suggests people from your Contacts when you invite someone to an event, and shows their photos.</string>
 </dict>
 </plist>

@@ -254,7 +254,8 @@ struct EventCardMac: View {
                 if draft.repeats == nil { asking = .stop } else { send(series: true) }
                 return
             }
-            if fieldsChanged {
+            // Who's invited is asked about too: one Sunday's dinner, or every week's.
+            if fieldsChanged || guestsChanged {
                 asking = .scope
                 return
             }
@@ -734,6 +735,25 @@ struct EventCardMac: View {
             && !store.board.parents.isEmpty
     }
 
+    /// Whether people from outside the family can be invited: the family's
+    /// own event on Google (or one that will be), with whoever's it is going.
+    private var canInvite: Bool {
+        guard draft.holderGoing, item?.event.isDrive != true else { return false }
+        if let item { return store.board.invitesOutsiders(item.event) }
+        return onGoogle
+    }
+
+    /// Whose calendar Google sends the invite from: whoever's event it is.
+    private var sender: String {
+        guard let holder, holder.email != me else { return "your calendar" }
+        return "\(holder.firstName)'s calendar"
+    }
+
+    private var guestsChanged: Bool {
+        let (added, removed) = draft.guestChanges(from: base)
+        return !added.isEmpty || !removed.isEmpty
+    }
+
     private func canHold(_ member: Member) -> Bool {
         guard editable, member.email != draft.event.memberEmail else { return false }
         guard let event = item?.event else { return true }
@@ -771,6 +791,11 @@ struct EventCardMac: View {
                         HStack(spacing: 10) {
                             ForEach(roster) { member in face(member) }
                         }
+                        GuestsRow(
+                            guests: $draft.guests, canInvite: canInvite, sender: sender,
+                            family: store.board.members,
+                            pastGuests: { CalendarRules.pastGuests(Array(store.board.rows.values), family: store.board.family) }
+                        )
                         if !draft.holderGoing, let holder {
                             Text("\(holder.firstName) isn't going, so it's off everyone's calendar.")
                                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

@@ -182,6 +182,41 @@ enum Snapshot {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: file)
     }
 
+    /// `--render-guests <folder>`: people from outside the family, drawn
+    /// straight into pictures with no window opened (`--demo --me andrew`):
+    /// the grid's card for an event they're invited to, wide, narrow and
+    /// short, and the card's chips for it and for a meeting someone else
+    /// organized.
+    static func renderGuests(model: AppModel, to folder: URL) {
+        let store = model.store
+        func write<V: View>(_ content: V, width: CGFloat, _ file: String) {
+            let framed = content
+                .padding(8)
+                .frame(width: width + 16, alignment: .leading)
+                .background(CalendarStyle.ground)
+                .environment(store)
+                .environment(model)
+                .tint(CalendarStyle.accent)
+            let renderer = ImageRenderer(content: framed)
+            renderer.scale = 2
+            guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return }
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appending(path: file))
+        }
+        let family = store.board.members
+        for (prefix, file) in [("Dinner with Grandma", "dinner"), ("Quarterly", "meeting")] {
+            guard let item = store.board.items.first(where: { $0.event.title.hasPrefix(prefix) }) else { continue }
+            let draft = store.cardDraft(for: item)
+            for (width, height, size) in [(200.0, 110.0, "wide"), (104.0, 110.0, "narrow"), (200.0, 30.0, "short")] {
+                write(OwnCardPreview(item: item, width: width, height: height), width: width, "\(file)-card-\(size).png")
+            }
+            write(
+                GuestsRow(guests: .constant(draft.guests), canInvite: store.board.invitesOutsiders(item.event),
+                          sender: "your calendar", family: family, pastGuests: { [] }),
+                width: 320, "\(file)-chips.png"
+            )
+        }
+    }
+
     /// `--render-trip <name> <folder>`: the trip whose name starts with
     /// `name` drawn straight into pictures, with no window opened: its card,
     /// the sidebar, the first suggestion's card, a linked booking's editor

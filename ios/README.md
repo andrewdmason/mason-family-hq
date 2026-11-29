@@ -830,6 +830,24 @@ is whoever signs in.
     declined invite never clashes.
   - `--render-sidebar <file.png>` draws the sidebar into a picture and quits,
     opening nothing (`--demo --me andrew` has an invite and a clash).
+- **People from outside the family** (`GuestViews.swift`, rules in
+  `Shared/CalendarRules.swift`, the website's in `src/lib/calendar/guest-list.ts`
+  and `guests.ts`). On one of the family's own events (theirs on Google, or a
+  TeamSnap or school event the website puts there), **+ Invite** under the
+  family's faces in "Who's going" takes a name or an email: it suggests people
+  invited to the family's events before, then Mac Contacts (asked for the
+  first time the field opens). Each guest is a chip with their answer (✓, ?,
+  ✕ and struck through, or nothing yet); a right-click emails, copies the
+  address or removes them. On the ✓ the website's `guests` action puts them on
+  the Google event and Google emails the invite (or the cancellation) from the
+  calendar of whoever's event it is, a kid's included; the card says whose. A
+  repeating event asks: this one or all of them. On the grid, an event with
+  guests from outside shows 👥 and how many haven't said no (just 👥 when it's
+  narrow, faded when they all have), and the pointer names them. An event
+  someone else organized shows its guests on the card, the first six and
+  "+N more", and nothing on the grid. `--render-guests <folder>` draws the
+  grid's cards and the chips into pictures without opening anything. Not on
+  the phone or the website yet.
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a
   popover off whatever was clicked (or beside the applet): a draft until its ✓
   (⌘Return; Return in a new event's title). What it asks (discard, this one or
