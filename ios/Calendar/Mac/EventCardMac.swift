@@ -209,6 +209,7 @@ struct EventCardMac: View {
         HStack(spacing: 8) {
             GlassCircleButton(symbol: "xmark", label: "Close") { cancel() }
             Spacer()
+            starButton
             if let item, editable {
                 GlassCircleButton(symbol: "trash", label: "Delete") { asking = asking == .delete ? nil : .delete }
                     .foregroundStyle(.red)
@@ -223,6 +224,21 @@ struct EventCardMac: View {
         }
         .padding(.horizontal, 12)
         .frame(height: Self.headerHeight)
+    }
+
+    /// The star (⇧⌘L): an event that's there is starred or unstarred at
+    /// once, with nothing to save; a new one is starred when it's added.
+    private var starButton: some View {
+        let starred = item.map { store.isStarred($0) } ?? draft.starred
+        return GlassCircleButton(symbol: starred ? "star.fill" : "star", label: starred ? "Unstar" : "Star") {
+            if let item {
+                withAnimation(.snappy) { store.toggleStar(item, report: report) }
+            } else {
+                draft.starred.toggle()
+            }
+        }
+        .foregroundStyle(starred ? AnyShapeStyle(CalendarStyle.olive) : AnyShapeStyle(.primary))
+        .keyboardShortcut("l", modifiers: [.command, .shift])
     }
 
     /// ✕, or Escape: with changes, asks first.
