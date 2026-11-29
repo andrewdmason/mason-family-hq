@@ -212,9 +212,13 @@ struct TripCard: View {
 
 /// The trips across the days in view, a band each, above the all-day events:
 /// the signed-in member's own trips solid, the rest of the family's faint,
-/// and suggested ones dashed with a way to say yes.
+/// and suggested ones dashed with a way to say yes. Stays, cars and all-day
+/// events of two days or more run across their days in the same rows, so a
+/// bar that starts the day after a trip ends sits beside it, not under it.
 struct TripBands: View {
     let days: [Day]
+    /// Everyone shown, for whose bars to draw.
+    let members: Set<String>
     let metrics: GridMetrics
     @Environment(AppModel.self) private var model
     @Environment(CalendarStore.self) private var store
@@ -224,16 +228,29 @@ struct TripBands: View {
         var range: ClosedRange<Int>
         var view: TripView?
         var suggestion: TripSuggestion?
+        var bar: EventItem?
+        /// A trip's band is taller than an event's bar.
+        var height: CGFloat { bar == nil ? 22 : 18 }
     }
 
+    /// Trips first, so they take the top lanes, then suggestions, then the
+    /// bars, each in the first lane it fits.
     private var rows: [Row] {
         let board = store.board
         var rows: [Row] = board.trips.compactMap { view in
             Trips.runs(view.trip, across: days).map { Row(id: view.id.uuidString, range: $0, view: view) }
         }
+        .sorted { $0.range.lowerBound < $1.range.lowerBound }
         rows += board.suggestions.compactMap { s in
             Trips.runs(s.trip, across: days).map { Row(id: s.key, range: $0, suggestion: s) }
         }
+        .sorted { $0.range.lowerBound < $1.range.lowerBound }
+        // Only the signed-in member's own, and the ones they're going to.
+        rows += board.bars(across: days, showHidden: model.prefs.showHidden)
+            .filter { bar in
+                bar.item.involved && (members.contains(bar.item.event.memberEmail) || !members.isDisjoint(with: bar.item.attendees))
+            }
+            .map { Row(id: $0.item.id.uuidString, range: $0.run, bar: $0.item) }
         return rows
     }
 
@@ -242,6 +259,7 @@ struct TripBands: View {
         if !lanes.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(lanes.indices, id: \.self) { lane in
+                    let height = lanes[lane].map(\.height).max() ?? 18
                     ZStack(alignment: .leading) {
                         ForEach(lanes[lane]) { row in
                             let x = metrics.x(row.range.lowerBound) + 3
@@ -251,13 +269,16 @@ struct TripBands: View {
                                     TripBand(view: view, days: days, range: row.range, dayWidth: metrics.dayWidth)
                                 } else if let s = row.suggestion {
                                     SuggestionBand(suggestion: s, days: days)
+                                } else if let item = row.bar {
+                                    SpanBar(item: item, continued: item.day < days[row.range.lowerBound],
+                                            goesOn: (item.through ?? item.day) > days[row.range.upperBound])
                                 }
                             }
-                            .frame(width: width, height: 22)
+                            .frame(width: width, height: row.height)
                             .offset(x: x)
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
