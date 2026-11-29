@@ -194,13 +194,35 @@ export async function syncGoogleSource(
     }
   }
 
-  const { data: existingEvents } = await supabase
-    .from("calendar_events")
-    .select("id, external_id, is_canceled, owner_not_going")
-    .eq("calendar_source_id", source.id);
+  // Only live rows can need cancelling. Read them page by page: a busy
+  // calendar has well over the 1000 rows PostgREST returns at once, and a row
+  // past that cut was never checked, so an event deleted in Google stayed on
+  // the calendar.
+  const existingEvents: Array<{
+    id: string;
+    external_id: string | null;
+    is_canceled: boolean;
+    owner_not_going: boolean;
+  }> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data: page, error: pageError } = await supabase
+      .from("calendar_events")
+      .select("id, external_id, is_canceled, owner_not_going")
+      .eq("calendar_source_id", source.id)
+      .eq("is_canceled", false)
+      .order("id")
+      .range(from, from + 999);
+    // Half a list would cancel nothing wrongly, but say so and stop here.
+    if (pageError) {
+      console.error("[google-sync] live rows read failed:", pageError.message);
+      break;
+    }
+    existingEvents.push(...(page ?? []));
+    if (!page || page.length < 1000) break;
+  }
 
   // Cancel events no longer present in the window (e.g. deleted in Google).
-  const cancelOps = (existingEvents ?? [])
+  const cancelOps = existingEvents
     .filter(
       (e) =>
         !e.is_canceled &&

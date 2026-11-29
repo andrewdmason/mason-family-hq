@@ -26,13 +26,13 @@ export async function answerInvite(
   eventId: string,
   memberEmail: string,
   answer: InviteAnswer,
-): Promise<{ ok: true } | { error: string }> {
+): Promise<{ ok: true; warning?: string } | { error: string }> {
   const admin = createAdminClient();
   const me = memberEmail.toLowerCase();
 
   const { data: row } = await admin
     .from("calendar_events")
-    .select("id, google_event_id, external_id, google_attendees, organizer_email")
+    .select("id, title, google_event_id, external_id, google_attendees, organizer_email")
     .eq("id", eventId)
     .maybeSingle();
   if (!row) return { error: "Event not found." };
@@ -49,7 +49,18 @@ export async function answerInvite(
   // your own answer, and send it back.
   const event = await getGoogleEvent(dest.cred, dest.calendarId, gid);
   if (!event || event.status === "cancelled") {
-    return { error: "The invite isn't on your Google calendar any more." };
+    // Deleted or cancelled in Google, and our copy missed it: take it off the
+    // calendar here, as the sync does for an event no longer there.
+    await admin
+      .from("calendar_events")
+      .update({ is_canceled: true })
+      .or(`google_event_id.eq.${gid},external_id.eq.google:${gid}`)
+      .eq("owner_not_going", false);
+    revalidatePath("/calendar");
+    return {
+      ok: true,
+      warning: `“${row.title}” had been cancelled in Google, so it's off the calendar now.`,
+    };
   }
   const guests = event.attendees ?? [];
   const mine = guests.findIndex(
