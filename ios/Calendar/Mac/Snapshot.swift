@@ -152,7 +152,7 @@ enum Snapshot {
         let rundown = args.contains("--plain") ? nil : Rundown.build(agenda, board: store.board, me: model.me, now: now)
         let list = AgendaList(
             agenda: agenda, rundown: rundown, now: now, open: { _ in }, report: { _ in }, openID: nil,
-            unfolded: args.contains("--earlier"), expanded: args.contains("--open-gaps")
+            unfolded: args.contains("--earlier"), expanded: args.contains("--open-gaps"), join: { _ in }
         )
         .padding(.vertical, 8)
         .frame(width: AppletController.appletWidth)

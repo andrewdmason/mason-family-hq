@@ -249,8 +249,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         withAnimation(.snappy) { model.prefs.sidebar.toggle() }
     }
 
-    /// The trips are in the sidebar: show it.
-    @objc private func showTrips() {
+    /// What's starred, the trips with it, is in the sidebar: show it.
+    @objc private func showStarred() {
         guard model.ready else { return }
         showWindow()
         model.prefs.sidebar = true
@@ -342,7 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 item("Day", #selector(dayView), "2", target: self),
                 .separator(),
                 item("Toggle Sidebar", #selector(toggleSidebar), "s", [.command, .control], target: self),
-                item("Trips", #selector(showTrips), "t", [.command, .shift], target: self),
+                item("Starred", #selector(showStarred), "t", [.command, .shift], target: self),
                 .separator(),
                 item("Today", #selector(goToToday), "t", target: self),
                 item("Previous", #selector(previous), "[", target: self),

@@ -103,9 +103,10 @@ final class AppletController: NSObject, NSWindowDelegate {
     }
 
     /// Put it away: the shortcut again, the menubar item, a click elsewhere.
-    /// With changes in an open card, the card asks about them instead.
+    /// An open card keeps its changes as it goes, unless it has a question
+    /// to ask first (a repeating event changed): then it asks that instead.
     func dismiss() {
-        if model.applet.cardDirty {
+        if model.applet.cardAsks {
             model.applet.leaves += 1
         } else {
             hide()

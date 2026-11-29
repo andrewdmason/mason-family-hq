@@ -6,7 +6,7 @@ import SwiftUI
 /// "Who's going": a chip each, with their answer, and **+ Invite** to add
 /// someone by name or email. On the family's own events the chips are the
 /// draft's, to add to and take off (Google sends the invite or the
-/// cancellation on the card's ✓); on an event someone else organized they're
+/// cancellation when the card closes); on an event someone else organized they're
 /// only shown, the first few and then "+N more".
 struct GuestsRow: View {
     @Binding var guests: [GoogleGuest]
@@ -212,7 +212,7 @@ struct GuestsRow: View {
     }
 
     private var senderNote: String {
-        var words = "Google emails the invite from \(sender) when you save."
+        var words = "Google emails the invite from \(sender) once the card closes."
         if contacts.status == .denied || contacts.status == .restricted {
             words += " Contacts aren't searched: Family Calendar isn't allowed to read them (System Settings › Privacy & Security › Contacts)."
         }

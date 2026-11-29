@@ -1,10 +1,11 @@
 import SwiftUI
 
 // The sidebar's two to-do lists, under the month: what's waiting for your
-// answer (Google invites, and the kids' TeamSnap RSVPs), and the clashes on
-// your calendar and the kids'. Each list is gone when there's nothing in it.
-// Answering takes a row away; clicking a row opens the event's card off it.
-// A clash is one click, to its day on the calendar, where it's sorted out.
+// answer (Google invites, the kids' TeamSnap RSVPs, and the trips the
+// calendar suggests), and the clashes on your calendar and the kids'. Each
+// list is gone when there's nothing in it. Answering takes a row away;
+// clicking a row opens the event's card (or the suggestion's) off it. A
+// clash is one click, to its day on the calendar, where it's sorted out.
 
 /// "Thu, Nov 26 · 5:30 – 6:30pm": when, for a row.
 private func when(_ item: EventItem) -> String {
@@ -20,16 +21,125 @@ struct SidebarAwaiting: View {
 
     var body: some View {
         if let me = model.me {
-            let items = store.board.awaitingAnswer(me: me)
-            if !items.isEmpty {
+            let entries = Self.entries(store.board, me: me)
+            if !entries.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    PendingHeading(text: "Needs a response", count: items.count)
-                    ForEach(items) { item in
-                        AwaitingRow(item: item, me: me)
+                    PendingHeading(text: "Needs a response", count: entries.count)
+                    ForEach(entries) { entry in
+                        switch entry {
+                        case .answer(let item): AwaitingRow(item: item, me: me)
+                        case .suggestion(let s): SuggestionAwaitingRow(suggestion: s)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// An invite or RSVP to answer, or a trip the calendar suggests.
+    private enum Entry: Identifiable {
+        case answer(EventItem)
+        case suggestion(TripSuggestion)
+
+        var id: String {
+            switch self {
+            case .answer(let item): item.id.uuidString
+            case .suggestion(let s): s.key
+            }
+        }
+
+        var day: Day {
+            switch self {
+            case .answer(let item): item.day
+            case .suggestion(let s): s.start
+            }
+        }
+    }
+
+    /// Earliest first; on one day, the answers before the suggestions.
+    private static func entries(_ board: Board, me: String) -> [Entry] {
+        let answers = board.awaitingAnswer(me: me).map(Entry.answer)
+        let suggestions = board.suggestions.map(Entry.suggestion)
+        return (answers + suggestions).enumerated()
+            .sorted { ($0.element.day, $0.offset) < ($1.element.day, $1.offset) }
+            .map(\.element)
+    }
+}
+
+/// A trip the calendar thinks is there ("Kona?" beside an empty suitcase):
+/// when, why, and the yes or no under it. The row opens the suggestion's card
+/// off itself; Make Trip opens the new trip's form, and the trip it makes is
+/// starred for whoever's going.
+private struct SuggestionAwaitingRow: View {
+    let suggestion: TripSuggestion
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+    @State private var hover = false
+
+    var body: some View {
+        let s = suggestion
+        let window = model.window
+        let subject = TripCardRequest.Subject.suggestion(s.key)
+        let anchor = TripAnchor.row(subject)
+        let selected = window.tripCard?.subject == subject
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "suitcase")
+                    .font(.system(size: 13))
+                    .foregroundStyle(CalendarStyle.accent)
+                    .frame(width: 22)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(s.name)?").font(.system(size: 12.5, weight: .semibold)).lineLimit(2)
+                    Text(TripFormat.dates(s.start, s.end)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    Text("Suggested trip").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+            .onTapGesture { open(subject, anchor) }
+            .tripCard(anchor, edge: .trailing)
+            .contextMenu { SuggestionMenu(suggestion: s, anchor: anchor) }
+            .help(s.reason)
+            HStack(spacing: 6) {
+                Button("Make Trip") {
+                    window.readyForTripDialog(subject)
+                    window.newTrip = s.trip.withSuggestion(s)
+                }
+                .controlSize(.small)
+                .buttonStyle(.glassProminent)
+                .tint(CalendarStyle.olive)
+                Button("Not a Trip") {
+                    withAnimation(.snappy) {
+                        if window.tripCard?.subject == subject { window.closeTripCard() }
+                        store.dismiss(s) { window.report($0) }
+                    }
+                }
+                .controlSize(.small)
+                .buttonStyle(.glass)
+            }
+            .padding(.leading, 30)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? CalendarStyle.olive.opacity(0.16) : hover ? Color.primary.opacity(0.05) : .clear)
+        }
+        .onHover { hover = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// To its first day, with its card open off the row; a second click puts it away.
+    private func open(_ subject: TripCardRequest.Subject, _ anchor: String) {
+        let window = model.window
+        if window.tripCard?.subject == subject {
+            window.closeTripCard()
+            return
+        }
+        withAnimation(.snappy) { window.day = suggestion.start }
+        window.openTripCard(subject, anchor: anchor)
     }
 }
 
@@ -226,14 +336,23 @@ private struct PendingHeading: View {
     var body: some View {
         HStack(spacing: 6) {
             SidebarHeading(text)
-            Text("\(count)")
-                .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(Capsule().fill(Color.primary.opacity(0.08)))
+            SidebarCount(count: count)
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 2)
+    }
+}
+
+/// How many are in a sidebar list, beside its name.
+struct SidebarCount: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Color.primary.opacity(0.08)))
     }
 }

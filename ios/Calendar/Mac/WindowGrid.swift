@@ -471,6 +471,7 @@ private struct OwnCard: View {
             Rectangle().fill(CalendarStyle.muted(item.color)).frame(width: 3.5)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if store.isStarred(item) { StarMark(size: 8.5).foregroundStyle(ink) }
                     Text(item.title)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(ink)
@@ -569,7 +570,7 @@ private struct AttendingCard: View {
                 Avatar(member: store.board.member(item.event.memberEmail), size: 15)
                     .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title)
+                    Text.starred(store.isStarred(item), item.title)
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(height - legTop - legBottom >= 58 ? 2 : 1)
                     if height - legTop - legBottom >= 38 {
@@ -681,6 +682,12 @@ private struct FamilyLine: View {
         }
         .frame(width: hot ? 5 : 3, height: height)
         .frame(width: MacStyle.lane, height: height)
+        // Starred: a tiny star on top of the line, to spot without hovering.
+        .overlay(alignment: .top) {
+            if store.isStarred(item) {
+                StarMark(size: 7).foregroundStyle(color).offset(y: -8.5).allowsHitTesting(false)
+            }
+        }
         .contentShape(.rect)
         .onHover { inside in
             if inside {
@@ -743,6 +750,11 @@ private struct FamilyPin: View {
                 Capsule().fill(color).frame(width: 2.5, height: height)
                 Avatar(member: store.board.member(item.event.memberEmail), size: 22)
                     .overlay(Circle().strokeBorder(CalendarStyle.ground, lineWidth: 1.5))
+                    .overlay(alignment: .topTrailing) {
+                        if store.isStarred(item) {
+                            StarMark(size: 7.5).foregroundStyle(color).offset(x: 5, y: -3)
+                        }
+                    }
                     .offset(y: -11)
             }
         }
@@ -807,7 +819,7 @@ private struct PinLabels: View {
                 Button {
                     window.open(item, anchor: GridAnchor.card(layout.day, item.id), in: store)
                 } label: {
-                    Text("\(Text(CalendarRules.shortClock(item.event.start, in: item.calendar())).foregroundStyle(CalendarStyle.ink(item.color).opacity(0.6)))  \(Text(item.title).foregroundStyle(CalendarStyle.ink(item.color)))")
+                    Text("\(Text(CalendarRules.shortClock(item.event.start, in: item.calendar())).foregroundStyle(CalendarStyle.ink(item.color).opacity(0.6)))  \(Text.starred(store.isStarred(item), item.title).foregroundStyle(CalendarStyle.ink(item.color)))")
                         .font(.system(size: 11.5))
                         .lineLimit(1)
                         .frame(width: width, alignment: .leading)
@@ -868,7 +880,7 @@ private struct PeekBubble: View {
         HStack(spacing: 8) {
             Avatar(member: store.board.member(store.board.opened(item).event.memberEmail), size: 24)
             VStack(alignment: .leading, spacing: 1) {
-                Text(item.title)
+                Text.starred(store.isStarred(item), item.title)
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                 Text(CalendarRules.timeRange(item.event, in: item.calendar()))
@@ -1013,7 +1025,7 @@ private struct GridHeader: View {
             Button {
                 window.open(item, anchor: anchor, in: store)
             } label: {
-                Text(item.title)
+                Text.starred(store.isStarred(item), item.title)
                     .font(.system(size: 11, weight: item.involved ? .semibold : .regular))
                     .foregroundStyle(CalendarStyle.ink(item.color))
                     .lineLimit(1)
@@ -1113,6 +1125,7 @@ private struct SpanBar: View {
             HStack(spacing: 5) {
                 if continued { Image(systemName: "chevron.left").font(.system(size: 8, weight: .bold)).opacity(0.6) }
                 if let symbol { Image(systemName: symbol).font(.system(size: 9.5)) }
+                if store.isStarred(item) { StarMark(size: 8.5) }
                 Text(item.title).font(.system(size: 11, weight: item.involved ? .semibold : .regular)).lineLimit(1)
                 Spacer(minLength: 0)
                 if goesOn { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).opacity(0.6) }

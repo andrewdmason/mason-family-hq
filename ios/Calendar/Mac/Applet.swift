@@ -15,7 +15,7 @@ struct AppletRoot: View {
                     EventCardMac(
                         request: card, me: model.me, maxHeight: room, escapes: state.escapes, leaves: state.leaves,
                         report: { state.report($0) }, close: { state.card = nil },
-                        added: { show($0) }, dirty: { state.cardDirty = $0 }
+                        added: { show($0) }, asksFirst: { state.cardAsks = $0 }
                     )
                     .id(card.id)
                     .frame(width: AppletController.cardWidth)
@@ -211,7 +211,7 @@ struct AppletView: View {
         return ScrollView {
             AgendaList(
                 agenda: agenda, rundown: rundown, now: now, open: open, report: { state.report($0) }, openID: state.card?.itemID,
-                menu: menuActions
+                menu: menuActions, join: join
             )
                 .padding(.bottom, 8)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
@@ -262,11 +262,21 @@ struct AppletView: View {
         Button("Show Week in Calendar", systemImage: "calendar") { model.show(day, as: .week) }
     }
 
+    /// Joins a call from its row: the link opens (in Zoom, for a Zoom one)
+    /// and the applet gets out of the way.
+    private func join(_ url: URL) {
+        NSWorkspace.shared.open(url)
+        model.dismissApplet()
+    }
+
     private func open(_ item: EventItem) {
         let opened = store.board.opened(item)
-        // A click on the open one closes it.
+        // A click on the open one closes it. Another, while the open one has
+        // a question to ask before it goes, asks it.
         if state.card?.itemID == opened.id {
             state.escapes += 1
+        } else if state.cardAsks {
+            state.leaves += 1
         } else {
             state.card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened))
         }
@@ -354,7 +364,7 @@ private struct EntryPreview: View {
                     .fill(CalendarStyle.muted(holder?.color ?? CalendarRules.familyColor))
                     .frame(width: 4)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(entry.title.isEmpty ? "New event" : entry.title)
+                    Text.starred(entry.starred, entry.title.isEmpty ? "New event" : entry.title, size: 11)
                         .font(.system(size: 15, weight: .semibold, design: .serif))
                         .foregroundStyle(entry.title.isEmpty ? .secondary : .primary)
                         .lineLimit(2)
@@ -436,6 +446,8 @@ struct AgendaList: View {
     var unfolded = false
     /// Every grey line of the family's events opened out.
     var expanded = false
+    /// What a click on an event's Join button does; nil draws none.
+    var join: ((URL) -> Void)?
     @Environment(CalendarStore.self) private var store
     @State private var showEarlier = false
     /// The grey lines that have been opened, by the part they're in.
@@ -731,7 +743,7 @@ struct AgendaList: View {
                 if let stop, stop.leg != nil {
                     LegRow(part: stop, hollow: agenda.upcoming)
                 } else if row.mine {
-                    MineRow(row: row, hollow: agenda.upcoming)
+                    MineRow(row: row, hollow: agenda.upcoming, call: call(row), join: join)
                 } else {
                     TheirRow(row: row)
                 }
@@ -748,6 +760,15 @@ struct AgendaList: View {
         .buttonStyle(.plain)
         .opacity(row.item.hidden ? 0.5 : 1)
         .contextMenu { rowMenu(row.item) }
+    }
+
+    /// The call to join an event by, while there's still time to: its link,
+    /// and whether it's about to start (or has).
+    private func call(_ row: Agenda.Row) -> MineRow.Call? {
+        guard join != nil, !row.over, let link = row.item.event.joinURL, let url = URL(string: link),
+              url.scheme?.lowercased().hasPrefix("http") == true
+        else { return nil }
+        return MineRow.Call(url: url, name: CalendarRules.joinName(link), soon: row.item.event.start.timeIntervalSince(now) <= MineRow.Call.soon)
     }
 
     @ViewBuilder
@@ -767,7 +788,7 @@ struct AgendaList: View {
                     open(row.item)
                 } label: {
                     HStack(spacing: 6) {
-                        Text(row.item.title)
+                        Text.starred(store.isStarred(row.item), row.item.title)
                             .font(.system(size: 12, weight: row.mine ? .semibold : .regular))
                             .foregroundStyle(CalendarStyle.ink(row.item.color))
                             .lineLimit(1)
@@ -795,6 +816,19 @@ private struct MineRow: View {
     let row: Agenda.Row
     /// Tomorrow's: an outline, not yet filled in.
     let hollow: Bool
+    /// The call it's on, to join from the row.
+    var call: Call?
+    var join: ((URL) -> Void)?
+
+    struct Call {
+        /// How long before the start the button fills in: time to join.
+        static let soon: TimeInterval = 10 * 60
+        let url: URL
+        /// "Zoom", "Google Meet".
+        let name: String
+        let soon: Bool
+    }
+    @Environment(CalendarStore.self) private var store
 
     var body: some View {
         let item = row.item
@@ -816,7 +850,7 @@ private struct MineRow: View {
             .frame(width: 4)
             VStack(alignment: .leading, spacing: 1.5) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(item.title)
+                    Text.starred(store.isStarred(item), item.title, size: 9.5)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(row.over ? .secondary : .primary)
                         .strikethrough(item.hidden && !item.hiddenByMe)
@@ -835,6 +869,7 @@ private struct MineRow: View {
                 }
             }
             Spacer(minLength: 4)
+            if let call, let join { JoinButton(call: call) { join(call.url) } }
             Faces(emails: row.people, size: 18)
                 .padding(.top, 1)
         }
@@ -853,14 +888,41 @@ private struct MineRow: View {
     }
 }
 
+/// Join, on a row that's on a call: quiet until it's time, then filled in.
+private struct JoinButton: View {
+    let call: MineRow.Call
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Join", systemImage: "video.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(call.soon ? CalendarStyle.ground : CalendarStyle.accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(
+                    call.soon ? AnyShapeStyle(CalendarStyle.accent) : AnyShapeStyle(CalendarStyle.accent.opacity(0.14)),
+                    in: .capsule
+                )
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Join \(call.name)")
+        .accessibilityLabel("Join \(call.name)")
+    }
+}
+
 /// Someone else's event: one line, starting where the member's own titles
 /// do, in that person's colour, with its time in brackets after it.
 private struct TheirRow: View {
     let row: Agenda.Row
+    @Environment(CalendarStore.self) private var store
 
     var body: some View {
         let item = row.item
-        let title = Text(item.title)
+        let title = Text.starred(store.isStarred(item), item.title)
             .foregroundStyle(row.over ? AnyShapeStyle(.tertiary) : AnyShapeStyle(CalendarStyle.ink(item.color)))
         let time = Text("  (\(MacStyle.compactClock(item.event.start, in: item.calendar())))")
             .font(.system(size: 10.5, design: .rounded))
