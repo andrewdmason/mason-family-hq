@@ -611,41 +611,6 @@ struct OwnCardPreview: View {
 }
 #endif
 
-/// People from outside the family invited to one of the family's events: a
-/// pair of people and how many haven't said no ("👥 2"), just the people
-/// where the card is narrow, faded when every one of them has said no. The
-/// pointer over the card names them, with their answers.
-struct GuestMark: View {
-    struct Mark: Equatable {
-        var count: Int
-        var allDeclined: Bool
-        var names: String
-    }
-
-    let mark: Mark
-    let compact: Bool
-
-    static func of(_ item: EventItem, in board: Board) -> Mark? {
-        let family = board.family
-        guard let mark = CalendarRules.guestMark(item.event, family: family) else { return nil }
-        let names = CalendarRules.guestSummary(CalendarRules.outsideGuests(item.event, family: family))
-        return Mark(count: mark.count, allDeclined: mark.allDeclined, names: names)
-    }
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "person.2.fill").font(.system(size: 8.5))
-            if !compact, !mark.allDeclined {
-                Text("\(mark.count)").font(.system(size: 10, weight: .medium)).monospacedDigit()
-            }
-        }
-        .opacity(mark.allDeclined ? 0.45 : 1)
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(mark.allDeclined ? "Everyone invited said no" : "\(mark.count) invited")
-    }
-}
-
 /// Week: someone else's event as a thin line in their lane. Solid for their
 /// own; hollow when they're going along to someone else's. The pointer over
 /// it says what it is, a click opens it.

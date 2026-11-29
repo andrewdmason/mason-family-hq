@@ -1,5 +1,4 @@
 import AppKit
-import Contacts
 import SwiftUI
 
 /// People from outside the family on an event, under the family's faces in
@@ -25,7 +24,7 @@ struct GuestsRow: View {
     @State private var note: String?
     @State private var showAll = false
     @FocusState private var typing: Bool
-    private var contacts: MacContacts { .shared }
+    private var contacts: GuestContacts { .shared }
 
     private static let collapsed = 6
 
@@ -79,21 +78,8 @@ struct GuestsRow: View {
     // MARK: A chip
 
     private func chip(_ guest: GoogleGuest) -> some View {
-        HStack(spacing: 5) {
-            GuestFace(guest: guest, size: 20)
-            Text(guest.name)
-                .font(.caption.weight(.medium))
-                .lineLimit(1)
-                .strikethrough(guest.declined, color: .secondary)
-        }
-        .padding(.leading, 3)
-        .padding(.trailing, 9)
-        .frame(height: 26)
-        .background(Color.primary.opacity(0.05), in: .capsule)
-        .opacity(guest.declined ? 0.5 : 1)
-        .help("\(guest.email) · \(Self.answer(guest))")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(guest.name), \(Self.answer(guest))")
+        GuestChipLabel(guest: guest)
+            .help("\(guest.email) · \(guest.answerLabel)")
         .contextMenu {
             Button("Email \(guest.firstName)", systemImage: "envelope") {
                 if let url = URL(string: "mailto:\(guest.email)") { openURL(url) }
@@ -111,50 +97,10 @@ struct GuestsRow: View {
         }
     }
 
-    static func answer(_ guest: GoogleGuest) -> String {
-        switch guest.responseStatus {
-        case "accepted": "Going"
-        case "tentative": "Maybe"
-        case "declined": "Not going"
-        default: "Hasn't answered"
-        }
-    }
-
     // MARK: Inviting
 
-    private struct Suggestion: Identifiable, Hashable {
-        var email: String
-        var name: String?
-        var past: Bool
-        var id: String { email }
-    }
-
-    private var suggestions: [Suggestion] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let taken = Set(guests.map { $0.email.lowercased() } + family.map { $0.email.lowercased() })
-        var out: [Suggestion] = []
-        func add(_ s: Suggestion) {
-            guard !taken.contains(s.email), !CalendarRules.isCalendarAddress(s.email),
-                  !out.contains(where: { $0.email == s.email }) else { return }
-            out.append(s)
-        }
-        let past = pastGuests().filter { q.isEmpty || Self.matches($0.name, $0.email, q) }
-        for guest in past.prefix(q.isEmpty ? 5 : 4) {
-            add(Suggestion(email: guest.email.lowercased(), name: guest.displayName ?? contacts.person(guest.email)?.name, past: true))
-        }
-        if !q.isEmpty {
-            for person in contacts.matches(q).prefix(8) {
-                add(Suggestion(email: person.email, name: person.name.isEmpty ? nil : person.name, past: false))
-            }
-        }
-        return Array(out.prefix(6))
-    }
-
-    /// Any word of the name, or the email, starting with what's typed.
-    static func matches(_ name: String, _ email: String, _ query: String) -> Bool {
-        let name = name.lowercased()
-        return name.hasPrefix(query) || email.lowercased().hasPrefix(query)
-            || name.split(separator: " ").contains { $0.hasPrefix(query) }
+    private var suggestions: [GuestSuggestion] {
+        contacts.suggestions(query, guests: guests, family: family, past: pastGuests)
     }
 
     private var field: some View {
@@ -180,7 +126,7 @@ struct GuestsRow: View {
             ForEach(found) { suggestion in
                 Button { add(suggestion.email, name: suggestion.name) } label: {
                     HStack(spacing: 8) {
-                        GuestFace(guest: GoogleGuest(email: suggestion.email, responseStatus: "needsAction", displayName: suggestion.name), size: 22, badge: false)
+                        GuestFace(guest: suggestion.guest, size: 22, badge: false)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(suggestion.name ?? suggestion.email).font(.callout).lineLimit(1)
                             if suggestion.name != nil {
@@ -213,7 +159,7 @@ struct GuestsRow: View {
 
     private var senderNote: String {
         var words = "Google emails the invite from \(sender) once the card closes."
-        if contacts.status == .denied || contacts.status == .restricted {
+        if contacts.refused {
             words += " Contacts aren't searched: Family Calendar isn't allowed to read them (System Settings › Privacy & Security › Contacts)."
         }
         return words
@@ -234,7 +180,7 @@ struct GuestsRow: View {
     }
 
     /// Return: the first suggestion, else what's typed if it's an address.
-    private func submit(_ first: Suggestion?) {
+    private func submit(_ first: GuestSuggestion?) {
         let typed = query.trimmingCharacters(in: .whitespaces)
         if CalendarRules.isEmail(typed), first?.email != typed.lowercased() {
             add(typed, name: contacts.person(typed)?.name)
@@ -266,188 +212,6 @@ struct GuestsRow: View {
 
     private func remove(_ guest: GoogleGuest) {
         guests.removeAll { $0.email.caseInsensitiveCompare(guest.email) == .orderedSame }
-    }
-}
-
-/// A guest's face: their Contacts photo when the Mac has one, else their
-/// initials, with a small mark for their answer.
-struct GuestFace: View {
-    let guest: GoogleGuest
-    var size: CGFloat = 20
-    var badge = true
-    private var contacts: MacContacts { .shared }
-
-    var body: some View {
-        Group {
-            if let photo = contacts.photo(guest.email) {
-                Image(nsImage: photo).resizable().scaledToFill()
-            } else {
-                ZStack {
-                    Color.secondary.opacity(0.35)
-                    Text(guest.initials)
-                        .font(.system(size: size * (guest.initials.count > 1 ? 0.38 : 0.46), weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                }
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(.circle)
-        .overlay(alignment: .bottomTrailing) {
-            if badge, let mark = Self.mark(guest.responseStatus) {
-                Image(systemName: mark.symbol)
-                    .font(.system(size: size * 0.3, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .frame(width: size * 0.5, height: size * 0.5)
-                    .background(mark.color, in: .circle)
-                    .overlay(Circle().strokeBorder(CalendarStyle.card, lineWidth: 1.2))
-                    .offset(x: size * 0.12, y: size * 0.12)
-            }
-        }
-    }
-
-    static func mark(_ status: String) -> (symbol: String, color: Color)? {
-        switch status {
-        case "accepted": ("checkmark", CalendarStyle.olive)
-        case "tentative": ("questionmark", CalendarStyle.amber)
-        case "declined": ("xmark", .secondary)
-        default: nil
-        }
-    }
-}
-
-/// Chips in rows, as many to a row as fit.
-struct FlowLayout: Layout {
-    var spacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(subviews, width: proposal.width ?? .infinity)
-        let width = rows.map { $0.width }.max() ?? 0
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
-        return CGSize(width: proposal.width ?? width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in arrange(subviews, width: bounds.width) {
-            var x = bounds.minX
-            for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            y += row.height + spacing
-        }
-    }
-
-    private struct Row {
-        var indices: [Int] = []
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
-        var rows: [Row] = []
-        var row = Row()
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
-            if needed > width, !row.indices.isEmpty {
-                rows.append(row)
-                row = Row()
-            }
-            row.width = row.indices.isEmpty ? size.width : row.width + spacing + size.width
-            row.height = max(row.height, size.height)
-            row.indices.append(index)
-        }
-        if !row.indices.isEmpty { rows.append(row) }
-        return rows
-    }
-}
-
-/// The Mac's Contacts, read when the invite field first opens (which is when
-/// the Mac asks whether Family Calendar may), for names to search and faces
-/// for the chips. Nothing is written to Contacts, and nothing leaves the Mac
-/// but the address of whoever is invited.
-@MainActor @Observable
-final class MacContacts {
-    static let shared = MacContacts()
-
-    struct Person: Hashable, Sendable {
-        var name: String
-        var email: String
-        var id: String
-    }
-
-    private(set) var status = CNContactStore.authorizationStatus(for: .contacts)
-    private(set) var people: [Person] = []
-    private var byEmail: [String: Person] = [:]
-    private var photos: [String: NSImage] = [:]
-    @ObservationIgnored private var asked: Set<String> = []
-    @ObservationIgnored private var loading = false
-
-    private init() {
-        // Already allowed: read them now, for the chips' faces.
-        if status == .authorized { Task { await load() } }
-    }
-
-    /// Asks the first time, then reads.
-    func ask() async {
-        if status == .notDetermined {
-            _ = try? await CNContactStore().requestAccess(for: .contacts)
-            status = CNContactStore.authorizationStatus(for: .contacts)
-        }
-        await load()
-    }
-
-    private func load() async {
-        guard status == .authorized, people.isEmpty, !loading else { return }
-        loading = true
-        let found = await Task.detached(priority: .utility) { Self.index() }.value
-        people = found
-        byEmail = Dictionary(found.map { ($0.email, $0) }, uniquingKeysWith: { a, _ in a })
-        loading = false
-    }
-
-    nonisolated private static func index() -> [Person] {
-        let keys: [CNKeyDescriptor] = [
-            CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
-            CNContactEmailAddressesKey as CNKeyDescriptor,
-        ]
-        var out: [Person] = []
-        try? CNContactStore().enumerateContacts(with: CNContactFetchRequest(keysToFetch: keys)) { contact, _ in
-            let name = CNContactFormatter.string(from: contact, style: .fullName) ?? ""
-            for address in contact.emailAddresses {
-                out.append(Person(name: name, email: (address.value as String).lowercased(), id: contact.identifier))
-            }
-        }
-        return out
-    }
-
-    func person(_ email: String) -> Person? { byEmail[email.lowercased()] }
-
-    /// Contacts whose name (any word of it) or email starts with `query`.
-    func matches(_ query: String) -> [Person] {
-        let q = query.lowercased()
-        guard !q.isEmpty else { return [] }
-        return people.filter { GuestsRow.matches($0.name, $0.email, q) }
-    }
-
-    /// Their photo from Contacts, once read; asked for the first time it's
-    /// wanted, so the chip shows initials until it comes.
-    func photo(_ email: String) -> NSImage? {
-        let key = email.lowercased()
-        if let image = photos[key] { return image }
-        guard let person = byEmail[key], !asked.contains(key) else { return nil }
-        asked.insert(key)
-        let id = person.id
-        Task {
-            let data = await Task.detached(priority: .utility) { () -> Data? in
-                let keys = [CNContactThumbnailImageDataKey as CNKeyDescriptor]
-                return try? CNContactStore().unifiedContact(withIdentifier: id, keysToFetch: keys).thumbnailImageData
-            }.value
-            if let data, let image = NSImage(data: data) { photos[key] = image }
-        }
-        return nil
     }
 }
 

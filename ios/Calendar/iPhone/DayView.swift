@@ -454,6 +454,7 @@ private struct OwnCard: View {
     @Environment(CalendarStore.self) private var store
 
     var body: some View {
+        let guests = GuestMark.of(item, in: store.board)
         HStack(alignment: .top, spacing: 0) {
             Rectangle()
                 .fill(CalendarStyle.muted(item.color))
@@ -465,6 +466,9 @@ private struct OwnCard: View {
                         .foregroundStyle(CalendarStyle.ink(item.color))
                         .lineLimit(height >= 54 ? 2 : 1)
                     if item.conflict { ConflictMark() }
+                    if height < 44, let guests {
+                        GuestMark(mark: guests, compact: true).foregroundStyle(CalendarStyle.ink(item.color).opacity(0.75))
+                    }
                     Spacer(minLength: 0)
                     if height < 44 { trailing(limit: 2, onlyUnset: true) }
                 }
@@ -474,6 +478,10 @@ private struct OwnCard: View {
                             .font(.system(size: 10.5))
                             .foregroundStyle(CalendarStyle.ink(item.color).opacity(0.75))
                             .lineLimit(1)
+                            .layoutPriority(1)
+                        if let guests {
+                            GuestMark(mark: guests, compact: false).foregroundStyle(CalendarStyle.ink(item.color).opacity(0.75))
+                        }
                         Spacer(minLength: 0)
                         trailing(limit: 3, onlyUnset: false)
                     }
@@ -561,10 +569,16 @@ private struct AttendingCard: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .lineLimit(2)
                     if height - legTop - legBottom >= 44 {
-                        Text(CalendarRules.timeRange(item.event, in: item.calendar()))
-                            .font(.system(size: 10.5))
-                            .opacity(0.85)
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                                .font(.system(size: 10.5))
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            if let guests = GuestMark.of(item, in: store.board) {
+                                GuestMark(mark: guests, compact: false)
+                            }
+                        }
+                        .opacity(0.85)
                     }
                 }
                 .foregroundStyle(.white.opacity(0.96))

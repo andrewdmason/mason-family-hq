@@ -612,6 +612,15 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
   blocks the website draws between a duty tap and the server catching up; the
   app reads again a few seconds after a change, which is when the real ones
   arrive.
+- **People from outside the family** (`iPhone/GuestViews.swift`; the faces,
+  chips, the 👥 mark and the Contacts search are shared with the Mac's, in
+  `Shared/GuestFaces.swift`, and the Mac section below has the whole of it).
+  Under the family's faces in "Who's going", a chip per guest with their
+  answer; holding one emails them, copies the address or removes them.
+  **+ Invite** opens a card like the location's: people invited before, then
+  Contacts (asked the first time; all of them or the ones picked), or an
+  address as typed. Day's cards and Schedule's rows show 👥 and how many
+  haven't said no on the family's own events.
 - Touch and hold an event to hide it from your own view (`iPhone/Hiding.swift`):
   nobody else's calendar changes. A Google repeating event offers every
   occurrence or just this one; anything else is hidden one at a time. A hidden
@@ -876,8 +885,8 @@ is whoever signs in.
   narrow, faded when they all have), and the pointer names them. An event
   someone else organized shows its guests on the card, the first six and
   "+N more", and nothing on the grid. `--render-guests <folder>` draws the
-  grid's cards and the chips into pictures without opening anything. Not on
-  the phone or the website yet.
+  grid's cards and the chips into pictures without opening anything. The
+  phone has it too (above); the website doesn't yet.
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a
   popover off whatever was clicked (or beside the applet): a draft until its ✓
   (⌘Return; Return in a new event's title). Its star (⇧⌘L) stars it at once. What it asks (discard, this one or

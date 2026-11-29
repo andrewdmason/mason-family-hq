@@ -430,6 +430,8 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         ITSAppUsesNonExemptEncryption: false
+        # Asked the first time the event card's Invite card opens.
+        NSContactsUsageDescription: "Calendar suggests people from your Contacts when you invite someone to an event, and shows their photos."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.mason.calendar
