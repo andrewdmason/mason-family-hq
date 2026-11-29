@@ -151,6 +151,20 @@ enum CalendarRules {
     /// The instant an all-day event on `day` is stored at.
     static func allDayInstant(_ day: Day) -> Date { day.start(in: utc) }
 
+    /// An all-day event's end as stored: the midnight (UTC) after its last
+    /// day, which is never before its first.
+    static func allDayEnd(_ first: Day, _ last: Day) -> Date {
+        allDayInstant(max(first, last).adding(days: 1, in: utc))
+    }
+
+    /// The last day of an all-day event: the day before its end, or its
+    /// first when it has none.
+    static func lastAllDay(of event: CalEvent) -> Day {
+        let first = day(of: event)
+        guard let end = event.end else { return first }
+        return max(first, Day(end.addingTimeInterval(-1), in: utc))
+    }
+
     // MARK: Which rows are one event
 
     private static func googleID(_ e: CalEvent) -> String? {
@@ -916,7 +930,13 @@ enum CalendarRules {
     }
 
     /// An end at or before the start snaps to a quarter of an hour after it.
-    static func moveEnd(_ draft: inout EventDraft, to end: Date) {
+    /// All day, it's a last day, never before the first.
+    static func moveEnd(_ draft: inout EventDraft, to end: Date, in calendar: Calendar = .current) {
+        if draft.allDay {
+            let first = Day(draft.start, in: calendar)
+            draft.end = max(first, Day(end, in: calendar)).at(minutes: 10 * 60, in: calendar)
+            return
+        }
         draft.end = end <= draft.start ? draft.start.addingTimeInterval(15 * 60) : end
     }
 }

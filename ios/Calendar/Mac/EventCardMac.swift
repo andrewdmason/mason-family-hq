@@ -41,6 +41,8 @@ struct EventCardMac: View {
     /// Why a click did nothing.
     @State private var note: String?
     @State private var placing = false
+    /// The When page open in the card's place.
+    @State private var settingWhen = false
     @State private var placeText = ""
     @State private var placeSession = UUID()
     @State private var suggestions: [PlaceSuggestion] = []
@@ -123,6 +125,57 @@ struct EventCardMac: View {
     }
 
     private var card: some View {
+        Group {
+            if settingWhen {
+                WhenPageMac(
+                    draft: $draft, clock: clock, zoneNote: zoneNote, canRepeat: onGoogle,
+                    repeatChoices: repeatChoices, back: { settingWhen = false }
+                )
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                main.transition(.move(edge: .leading).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: settingWhen)
+        .animation(.snappy(duration: 0.2), value: asking)
+        .animation(.snappy(duration: 0.2), value: note)
+        .animation(.snappy(duration: 0.2), value: placing)
+        .onAppear {
+            if isNew {
+                focus = .title
+            } else {
+                // An event opened to look at: nothing's being typed in yet.
+                Task {
+                    focus = nil
+                    if let window = NSApp.keyWindow, window.firstResponder is NSText { window.makeFirstResponder(nil) }
+                }
+            }
+        }
+        .interactiveDismissDisabled(changed)
+        .onChange(of: changed, initial: true) { dirty(changed) }
+        .onDisappear { dirty(false) }
+        .onExitCommand { cancel() }
+        .onChange(of: escapes) { cancel() }
+        .onChange(of: leaves) {
+            if changed {
+                // The question is on the card's own page.
+                settingWhen = false
+                asking = .discard
+            } else {
+                leave()
+            }
+        }
+        // The event read again under the open card: what was changed here
+        // stays, the rest follows.
+        .onChange(of: item) { _, item in
+            guard let item else { return }
+            let fresh = store.cardDraft(for: item)
+            draft = draft.rebased(from: base, onto: fresh)
+            base = fresh
+        }
+    }
+
+    private var main: some View {
         VStack(spacing: 0) {
             header
             if let asking { question(asking) }
@@ -145,34 +198,6 @@ struct EventCardMac: View {
             .scrollIndicators(.never)
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(contentHeight, max(200, maxHeight - Self.headerHeight - (asking == nil ? 0 : 96))))
-        }
-        .animation(.snappy(duration: 0.2), value: asking)
-        .animation(.snappy(duration: 0.2), value: note)
-        .animation(.snappy(duration: 0.2), value: placing)
-        .onAppear {
-            if isNew {
-                focus = .title
-            } else {
-                // An event opened to look at: nothing's being typed in yet.
-                Task {
-                    focus = nil
-                    if let window = NSApp.keyWindow, window.firstResponder is NSText { window.makeFirstResponder(nil) }
-                }
-            }
-        }
-        .interactiveDismissDisabled(changed)
-        .onChange(of: changed, initial: true) { dirty(changed) }
-        .onDisappear { dirty(false) }
-        .onExitCommand { cancel() }
-        .onChange(of: escapes) { cancel() }
-        .onChange(of: leaves) { if changed { asking = .discard } else { leave() } }
-        // The event read again under the open card: what was changed here
-        // stays, the rest follows.
-        .onChange(of: item) { _, item in
-            guard let item else { return }
-            let fresh = store.cardDraft(for: item)
-            draft = draft.rebased(from: base, onto: fresh)
-            base = fresh
         }
     }
 
@@ -200,7 +225,9 @@ struct EventCardMac: View {
 
     /// ✕, or Escape: with changes, asks first.
     private func cancel() {
-        if asking != nil {
+        if settingWhen {
+            settingWhen = false
+        } else if asking != nil {
             asking = nil
         } else if placing {
             placing = false
@@ -395,86 +422,67 @@ struct EventCardMac: View {
 
     // MARK: When
 
-    /// The day, the times, all-day and how it repeats, each set where it
-    /// stands. On a day away they're in the trip's time.
+    /// When: the times, the day, how it repeats, said in a line or two. A
+    /// click turns the card to its When page, where they're all set. On a
+    /// day away they're in the trip's time.
     @ViewBuilder
     private var whenRows: some View {
         let event = draft.event
-        row("clock", alignment: .top) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    DatePicker("Day", selection: Binding(
-                        get: { event.start },
-                        set: { CalendarRules.moveStart(&draft.event, to: $0) }
-                    ), displayedComponents: .date)
-                    if !event.allDay {
-                        DatePicker("Starts", selection: Binding(
-                            get: { event.start },
-                            set: { CalendarRules.moveStart(&draft.event, to: $0) }
-                        ), displayedComponents: .hourAndMinute)
-                        Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary).accessibilityLabel("to")
-                        DatePicker("Ends", selection: Binding(
-                            get: { event.end },
-                            set: { CalendarRules.moveEnd(&draft.event, to: $0) }
-                        ), displayedComponents: Day(event.end, in: clock) == Day(event.start, in: clock) ? .hourAndMinute : [.date, .hourAndMinute])
-                    }
-                }
-                .labelsHidden()
-                .datePickerStyle(.field)
-                .environment(\.timeZone, clock.timeZone)
-                .environment(\.calendar, clock)
-                HStack(spacing: 10) {
-                    Toggle("All day", isOn: $draft.event.allDay)
-                        .toggleStyle(.checkbox)
-                    if !event.allDay {
-                        Text(CalendarRules.length(from: event.start, to: event.end))
-                            .foregroundStyle(.secondary)
+        Button {
+            focus = nil
+            settingWhen = true
+        } label: {
+            row("clock", alignment: .top) {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !event.allDay {
+                            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                Text(CalendarRules.clock(event.start, in: clock))
+                                Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary).accessibilityLabel("to")
+                                Text(CalendarRules.clock(event.end, in: clock))
+                                Text(CalendarRules.length(from: event.start, to: event.end)).foregroundStyle(.secondary)
+                            }
+                            .font(.body.weight(.medium))
+                        }
+                        Text(event.allDay ? "\(dateText) · All day" : dateText)
+                            .font(event.allDay ? .body.weight(.medium) : .body)
+                        if let repeatText {
+                            Label(repeatText, systemImage: "repeat").font(.callout).foregroundStyle(.secondary)
+                        }
+                        if !event.allDay, let zoneNote {
+                            Text(zoneNote).font(.footnote.weight(.medium)).foregroundStyle(CalendarStyle.accent)
+                        }
                     }
                     Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 5)
                 }
-                .font(.callout)
-                if onGoogle || draft.repeats != nil {
-                    HStack(spacing: 6) {
-                        Image(systemName: "repeat").font(.caption).foregroundStyle(.secondary)
-                        Picker("Repeat", selection: Binding(
-                            get: { draft.repeats?.every },
-                            set: { every in
-                                draft.repeats = every.map { Repeat(every: $0, until: draft.repeats?.until) }
-                            }
-                        )) {
-                            Text("Doesn't repeat").tag(Repeat.Every?.none)
-                            ForEach(repeatChoices, id: \.self) { every in
-                                Text(CalendarRules.repeatLabel(every)).tag(Repeat.Every?.some(every))
-                            }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                        if draft.repeats != nil {
-                            Toggle("until", isOn: Binding(
-                                get: { draft.repeats?.until != nil },
-                                set: { draft.repeats?.until = $0 ? Day(event.start, in: clock).adding(months: 3) : nil }
-                            ))
-                            .toggleStyle(.checkbox)
-                            if let until = draft.repeats?.until {
-                                DatePicker("Last day", selection: Binding(
-                                    get: { until.at(minutes: 12 * 60) },
-                                    set: { draft.repeats?.until = Day($0) }
-                                ), in: event.start..., displayedComponents: .date)
-                                .labelsHidden()
-                                .datePickerStyle(.field)
-                            }
-                        }
-                    }
-                    .font(.callout)
-                }
-                if !event.allDay, let zoneNote {
-                    Text(zoneNote)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(CalendarStyle.accent)
-                }
+                .contentShape(.rect)
             }
         }
+        .buttonStyle(.plain)
+        .help("Set the date, time, all-day and repeat")
         divider
+    }
+
+    /// "Wed, Dec 2", with the day it ends on when that's another one.
+    private var dateText: String {
+        let event = draft.event
+        let style = Date.FormatStyle(timeZone: clock.timeZone).weekday(.abbreviated).month(.abbreviated).day()
+        let sameYear = clock.isDate(event.start, equalTo: Date(), toGranularity: .year)
+        func words(_ date: Date) -> String { date.formatted(sameYear ? style : style.year()) }
+        if Day(event.end, in: clock) != Day(event.start, in: clock) { return "\(words(event.start)) → \(words(event.end))" }
+        return words(event.start)
+    }
+
+    /// "Every week", "Every week until Dec 31, 2026"; nil when it happens once.
+    private var repeatText: String? {
+        guard let rule = draft.repeats else { return nil }
+        let every = CalendarRules.repeatLabel(rule.every)
+        guard let until = rule.until else { return every }
+        return "\(every) until \(until.at(minutes: 12 * 60).formatted(.dateTime.month(.abbreviated).day().year()))"
     }
 
     /// The card's ways of repeating, and the event's own when it's one they

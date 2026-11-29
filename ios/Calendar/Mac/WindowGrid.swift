@@ -901,12 +901,13 @@ private struct GridHeader: View {
         .frame(height: 28)
     }
 
-    /// The day's all-day events as chips: the member's own filled, the rest
-    /// of the family's outlined.
+    /// The day's all-day events as chips: only the signed-in member's own,
+    /// and the ones they're going to. The rest of the family's birthdays and
+    /// days off are theirs to see.
     @ViewBuilder
     private func allDay(_ layout: DayLayout) -> some View {
         let window = model.window
-        let items = layout.columns.flatMap(\.allDay)
+        let items = layout.columns.flatMap(\.allDay).filter(\.involved)
         let width = (metrics.style == .week ? metrics.dayWidth : metrics.cardsWidth) - 6
         ForEach(items.prefix(4)) { item in
             let anchor = GridAnchor.allDay(layout.day, item.id)
@@ -954,8 +955,9 @@ struct SpanBars: View {
 
     /// The bars in rows, each row holding ones that don't overlap.
     private var rows: [[(item: EventItem, run: ClosedRange<Int>)]] {
+        // Only the signed-in member's own, and the ones they're going to.
         let bars = store.board.bars(across: days, showHidden: model.prefs.showHidden).filter { bar in
-            members.contains(bar.item.event.memberEmail) || !members.isDisjoint(with: bar.item.attendees)
+            bar.item.involved && (members.contains(bar.item.event.memberEmail) || !members.isDisjoint(with: bar.item.attendees))
         }
         var rows: [[(item: EventItem, run: ClosedRange<Int>)]] = []
         for bar in bars {

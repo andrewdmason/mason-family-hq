@@ -390,6 +390,8 @@ extension CalendarSnapshot {
 }
 
 /// An event's own fields as the card edits them: the website's ManualEventInput.
+/// All day, `start` is on its first day and `end` on its last (both at a
+/// time that doesn't show): Spring Break is Mon 5 to Fri 9.
 struct EventDraft: Hashable, Sendable {
     var title = ""
     var memberEmail: String

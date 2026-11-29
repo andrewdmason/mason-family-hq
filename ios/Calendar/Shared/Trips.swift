@@ -699,6 +699,21 @@ enum Trips {
         }
     }
 
+    /// Trips' bands in lanes, as the week's bars are: each on the first lane
+    /// free across its days, so trips one after another share a line and a
+    /// second only comes when two overlap.
+    static func lanes<T>(_ items: [T], range: (T) -> ClosedRange<Int>) -> [[T]] {
+        var lanes: [[T]] = []
+        for item in items.sorted(by: { range($0).lowerBound < range($1).lowerBound }) {
+            if let free = lanes.firstIndex(where: { lane in lane.allSatisfy { !range($0).overlaps(range(item)) } }) {
+                lanes[free].append(item)
+            } else {
+                lanes.append([item])
+            }
+        }
+        return lanes
+    }
+
     /// The days the band covers this week: each trip's run across `days`.
     static func runs(_ trip: Trip, across days: [Day]) -> ClosedRange<Int>? {
         let inside = days.indices.filter { trip.contains(days[$0]) }

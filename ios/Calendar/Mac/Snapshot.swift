@@ -196,6 +196,18 @@ enum Snapshot {
         if let first = store.board.suggestions.first {
             write(SuggestionCard(key: first.key, scrolls: false), width: 370, "suggestion-card.png")
         }
+        // An event's When page, as its card turns to it: a weekly one, then all day.
+        if let timed = store.board.items.first(where: { !$0.event.allDay && !$0.event.isDrive }) {
+            var draft = store.cardDraft(for: timed)
+            draft.repeats = Repeat(every: .week, until: nil)
+            write(WhenPageMac(draft: .constant(draft), clock: .current, zoneNote: nil, canRepeat: true,
+                              repeatChoices: Repeat.Every.choices, back: {}), width: 372, "when-page.png")
+            draft.event.allDay = true
+            draft.event.end = draft.event.start.addingTimeInterval(2 * 86_400)
+            draft.repeats = nil
+            write(WhenPageMac(draft: .constant(draft), clock: .current, zoneNote: nil, canRepeat: true,
+                              repeatChoices: Repeat.Every.choices, back: {}), width: 372, "when-page-all-day.png")
+        }
         let days = (0..<7).map { trip.start.weekStart().adding(days: $0) }
         let metrics = GridMetrics(width: 1200, days: 7, others: 3, style: .week)
         let week = VStack(alignment: .leading, spacing: 4) {

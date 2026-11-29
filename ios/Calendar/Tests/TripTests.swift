@@ -497,3 +497,12 @@ private func stay(_ from: Int, _ to: Int, _ name: String = "Arenal Kioro", booke
         #expect(Trips.town("Park City") == nil)
     }
 }
+
+@Suite struct TripBandLanes {
+    @Test func tripsOneAfterAnotherShareALane() {
+        // Big Sky Mon–Thu and All State Sat–Sun: one lane; one over both: a second.
+        let lanes = Trips.lanes([0...3, 5...6], range: { $0 })
+        #expect(lanes.count == 1)
+        #expect(Trips.lanes([0...3, 5...6, 2...5], range: { $0 }).count == 2)
+    }
+}
