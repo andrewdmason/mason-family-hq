@@ -4,11 +4,16 @@ import SwiftUI
 /// An event, opened, or a new one being made: the phone's card
 /// (iPhone/EventCard.swift) on the Mac, beside the applet or hanging off an
 /// event in the window. Every row is the thing itself and the way to change
-/// it, and it all sits in a draft until the ✓ (⌘Return; Return in a new
-/// event's title). ✕ or Escape with changes asks before dropping them.
+/// it. What's changed is kept when the card is put away, however that
+/// happens (✕, Escape, Return in the title, a click elsewhere, another event
+/// opened), the way Calendar's own popover does: there's no Save. A new
+/// event with no title isn't kept, and an existing one emptied keeps its old
+/// title.
 ///
-/// What it asks (discard, this one or all of them, delete) it asks in the
-/// card itself, so it works the same in a popover and in the menubar panel.
+/// What it asks (this one or all of them, stop repeating, delete) it asks in
+/// the card itself, so it works the same in a popover and in the menubar
+/// panel. A change to a repeating event is the one thing that can't be kept
+/// without asking, so then putting the card away asks first.
 struct EventCardMac: View {
     let request: CardRequest
     let me: String?
@@ -16,16 +21,17 @@ struct EventCardMac: View {
     var maxHeight: CGFloat = 620
     /// Goes up when Escape is pressed outside the card's own fields.
     var escapes = 0
-    /// Goes up when whoever holds the card wants to put it away with changes
-    /// in it: the card asks about them.
+    /// Goes up when whoever holds the card wants to put it away while it has
+    /// a question to ask first (see `asksFirst`): the card asks it.
     var leaves = 0
     let report: (String) -> Void
     let close: () -> Void
     /// A new event was added, on this day.
     var added: (Day) -> Void = { _ in }
-    /// Whether closing now would lose something: for whoever holds the card
-    /// to know before putting it away.
-    var dirty: (Bool) -> Void = { _ in }
+    /// Whether putting the card away now needs a question answered first (a
+    /// repeating event changed: this one or all of them?). Otherwise whoever
+    /// holds it can just put it away, and what was changed is kept.
+    var asksFirst: (Bool) -> Void = { _ in }
     /// Opens the trip a booking belongs to: where there's a trip card to open
     /// (the window), its "Part of …" line.
     var openTrip: ((UUID) -> Void)?
@@ -49,19 +55,25 @@ struct EventCardMac: View {
     @State private var search: Task<Void, Never>?
     @State private var lookup: Task<Void, Never>?
     @State private var contentHeight: CGFloat = 300
+    /// Put away by the card itself, its changes sent or nothing to send.
     @State private var leaving = false
+    /// The window the card is in, to tell a click elsewhere from one on it.
+    @State private var host: NSWindow?
+    /// Watching for a click elsewhere while the card has a question to ask
+    /// before it can be put away.
+    @State private var outside: Any?
     @FocusState private var focus: Field?
 
     private enum Field { case title, place, notes }
 
-    private enum Question { case discard, scope, stop, delete }
+    private enum Question { case scope, stop, delete }
 
     private static let headerHeight: CGFloat = 54
 
     init(
         request: CardRequest, me: String?, maxHeight: CGFloat = 620, escapes: Int = 0, leaves: Int = 0,
         report: @escaping (String) -> Void, close: @escaping () -> Void, added: @escaping (Day) -> Void = { _ in },
-        dirty: @escaping (Bool) -> Void = { _ in }, openTrip: ((UUID) -> Void)? = nil
+        asksFirst: @escaping (Bool) -> Void = { _ in }, openTrip: ((UUID) -> Void)? = nil
     ) {
         self.request = request
         self.me = me
@@ -71,7 +83,7 @@ struct EventCardMac: View {
         self.report = report
         self.close = close
         self.added = added
-        self.dirty = dirty
+        self.asksFirst = asksFirst
         self.openTrip = openTrip
         _draft = State(initialValue: request.draft)
         _base = State(initialValue: request.draft)
@@ -97,12 +109,39 @@ struct EventCardMac: View {
     private var holder: Member? { store.board.member(draft.event.memberEmail) }
     private var titleIsEmpty: Bool { draft.event.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var changed: Bool { draft != base }
-    private var canSave: Bool { !titleIsEmpty && (isNew || changed) }
 
-    private var fieldsChanged: Bool {
-        var fields = draft.event
+    /// What putting the card away keeps: the changes, with the old title back
+    /// if it was emptied. Nil: nothing to keep (a new event with no title, an
+    /// event no longer on the calendar, or no changes).
+    private var keeping: CardDraft? {
+        if isNew { return titleIsEmpty ? nil : draft }
+        guard item != nil, changed else { return nil }
+        var kept = draft
+        if titleIsEmpty { kept.event.title = base.event.title }
+        return kept == base ? nil : kept
+    }
+
+    /// How what's kept goes to the calendar: for a repeating event, to this
+    /// one or the whole series, or a question that decides it.
+    private enum Plan: Equatable {
+        case send(series: Bool)
+        case ask(Question)
+    }
+
+    private var plan: Plan {
+        guard let kept = keeping, let event = item?.event, CalendarRules.repeats(event) else { return .send(series: false) }
+        if kept.repeats != base.repeats {
+            // How it repeats is the whole series' business.
+            return kept.repeats == nil ? .ask(.stop) : .send(series: true)
+        }
+        var fields = kept.event
         fields.memberEmail = base.event.memberEmail
-        return fields != base.event
+        return fields != base.event ? .ask(.scope) : .send(series: false)
+    }
+
+    /// Putting the card away now needs a question answered first.
+    private var mustAsk: Bool {
+        if case .ask = plan { true } else { false }
     }
 
     /// Whether the event is, or would be, on a Google calendar: what can
@@ -153,19 +192,31 @@ struct EventCardMac: View {
                 }
             }
         }
-        .interactiveDismissDisabled(changed)
-        .onChange(of: changed, initial: true) { dirty(changed) }
-        .onDisappear { dirty(false) }
+        .background(WindowReader(window: $host))
+        // A click away from the popover puts it away, keeping what was
+        // changed, unless there's a question to ask first: then the click
+        // asks it.
+        .interactiveDismissDisabled(mustAsk)
+        .onChange(of: mustAsk, initial: true) { asksFirst(mustAsk) }
+        .onChange(of: mustAsk && asking == nil && host != nil, initial: true) { _, watch in watchOutside(watch) }
+        .onDisappear {
+            asksFirst(false)
+            watchOutside(false)
+            // Put away from outside: another event opened, the applet put
+            // away, a click elsewhere. What was changed is kept.
+            guard !leaving, let kept = keeping else { return }
+            switch plan {
+            case .send(let series): save(kept, series: series)
+            case .ask: report("Changes to “\(base.event.title)” weren't saved: it repeats, and it wasn't said whether they're for this event or all of them.")
+            }
+        }
         .onExitCommand { cancel() }
         .onChange(of: escapes) { cancel() }
+        // Whoever holds the card is putting it away while it has a question:
+        // the question is on the card's own page.
         .onChange(of: leaves) {
-            if changed {
-                // The question is on the card's own page.
-                settingWhen = false
-                asking = .discard
-            } else {
-                leave()
-            }
+            settingWhen = false
+            finish()
         }
         // The event read again under the open card: what was changed here
         // stays, the rest follows.
@@ -203,7 +254,7 @@ struct EventCardMac: View {
         }
     }
 
-    // MARK: ✕ and ✓
+    // MARK: ✕
 
     private var header: some View {
         HStack(spacing: 8) {
@@ -214,18 +265,13 @@ struct EventCardMac: View {
                     .foregroundStyle(.red)
                     .accessibilityHint("Deletes “\(item.event.title)”")
             }
-            GlassCircleButton(
-                symbol: "checkmark", tint: canSave ? CalendarStyle.olive.opacity(0.5) : nil, label: isNew ? "Add" : "Save"
-            ) { commit() }
-            .disabled(!canSave)
-            .opacity(canSave ? 1 : 0.5)
-            .keyboardShortcut(.return, modifiers: .command)
         }
         .padding(.horizontal, 12)
         .frame(height: Self.headerHeight)
     }
 
-    /// ✕, or Escape: with changes, asks first.
+    /// ✕, or Escape: back out of whatever's open in the card, then put it
+    /// away, keeping what was changed.
     private func cancel() {
         if settingWhen {
             settingWhen = false
@@ -233,10 +279,8 @@ struct EventCardMac: View {
             asking = nil
         } else if placing {
             placing = false
-        } else if changed {
-            asking = .discard
         } else {
-            leave()
+            finish()
         }
     }
 
@@ -245,32 +289,46 @@ struct EventCardMac: View {
         close()
     }
 
-    private func commit() {
-        guard canSave else { return }
+    /// Put the card away, keeping what was changed: at once, or once the
+    /// question it needs is answered.
+    private func finish() {
         focus = nil
-        if let event = item?.event, CalendarRules.repeats(event) {
-            if draft.repeats != base.repeats {
-                // How it repeats is the whole series' business.
-                if draft.repeats == nil { asking = .stop } else { send(series: true) }
-                return
-            }
-            if fieldsChanged {
-                asking = .scope
-                return
-            }
+        switch plan {
+        case .ask(let question): asking = question
+        case .send(let series): send(series: series)
         }
-        send(series: false)
     }
 
-    /// Save and close at once. The website hears in the background; whatever
-    /// it refuses is put back and the calendar says so.
+    /// Keep what was changed and close. The website hears in the background;
+    /// whatever it refuses is put back and the calendar says so.
     private func send(series: Bool) {
-        var after = draft
+        if let kept = keeping {
+            save(kept, series: series)
+            if isNew { added(Day(kept.event.start)) }
+        }
+        leave()
+    }
+
+    private func save(_ kept: CardDraft, series: Bool) {
+        var after = kept
         // Drivers picked for an event that turned out not to need driving to.
         if !needsDrives { after.duties = base.duties }
         store.save(CardSave(event: item?.event, before: base, after: after, series: series), report: report)
-        if isNew { added(Day(draft.event.start)) }
-        leave()
+    }
+
+    /// While the card has a question to ask before it can be put away, a
+    /// click anywhere else in the app asks it, and goes no further.
+    private func watchOutside(_ watch: Bool) {
+        if let outside { NSEvent.removeMonitor(outside) }
+        outside = nil
+        guard watch, let host else { return }
+        outside = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak host] event in
+            MainActor.assumeIsolated {
+                guard let host, event.window !== host else { return event }
+                finish()
+                return nil
+            }
+        }
     }
 
     private func delete(series: Bool) {
@@ -285,12 +343,6 @@ struct EventCardMac: View {
         let repeating = item.map { CalendarRules.repeats($0.event) } == true
         VStack(alignment: .leading, spacing: 8) {
             switch question {
-            case .discard:
-                Text("This event has changes").font(.callout.weight(.semibold))
-                answers {
-                    Button("Keep Editing") { asking = nil }
-                    Button("Discard Changes", role: .destructive) { leave() }
-                }
             case .scope:
                 Text("This is a repeating event").font(.callout.weight(.semibold))
                 answers {
@@ -397,8 +449,8 @@ struct EventCardMac: View {
                         TextField("Title", text: $draft.event.title, axis: .vertical)
                             .textFieldStyle(.plain)
                             .focused($focus, equals: .title)
-                            // Return in the title is the ✓.
-                            .onSubmit { commit() }
+                            // Return in the title puts the card away.
+                            .onSubmit { finish() }
                     } else {
                         Text(item?.title ?? draft.event.title)
                             .fixedSize(horizontal: false, vertical: true)
@@ -953,7 +1005,9 @@ struct EventCardMac: View {
     private var tripRow: some View {
         if let openTrip, let trip, !isNew {
             Button {
-                guard !changed else { asking = .discard; return }
+                // Opening the trip puts the card away, keeping what was
+                // changed; a question about that comes first.
+                if case .ask(let question) = plan { asking = question; return }
                 openTrip(trip.id)
             } label: {
                 HStack(spacing: 6) {
@@ -1030,5 +1084,30 @@ private struct PersonChoice: View {
         .animation(.snappy, value: selected)
         .animation(.snappy, value: holder)
         .contentShape(.rect)
+    }
+}
+
+/// The window a view is in, once it's in one.
+private struct WindowReader: NSViewRepresentable {
+    @Binding var window: NSWindow?
+
+    func makeNSView(context: Context) -> NSView { Probe(found: { window = $0 }) }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Probe: NSView {
+        let found: (NSWindow?) -> Void
+
+        init(found: @escaping (NSWindow?) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let window = window
+            Task { @MainActor in found(window) }
+        }
     }
 }
