@@ -871,10 +871,9 @@ private struct GridHeader: View {
                         .frame(width: metrics.dayWidth, alignment: .topLeading)
                 }
             }
-            // A trip's band runs across its days, over the all-day events.
-            TripBands(days: days, metrics: metrics)
-            // Stays, cars and long all-day events run across their days too.
-            SpanBars(days: days, members: Set(members.map(\.email)), metrics: metrics)
+            // A trip's band runs across its days, over the all-day events;
+            // stays, cars and long all-day events share its rows.
+            TripBands(days: days, members: Set(members.map(\.email)), metrics: metrics)
             HStack(alignment: .top, spacing: 0) {
                 Color.clear.frame(width: MacStyle.gutter, height: 1)
                 ForEach(layouts, id: \.day) { layout in
@@ -992,56 +991,10 @@ private struct GridHeader: View {
     }
 }
 
-/// Events that run across days, as bars under the trip bands: a stay from
+/// An event that runs across days in the week's header: a stay from
 /// check-in to check-out, a rental car, an all-day event of two days or more.
-/// Overlapping ones stack. A click opens the event's card.
-struct SpanBars: View {
-    let days: [Day]
-    let members: Set<String>
-    let metrics: GridMetrics
-    @Environment(AppModel.self) private var model
-    @Environment(CalendarStore.self) private var store
-
-    /// The bars in rows, each row holding ones that don't overlap.
-    private var rows: [[(item: EventItem, run: ClosedRange<Int>)]] {
-        // Only the signed-in member's own, and the ones they're going to.
-        let bars = store.board.bars(across: days, showHidden: model.prefs.showHidden).filter { bar in
-            bar.item.involved && (members.contains(bar.item.event.memberEmail) || !members.isDisjoint(with: bar.item.attendees))
-        }
-        var rows: [[(item: EventItem, run: ClosedRange<Int>)]] = []
-        for bar in bars {
-            if let at = rows.firstIndex(where: { row in row.allSatisfy { !$0.run.overlaps(bar.run) } }) {
-                rows[at].append(bar)
-            } else {
-                rows.append([bar])
-            }
-        }
-        return rows
-    }
-
-    var body: some View {
-        let rows = rows
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(rows.indices, id: \.self) { r in
-                    ZStack(alignment: .leading) {
-                        ForEach(rows[r], id: \.item.id) { bar in
-                            SpanBar(item: bar.item, continued: bar.item.day < days[bar.run.lowerBound],
-                                    goesOn: (bar.item.through ?? bar.item.day) > days[bar.run.upperBound])
-                                .frame(width: metrics.dayWidth * CGFloat(bar.run.count) - 6, height: 18)
-                                .offset(x: metrics.x(bar.run.lowerBound) + 3)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 3)
-        }
-    }
-}
-
-private struct SpanBar: View {
+/// A click opens the event's card.
+struct SpanBar: View {
     let item: EventItem
     /// Started before the first day shown, or runs past the last.
     let continued: Bool

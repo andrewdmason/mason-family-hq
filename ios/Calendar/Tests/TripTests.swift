@@ -509,4 +509,15 @@ private func stay(_ from: Int, _ to: Int, _ name: String = "Arenal Kioro", booke
         #expect(lanes.count == 1)
         #expect(Trips.lanes([0...3, 5...6, 2...5], range: { $0 }).count == 2)
     }
+
+    @Test func aBarAfterATripSharesItsLane() {
+        // All State on Mon, Mom visiting Tue–Sun: one line.
+        #expect(Trips.lanes([0...0, 1...6], range: { $0 }).count == 1)
+    }
+
+    @Test func whatComesFirstTakesTheTopLane() {
+        // A trip Wed–Thu, then a stay all week: the trip stays on top.
+        let lanes = Trips.lanes([2...3, 0...6], range: { $0 })
+        #expect(lanes == [[2...3], [0...6]])
+    }
 }
