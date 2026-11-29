@@ -5,12 +5,6 @@ import SwiftUI
 // click menu opens it over the window; the trip sheets have a well of their
 // own. The family's: whoever picks, everyone sees it.
 
-/// What an icon is being picked for.
-enum IconSubject: Hashable {
-    case trip(UUID)
-    case event(EventItem)
-}
-
 /// The icons in their groups, found by plain words, the one picked marked.
 /// "Use Guess" goes back to what the title suggests.
 struct IconPicker: View {
