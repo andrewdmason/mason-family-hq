@@ -15,7 +15,7 @@ struct AppletRoot: View {
                     EventCardMac(
                         request: card, me: model.me, maxHeight: room, escapes: state.escapes, leaves: state.leaves,
                         report: { state.report($0) }, close: { state.card = nil },
-                        added: { show($0) }, dirty: { state.cardDirty = $0 }
+                        added: { show($0) }, asksFirst: { state.cardAsks = $0 }
                     )
                     .id(card.id)
                     .frame(width: AppletController.cardWidth)
@@ -271,9 +271,12 @@ struct AppletView: View {
 
     private func open(_ item: EventItem) {
         let opened = store.board.opened(item)
-        // A click on the open one closes it.
+        // A click on the open one closes it. Another, while the open one has
+        // a question to ask before it goes, asks it.
         if state.card?.itemID == opened.id {
             state.escapes += 1
+        } else if state.cardAsks {
+            state.leaves += 1
         } else {
             state.card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened))
         }

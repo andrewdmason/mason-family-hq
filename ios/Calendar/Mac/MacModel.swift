@@ -260,14 +260,16 @@ final class AppletState {
     var shownWeek = Day.today()
     var monthOpen = false
     var card: CardRequest?
-    /// The open card has changes that closing would lose.
-    var cardDirty = false
+    /// The open card has a question to ask before it can be put away (a
+    /// repeating event changed). Otherwise putting it away keeps its changes.
+    var cardAsks = false
     var problem: String?
     /// Goes up each time the applet opens, so the line takes the cursor.
     var opened = 0
     /// Goes up when Escape is pressed with a card open, for the card to hear.
     var escapes = 0
-    /// Goes up when the applet is being put away with changes in its card.
+    /// Goes up when the applet is being put away while its card has a
+    /// question to ask first.
     var leaves = 0
 
     /// Back to how it opens: today, nothing typed, no card.
@@ -277,7 +279,7 @@ final class AppletState {
         shownWeek = .today()
         monthOpen = false
         card = nil
-        cardDirty = false
+        cardAsks = false
     }
 
     /// The day before or after the one the strip has picked.
