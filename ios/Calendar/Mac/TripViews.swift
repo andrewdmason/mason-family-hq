@@ -391,7 +391,8 @@ private struct TripBand: View {
 }
 
 /// What a trip has still to do, as its band and sidebar row say it: an
-/// amber "3 to book" (or just "3"), or a tick when it's all done.
+/// amber "3 to book" (or just "3"). Once it's all done the band shows a tick
+/// and the sidebar row nothing.
 struct TripStatus: View {
     enum Fit {
         /// The count alone.
@@ -418,7 +419,9 @@ struct TripStatus: View {
                     .background(CalendarStyle.amber, in: .capsule)
                     .lineLimit(1)
                     .fixedSize()
-            } else {
+            } else if onBand {
+                // The band's tick is its button to the trip card; the
+                // sidebar row says nothing once it's all done.
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: onBand ? 11 : 12))
                     .foregroundStyle(onBand ? (mine ? Color.white : CalendarStyle.accent) : CalendarStyle.accent)
@@ -836,7 +839,7 @@ private struct TripRow: View {
     }
 
     /// The count still to book (or to do, once it's all booked), as the band
-    /// says it, or a tick when there's nothing left.
+    /// says it, or nothing when there's nothing left.
     private var status: some View { TripStatus(view: view) }
 }
 
@@ -1125,12 +1128,6 @@ struct TripDetails: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .controlSize(.small)
-            }
-            if open.isEmpty {
-                Label("Everyone has a way there, a bed every night and a way home.", systemImage: "checkmark.seal.fill")
-                    .font(.callout)
-                    .foregroundStyle(CalendarStyle.accent)
-                    .padding(.bottom, 2)
             }
             ForEach(Array(steps.enumerated()), id: \.element.id) { n, step in
                 if n == 0 || steps[n - 1].day != step.day {
