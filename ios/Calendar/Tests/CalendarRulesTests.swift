@@ -545,6 +545,37 @@ private func event(
         #expect(layout.inWideColumn == [id(1)])
     }
 
+    @Test func aWeekDrawsOneLinePerEventStripedForEveryoneAtIt() {
+        let dad = Member(email: "dad@x.io", name: "Andrew Mason", role: .parent, color: "#2563eb")
+        let game = event(1, "seb@x.io", from: 10 * 60, to: 12 * 60) { $0.location = "Field" }
+        let out = event(2, "jenny@x.io", from: 9 * 60 + 20, to: 10 * 60) { $0.driveSourceEventID = id(1); $0.driveDuty = .dropoff }
+        let lunch = event(3, "jenny@x.io", from: 13 * 60, to: 14 * 60)
+        let mine = event(4, "dad@x.io", from: 15 * 60, to: 16 * 60)
+        let oscar = Member(email: "oscar@x.io", name: "Oscar Mason", role: .kid, color: "#d97706")
+        let party = event(5, "oscar@x.io", from: 17 * 60, to: 18 * 60)
+        var s = snapshot([game, out, lunch, mine, party])
+        s.members += [dad, oscar]
+        s.going[id(1)] = ["jenny@x.io"]
+        s.going[id(4)] = ["seb@x.io"]
+        s.going[id(5)] = ["jenny@x.io", "seb@x.io"]
+        let board = Board.build(s, in: pacific)
+        let shown = board.members.filter { $0.email != "oscar@x.io" }
+        let layout = DayLayout.build(day: day, board: board, shown: shown, me: "dad@x.io", showHidden: false, in: pacific)
+        let lines = layout.weekLines
+        // Mine, that Seb's going to, is a card of mine, not a line; nor is
+        // Jenny's drive. Seb's game, that Jenny's going to, is one line, not two.
+        #expect(lines.map(\.id) == [id(1), id(3), id(5)])
+        #expect(lines[0].members.map(\.email) == ["jenny@x.io", "seb@x.io"])
+        #expect(lines[0].lane == 0)
+        #expect(lines[0].owned) // Seb's own
+        #expect((lines[0].from, lines[0].to) == (600, 720)) // the game, not the drive before it
+        #expect(lines[1].members.map(\.email) == ["jenny@x.io"])
+        // Oscar's party, with Oscar not shown: Jenny and Seb going along
+        // share a line, and it's none of theirs.
+        #expect(lines[2].members.map(\.email) == ["jenny@x.io", "seb@x.io"])
+        #expect(!lines[2].owned)
+    }
+
     @Test func anEventMovesOnlyToSomeoneWhoCanHoldIt() {
         var board = Board()
         let jenny = Member(email: "jenny@x.io", role: .parent, color: "#db2777", primaryCalendarID: "jenny")

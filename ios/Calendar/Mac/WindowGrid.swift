@@ -236,13 +236,13 @@ private struct DayStripe: View {
                     BlockCard(block: block, day: day, days: days, metrics: metrics)
                 }
             }
-            ForEach(Array(layout.columns.dropFirst().enumerated()), id: \.element.id) { n, column in
-                switch metrics.style {
-                case .week:
-                    ForEach(column.blocks.filter { showsLine($0) }) { block in
-                        FamilyLine(block: block, day: day, member: column.member, x: metrics.laneX(n), gridX: metrics.x(index) + metrics.laneX(n))
-                    }
-                case .day:
+            switch metrics.style {
+            case .week:
+                ForEach(layout.weekLines) { line in
+                    FamilyLine(line: line, day: day, x: metrics.laneX(line.lane), gridX: metrics.x(index) + metrics.laneX(line.lane))
+                }
+            case .day:
+                ForEach(Array(layout.columns.dropFirst().enumerated()), id: \.element.id) { n, column in
                     ForEach(column.blocks.filter { showsPin($0) }) { block in
                         FamilyPin(block: block, day: day, member: column.member, x: metrics.pinX(n))
                     }
@@ -262,13 +262,6 @@ private struct DayStripe: View {
         case .drive: false
         case .attending: !layout.inWideColumn.contains(block.item.id)
         }
-    }
-
-    /// Week: a line is for an event that isn't a card of mine. One we're both
-    /// at (theirs that I'm going to, or mine that they are) has their face on
-    /// my card already.
-    private func showsLine(_ block: DayBlock) -> Bool {
-        block.kind != .drive && !layout.inWideColumn.contains(block.item.id)
     }
 
     private func compose(from start: Int, to end: Int) {
@@ -585,12 +578,13 @@ private struct AttendingCard: View {
 }
 
 /// Week: someone else's event as a thin line in their lane. Solid for their
-/// own; hollow when they're going along to someone else's. The pointer over
-/// it says what it is, a click opens it.
+/// own; hollow when they're going along to someone else's. When several of
+/// the family are at it, one line striped like a barber's pole in all their
+/// colours (faded when it's none of theirs). The pointer over it says what
+/// it is, a click opens it.
 private struct FamilyLine: View {
-    let block: DayBlock
+    let line: WeekLine
     let day: Day
-    let member: Member
     /// Where the lane starts in the day, and in the grid.
     let x: CGFloat
     let gridX: CGFloat
@@ -599,20 +593,20 @@ private struct FamilyLine: View {
 
     var body: some View {
         let window = model.window
-        let item = block.item
+        let item = line.item
+        let member = line.members[0]
         let anchor = GridAnchor.line(day, member.email, item.id)
-        // The event itself, not the drives either side of it.
-        let (from, to): (Int, Int) = {
-            if case .attending(let start, let end) = block.kind { return (start, end) }
-            return (block.start, block.end)
-        }()
-        let top = GridMetrics.y(from)
-        let height = max(GridMetrics.y(to) - top, 8) - 1.5
-        let color = CalendarStyle.muted(member.color)
+        let top = GridMetrics.y(line.from)
+        let height = max(GridMetrics.y(line.to) - top, 8) - 1.5
+        let colors = line.members.map { CalendarStyle.muted($0.color) }
+        let color = colors[0]
         let hot = window.peek?.item.id == item.id || (window.card?.itemID == item.id && window.cardAnchor == anchor)
-        let attending: Bool = { if case .attending = block.kind { true } else { false } }()
         Group {
-            if attending {
+            if colors.count > 1 {
+                BarberPole(colors: colors)
+                    .clipShape(Capsule())
+                    .opacity(line.owned ? 1 : 0.55)
+            } else if !line.owned {
                 Capsule().strokeBorder(color.opacity(0.85), lineWidth: 1)
             } else {
                 Capsule().fill(color)
@@ -646,8 +640,37 @@ private struct FamilyLine: View {
         .offset(x: x, y: top)
         .animation(.snappy(duration: 0.15), value: hot)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(member.firstName): \(item.title), \(CalendarRules.timeRange(item.event, in: item.calendar()))")
+        .accessibilityLabel("\(ListFormatter.localizedString(byJoining: line.members.map(\.firstName))): \(item.title), \(CalendarRules.timeRange(item.event, in: item.calendar()))")
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Diagonal bands of each colour in turn, like a barber's pole, filling
+/// whatever it's given.
+private struct BarberPole: View {
+    let colors: [Color]
+    /// How tall each band is, measured down the line.
+    var band: CGFloat = 4
+
+    var body: some View {
+        Canvas { context, size in
+            // Bands slope up to the right at 45°, so start one width above
+            // the top and run to the bottom. Each reaches a little under the
+            // next, so no seam of the ground shows between them.
+            var y = -size.width
+            var n = 0
+            while y < size.height {
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: y + size.width))
+                path.addLine(to: CGPoint(x: size.width, y: y))
+                path.addLine(to: CGPoint(x: size.width, y: y + band + 0.5))
+                path.addLine(to: CGPoint(x: 0, y: y + size.width + band + 0.5))
+                path.closeSubpath()
+                context.fill(path, with: .color(colors[n % colors.count]))
+                y += band
+                n += 1
+            }
+        }
     }
 }
 

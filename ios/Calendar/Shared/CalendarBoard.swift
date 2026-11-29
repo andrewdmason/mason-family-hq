@@ -486,4 +486,51 @@ struct DayLayout: Sendable {
         }
         return DayLayout(day: day, columns: columns)
     }
+
+    /// Week on the Mac: the rest of the family's events as thin lines, one
+    /// per event. Several of them at the same event (one's own and another
+    /// going along, or two going along) share a single line, in the lane of
+    /// the first of them, striped in all their colours. Drives aren't lines,
+    /// and nor is anything already a card in the wide column.
+    var weekLines: [WeekLine] {
+        let wide = inWideColumn
+        var lines: [WeekLine] = []
+        var at: [UUID: Int] = [:]
+        for (lane, column) in columns.dropFirst().enumerated() {
+            for block in column.blocks where block.kind != .drive && !wide.contains(block.id) {
+                let owns = block.kind == .own
+                if let index = at[block.id] {
+                    lines[index].members.append(column.member)
+                    lines[index].owned = lines[index].owned || owns
+                    continue
+                }
+                // The event itself, not the drives either side of it.
+                let (from, to): (Int, Int) = {
+                    if case .attending(let start, let end) = block.kind { return (start, end) }
+                    return (block.start, block.end)
+                }()
+                at[block.id] = lines.count
+                lines.append(WeekLine(item: block.item, from: from, to: to, lane: lane, members: [column.member], owned: owns))
+            }
+        }
+        return lines
+    }
+}
+
+/// One of the family's thin lines down a Week day (DayLayout.weekLines).
+struct WeekLine: Identifiable, Sendable {
+    var item: EventItem
+    /// When the event runs, in minutes into the day.
+    var from: Int
+    var to: Int
+    /// The lane it's drawn in: the first of `members`', counted from the
+    /// first member after the signed-in one.
+    var lane: Int
+    /// Who's at it, in lane order: one colour each.
+    var members: [Member]
+    /// Whether it's one of theirs (solid), not only theirs to go along to
+    /// (hollow).
+    var owned: Bool
+
+    var id: UUID { item.id }
 }
