@@ -1,10 +1,10 @@
 import SwiftUI
 
 // The window's left sidebar: the month to jump by at the top, then what's
-// waiting on you (invites and RSVPs to answer, clashes to sort out; each
-// gone when empty), then the trips to come and the ones the calendar
-// suggests. Shown or hidden with the toolbar's sidebar button or ⌃⌘S, and
-// remembered.
+// waiting on you (invites and RSVPs to answer, trips the calendar suggests,
+// clashes to sort out; each gone when empty), then what you've starred and
+// the trips you're going on. Shown or hidden with the toolbar's sidebar
+// button or ⌃⌘S, and remembered.
 
 struct CalendarSidebar: View {
     /// False for a picture, which can't be drawn inside a scroll view.
@@ -23,7 +23,7 @@ struct CalendarSidebar: View {
             SidebarMonth()
             SidebarAwaiting()
             SidebarConflicts()
-            SidebarTrips()
+            SidebarStarred()
         }
         .padding(.horizontal, 10)
         .padding(.top, 4)

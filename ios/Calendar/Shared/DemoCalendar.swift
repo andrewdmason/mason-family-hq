@@ -202,6 +202,13 @@ enum DemoCalendar {
             $0.end = CalendarRules.allDayInstant(today.adding(days: 36))
         }
         snapshot.going[tahoe] = [andrew, sebastian, oscar]
+        // The big days Andrew has starred: his own, and one of a kid's.
+        let recital = add(andrew, "Piano recital", day: 8, h(16), h(17, 30), at: "Hertz Hall")
+        snapshot.going[recital] = [jenny, sebastian, oscar]
+        let isee = add(sebastian, "ISEE test", day: 19, h(8, 30), h(11, 45), at: "Crowden School")
+        snapshot.stars = [recital, isee].map { star in
+            EventStar(target: star.uuidString.lowercased())
+        }
         snapshot.fetchedAt = Date()
         return snapshot
     }

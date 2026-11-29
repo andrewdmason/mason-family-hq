@@ -363,8 +363,6 @@ private struct TripListRow: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(CalendarStyle.amber, in: .capsule)
-            } else {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(CalendarStyle.accent)
             }
         }
     }
@@ -524,11 +522,6 @@ struct TripPage: View {
                 sectionTitle("The plan", count: view.open.isEmpty ? nil : view.toBook)
                 Spacer()
                 addMenu(trip)
-            }
-            if view.open.isEmpty {
-                Label("Everyone has a way there, a bed every night and a way home.", systemImage: "checkmark.seal.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(CalendarStyle.accent)
             }
             ForEach(Array(steps.enumerated()), id: \.element.id) { n, step in
                 if n == 0 || steps[n - 1].day != step.day {

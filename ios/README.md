@@ -731,6 +731,10 @@ is whoever signs in.
     it's tomorrow, in a tinted panel with hollow bars so it reads as not yet.
   - A click on an event opens **its card beside the applet**, the whole of
     it, to change in place.
+  - One of your own events on a call (Zoom, Meet, Teams… anything with a
+    join link) has a **Join** button on its row until it's over: pale until
+    ten minutes before the start, then filled. A click opens the link and
+    closes the applet.
   - **The time between** (an experiment, on by default; *Show Time Between
     Events* in the applet's gear switches back to the plain list). The day is
     the member's stops and the gaps between them (`Shared/Rundown.swift`,
@@ -778,8 +782,9 @@ is whoever signs in.
     "still to book", per person. A piece can be planned but not booked, and
     one tap says "We're driving" or "Staying with family".
   - **Where it shows.** A band across the trip's days in the week's header
-    ("5 to book"), which opens the trip in a side panel. The toolbar's
-    suitcase (⇧⌘T) lists trips to come and the ones the calendar suggests.
+    ("5 to book"), which opens the trip in a side panel. The trips you're
+    going on are in the sidebar's Starred list (⇧⌘T), and the ones the
+    calendar suggests are in Needs a response.
     The applet has a line for the trip you're on ("Day 2 of 7 · Costa Rica ·
     2:10 PM (12:10 PM home)") or one within two weeks with things to book.
   - **Suggestions.** The calendar suggests trips from your days away, from
@@ -792,19 +797,19 @@ is whoever signs in.
   - **Storage.** Trips are written straight to Supabase (`calendar_trips`,
     `_pieces`, `_items`, `_dismissals`; migration 00232), as hides are.
   - **Picture without opening anything.** `--render-trip <name> <folder>`
-    draws a trip's panel, the Trips list, its band and the applet's line into
+    draws a trip's panel, the sidebar, its band and the applet's line into
     that folder without opening anything. `--trip <name>` opens a trip's
     panel at launch, and `--trips` drops the list open.
 - **Right-click menus** (`ContextMenus.swift`) are the same wherever a thing
   is drawn. An event, anywhere (a card, a family line or pin, an all-day chip
-  or bar, a row in the applet, an event listed in a trip): Open, Join, Open in
-  Maps, Show its trip, the RSVP or who's going, Copy (its words to the
+  or bar, a row in the applet, an event listed in a trip): Open, Star, Join,
+  Open in Maps, Show its trip, the RSVP or who's going, Copy (its words to the
   clipboard, and the event to paste), Copy Link and Address, Duplicate, Hide,
   Delete…. A drive's menu is its event's, less what would change it. A day
   (empty grid, which knows the half hour under the pointer, a day's name, the
   sidebar's and the applet's month): New Event there, Paste the copied event
   there, Show the Day or its Week, Go to Today. A trip's band or row: Open,
-  Edit, Add to the Plan, Go to its first day, Copy, Delete Trip…; a suggested
+  Star, Edit, Add to the Plan, Go to its first day, Copy, Delete Trip…; a suggested
   one's: Show Why, Make a Trip, Not a Trip. A trip's bookings, open slots
   (Sort Out's choices) and list items have theirs too, as do Settings' people
   and hidden events. Nothing a menu can't undo happens at once: Delete… opens
@@ -814,8 +819,9 @@ is whoever signs in.
 - **Waiting on you** (`SidebarPending.swift`, rules in `Shared/Pending.swift`).
   Under the sidebar's month, two lists, each gone when it's empty:
   - **Needs a response**: Google invites to you that you haven't answered
-    (however far ahead), and the kids' TeamSnap events with no RSVP in the
-    next two weeks. A row opens the event's card off itself, as a trip's
+    (however far ahead), the kids' TeamSnap events with no RSVP in the
+    next two weeks, and the trips the calendar suggests ("Tahoe with the
+    Lees?", with Make Trip and Not a Trip under it). A row opens the event's card off itself, as a trip's
     row does; Accept / Maybe / Decline (or Going / Maybe / Not Going) are
     glass buttons under it, the yes in olive. A right-click is the event's menu. The website's `respond` action writes your answer to your
     copy on Google, which tells the organizer (`src/lib/calendar/invites.ts`).
@@ -829,10 +835,34 @@ is whoever signs in.
     warning on the website and the phone too, until one of the two moves. A
     declined invite never clashes.
   - `--render-sidebar <file.png>` draws the sidebar into a picture and quits,
-    opening nothing (`--demo --me andrew` has an invite and a clash).
+    opening nothing (`--demo --me andrew` has an invite, a clash and two
+    starred events).
+- **Starred** (`SidebarStarred.swift`, rules in `Shared/Stars.swift`). The
+  big days you've flagged (a recital, the ISEE test), listed at the bottom
+  of the sidebar with the trips you're going on, however far ahead, each
+  with its date and a countdown ("in 8 days", "in 3 weeks"). A row has a
+  star for your own event, the face of whoever's it is for someone else's,
+  and a suitcase and what's still to book for a trip. A click goes to its
+  day with its card open off the row. An event leaves once it's over; a
+  trip once its last day is.
+  - **Starring.** Right-click any event you can see, the kids' included, and
+    choose Star; or the star in an event's card (⇧⌘L with it open), which
+    on a new event stars it when it's added; or `*` (or "starred") in the
+    applet's line. A repeating event's star is on that one day.
+  - **Trips** are starred for whoever's going, with no row stored, so
+    someone added later gets it too. Unstarring one (its menu, or the star
+    in its card) sticks; anyone not going can star it as well.
+  - **On the calendar** a starred event has a small star before its title
+    (cards, chips, bars, the applet), and a family member's line has a tiny
+    one on top. The colours don't change.
+  - **Storage.** Each member's own rows in `calendar_stars` (migration
+    00234), written straight to Supabase as hides are. An event's star is
+    under its Google id (one occurrence of a repeating event has its own),
+    else its row's id; one made with a new event moves onto the Google id
+    once there is one. The iPhone reads them but doesn't show them yet.
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a
   popover off whatever was clicked (or beside the applet): a draft until its ✓
-  (⌘Return; Return in a new event's title). What it asks (discard, this one or
+  (⌘Return; Return in a new event's title). Its star (⇧⌘L) stars it at once. What it asks (discard, this one or
   all, delete) it asks in the card itself, so it's the same in both places.
 - A right-click on an event hides it from your own view, as a long-press does
   on the phone; Settings lists what's hidden. Settings are this Mac's: who
