@@ -33,7 +33,7 @@ struct WhenScreen: View {
                     }
                     divider
                     startRows
-                    if !draft.event.allDay { endRows }
+                    endRows
                     if !draft.event.allDay, let zoneNote {
                         Text(zoneNote)
                             .font(.footnote.weight(.medium))
@@ -56,8 +56,12 @@ struct WhenScreen: View {
         .animation(.snappy, value: draft.event.allDay)
         .animation(.snappy, value: draft.repeats)
         .onChange(of: draft.event.allDay) { _, allDay in
-            // An all-day event has a day and nothing else.
-            if allDay, picking != .startDay, picking != .until { picking = nil }
+            // An all-day event has days and nothing else.
+            if allDay, picking != .startDay, picking != .endDay, picking != .until { picking = nil }
+            // Days long, back to an hour on its first day.
+            if !allDay, Day(draft.event.end, in: clock) != Day(draft.event.start, in: clock) {
+                draft.event.end = draft.event.start.addingTimeInterval(3600)
+            }
         }
     }
 
@@ -121,7 +125,7 @@ struct WhenScreen: View {
     private var startRows: some View {
         let event = draft.event
         row {
-            Text(event.allDay ? "Date" : "Starts")
+            Text(event.allDay ? "First day" : "Starts")
             Spacer()
             chip(.startDay, dayText(event.start))
             if !event.allDay { chip(.startTime, CalendarRules.clock(event.start, in: clock)) }
@@ -149,17 +153,18 @@ struct WhenScreen: View {
     private var endRows: some View {
         let event = draft.event
         row {
-            Text("Ends")
-            Text(CalendarRules.length(from: event.start, to: event.end))
+            Text(event.allDay ? "Last day" : "Ends")
+            Text(event.allDay ? days : CalendarRules.length(from: event.start, to: event.end))
                 .foregroundStyle(.secondary)
             Spacer()
             chip(.endDay, dayText(event.end))
-            chip(.endTime, CalendarRules.clock(event.end, in: clock))
+            if !event.allDay { chip(.endTime, CalendarRules.clock(event.end, in: clock)) }
         }
-        // An end before the start snaps to a quarter of an hour after it.
+        // An end before the start snaps to a quarter of an hour after it; a
+        // last day before the first is the first.
         if picking == .endDay {
             picker(DatePicker("Ends", selection: Binding(
-                get: { draft.event.end }, set: { CalendarRules.moveEnd(&draft.event, to: $0) }
+                get: { draft.event.end }, set: { CalendarRules.moveEnd(&draft.event, to: $0, in: clock) }
             ), in: Day(draft.event.start, in: clock).start(in: clock)..., displayedComponents: .date)
                 .datePickerStyle(.graphical))
         }
@@ -168,6 +173,12 @@ struct WhenScreen: View {
                 get: { draft.event.end }, set: { CalendarRules.moveEnd(&draft.event, to: $0) }
             ), displayedComponents: .hourAndMinute).datePickerStyle(.wheel))
         }
+    }
+
+    /// "1 day", "3 days": how long an all-day event runs.
+    private var days: String {
+        let n = Day(draft.event.start, in: clock).days(to: Day(draft.event.end, in: clock), in: clock) + 1
+        return n == 1 ? "1 day" : "\(n) days"
     }
 
     /// "Thu, Nov 19", with the year when it isn't this one.

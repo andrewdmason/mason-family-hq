@@ -160,32 +160,46 @@ extension TripFormat {
     }
 }
 
-/// What's on one day of a trip: the ways of getting somewhere and cars that
-/// start on it, the stays checked into on it, the stays slept in that night,
-/// and the travelers' other events.
-struct TripDay {
-    var day: Day
-    var travel: [TripPiece]
-    var checkIns: [TripPiece]
-    var tonight: [TripPiece]
-    var events: [EventItem]
-    /// The trip's last day, with no night to sleep.
-    var isLast: Bool
+/// One step of a trip's plan, as its card and page list them: a booking,
+/// or a gap still to book, under the day it starts. The everyday events of
+/// those days are the calendar's to show.
+struct TripPlanStep: Identifiable {
+    enum Kind {
+        case piece(TripPiece)
+        /// One slot, or nights in a row open the same way.
+        case gap([TripSlot])
+    }
 
-    init(_ view: TripView, day: Day, board: Board) {
+    var kind: Kind
+    var day: Day
+    /// Where it sits: when it starts; a gap at its place in the day.
+    var at: Date
+    var id: String
+
+    /// The bookings and the gaps, in order. A booking planned but not booked
+    /// is the booking (it says so); a gap is only what has nothing yet.
+    static func steps(of view: TripView) -> [TripPlanStep] {
         let trip = view.trip
         let home = CalendarRules.familyZone
-        self.day = day
-        travel = trip.pieces.filter { ($0.kind.isTravel || $0.kind == .car) && Trips.startDay($0, home: home) == day }
-        checkIns = trip.pieces.filter { $0.kind == .stay && Trips.startDay($0, home: home) == day }
-        tonight = trip.pieces.filter { $0.kind == .stay && Trips.nights($0, home: home).contains(day) }
-        let attached = Set(trip.pieces.compactMap(\.eventID))
-        let travelers = Set(trip.travelers)
-        events = board.events(on: day, showHidden: false).filter { item in
-            !attached.contains(item.id) && !item.event.isDrive && item.involved
-                && !Set(item.attendees + [item.event.memberEmail]).isDisjoint(with: travelers)
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = home
+        var steps: [TripPlanStep] = trip.pieces.map { piece in
+            let day = Trips.startDay(piece, home: home) ?? trip.start
+            return TripPlanStep(kind: .piece(piece), day: day, at: piece.start ?? day.at(minutes: 12 * 60, in: local), id: piece.id.uuidString)
         }
-        isLast = day == trip.end
+        for group in view.openGroups {
+            guard let slot = group.first, case .open = slot.state else { continue }
+            let day = TripFormat.day(of: slot, in: view)
+            // Getting there before all else that day, a bed after it, home last.
+            let minutes = switch slot.kind {
+            case .there: -1
+            case .move: 12 * 60
+            case .night: 23 * 60
+            case .home: 24 * 60 + 1
+            }
+            steps.append(TripPlanStep(kind: .gap(group), day: day, at: day.at(minutes: 0, in: local).addingTimeInterval(Double(minutes) * 60), id: slot.id))
+        }
+        return steps.sorted { ($0.day, $0.at) < ($1.day, $1.at) }
     }
 }
 

@@ -28,7 +28,8 @@ struct ScheduleView: View {
         let today = Day.today()
         let days = CalendarNav.days.compactMap { day -> (Day, [EventItem])? in
             let items = store.board.events(on: day, showHidden: prefs.showHidden)
-                .filter { !$0.event.isDrive && (shown.contains($0.event.memberEmail) || !shown.isDisjoint(with: $0.attendees)) }
+                // A trip's stays and what's folded into its band: the band says them.
+                .filter { !$0.event.isDrive && !$0.inBand && (shown.contains($0.event.memberEmail) || !shown.isDisjoint(with: $0.attendees)) }
                 .sorted { a, b in
                     // All-day first, then by start.
                     if a.event.allDay != b.event.allDay { return a.event.allDay }

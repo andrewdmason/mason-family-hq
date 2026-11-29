@@ -1091,7 +1091,7 @@ struct TripDetails: View {
     private func plan(_ view: TripView) -> some View {
         let trip = view.trip
         let open = view.open
-        let steps = PlanStep.steps(of: view)
+        let steps = TripPlanStep.steps(of: view)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 sectionTitle("The plan", count: open.isEmpty ? nil : view.toBook)
@@ -1264,47 +1264,6 @@ private struct SlotRow: View {
 
     private var report: (String) -> Void { { model.window.report($0) } }
 
-}
-
-/// One step of a trip's plan: a booking, or a gap still to book.
-private struct PlanStep: Identifiable {
-    enum Kind {
-        case piece(TripPiece)
-        /// One slot, or nights in a row open the same way.
-        case gap([TripSlot])
-    }
-
-    var kind: Kind
-    var day: Day
-    /// Where it sits: when it starts; a gap at its place in the day.
-    var at: Date
-    var id: String
-
-    /// The bookings and the gaps, in order. A booking planned but not booked
-    /// is the booking (it says so); a gap is only what has nothing yet.
-    static func steps(of view: TripView) -> [PlanStep] {
-        let trip = view.trip
-        let home = CalendarRules.familyZone
-        var local = Calendar(identifier: .gregorian)
-        local.timeZone = home
-        var steps: [PlanStep] = trip.pieces.map { piece in
-            let day = Trips.startDay(piece, home: home) ?? trip.start
-            return PlanStep(kind: .piece(piece), day: day, at: piece.start ?? day.at(minutes: 12 * 60, in: local), id: piece.id.uuidString)
-        }
-        for group in view.openGroups {
-            guard let slot = group.first, case .open = slot.state else { continue }
-            let day = TripFormat.day(of: slot, in: view)
-            // Getting there before all else that day, a bed after it, home last.
-            let minutes = switch slot.kind {
-            case .there: -1
-            case .move: 12 * 60
-            case .night: 23 * 60
-            case .home: 24 * 60 + 1
-            }
-            steps.append(PlanStep(kind: .gap(group), day: day, at: day.at(minutes: 0, in: local).addingTimeInterval(Double(minutes) * 60), id: slot.id))
-        }
-        return steps.sorted { ($0.day, $0.at) < ($1.day, $1.at) }
-    }
 }
 
 /// A booking in the trip's plan: what it is, where and when, and its

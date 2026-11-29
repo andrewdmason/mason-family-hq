@@ -616,8 +616,11 @@ private struct AllDayStrip: View {
 
     var body: some View {
         let shown = Set(prefs.shown(store.board.members).map(\.email))
-        let items = store.board.events(on: day, showHidden: prefs.showHidden)
-            .filter { $0.event.allDay && shown.contains($0.event.memberEmail) }
+        // One-day ones, and the ones of several days on each of their days;
+        // not a trip's stays or what's folded into its band.
+        let single = store.board.events(on: day, showHidden: prefs.showHidden).filter { $0.event.allDay && !$0.isBar }
+        let across = store.board.bars(across: [day], showHidden: prefs.showHidden).map(\.item).filter(\.event.allDay)
+        let items = (single + across).filter { !$0.inBand && shown.contains($0.event.memberEmail) }
         if !items.isEmpty {
             VStack(spacing: 3) {
                 ForEach(items) { item in

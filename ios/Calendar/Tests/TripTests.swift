@@ -371,6 +371,10 @@ private func stay(_ from: Int, _ to: Int, _ name: String = "Arenal Kioro", booke
         // Not a stay: still a bar.
         #expect(built.item(tickets.id)?.tripStay == false)
         #expect(built.bars(across: (23...29).map { d($0) }, showHidden: false).map(\.item.id) == [tickets.id])
+        // Nor on the phone's day, which draws no bars: the band says it.
+        #expect(built.item(hotel.id)?.inBand == true)
+        let phone = DayLayout.build(day: d(25), board: built, shown: built.members, me: andrew, showHidden: false)
+        #expect(!phone.columns.flatMap(\.allDay).contains { $0.id == hotel.id })
     }
 
     @Test func anActivityAtAResortStaysOnTheWeek() {

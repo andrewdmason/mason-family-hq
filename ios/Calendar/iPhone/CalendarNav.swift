@@ -99,6 +99,8 @@ final class CalendarNav {
     var tripsOpen = false
     /// A trip being made from a suggestion on the band.
     var newTrip: Trip?
+    /// A suggested trip's page: what it's from, and the yes or no.
+    var suggestion: SuggestionRef?
     /// A change that didn't go through, to say so.
     var problem: String?
     /// What a long-press just hid, while its Undo is on offer.
@@ -153,6 +155,30 @@ final class CalendarNav {
         peek = nil
         let opened = store.board.opened(item)
         card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened))
+    }
+
+    /// An event from a trip's page or a suggestion's: those put away, then
+    /// off to its day with its card open.
+    func show(_ item: EventItem, in store: CalendarStore) {
+        trip = nil
+        tripsOpen = false
+        suggestion = nil
+        Task {
+            // A sheet can't open until the one before it has gone.
+            try? await Task.sleep(for: .milliseconds(450))
+            day = item.day
+            open(item, in: store)
+        }
+    }
+
+    /// A trip's page, from somewhere else (an event that's one of its
+    /// bookings): the event's card put away first.
+    func showTrip(_ id: UUID) {
+        card = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            trip = TripRef(id: id)
+        }
     }
 
     /// A new event, on `member`'s calendar until the card says otherwise.

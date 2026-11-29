@@ -1,15 +1,22 @@
 import SwiftUI
 import UIKit
 
-// Trips on the phone: the Trips list (the suitcase in the top bar), a trip's
-// page (what's still to book, day by day, its own list), and the forms for a
-// trip and its pieces. The band in the top bar is TripBand below. The rules
+// Trips on the phone: the Trips list (the suitcase in the top bar), with the
+// suggested ones among the trips; a trip's page (the plan: its bookings and
+// what's still to book, in order; its own list); a suggestion's page; and
+// the forms for a trip and its pieces. The band in the top bar is TripBand below. The rules
 // are Shared/Trips.swift; the words Shared/TripFormat.swift. The Mac's
 // version is Mac/TripViews.swift.
 
 /// A trip to open, as a sheet's item.
 struct TripRef: Identifiable, Hashable {
     let id: UUID
+}
+
+/// A suggested trip to open, as a sheet's item or a list's link.
+struct SuggestionRef: Identifiable, Hashable {
+    let key: String
+    var id: String { key }
 }
 
 /// A piece of a trip in its form: one being added or one already there.
@@ -42,32 +49,28 @@ struct TripBand: View {
             .padding(.horizontal, 12)
             .transition(.opacity)
         } else if let s = board.suggestions.first(where: { $0.trip.contains(day) }) {
-            HStack(spacing: 8) {
-                Image(systemName: "suitcase").foregroundStyle(CalendarStyle.accent)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("\(s.name)?").font(.subheadline.weight(.semibold))
-                    Text(s.reason).font(.caption).foregroundStyle(.secondary)
+            // A suggested trip: a tap opens its page, to see why and say yes or no.
+            Button {
+                nav.suggestion = SuggestionRef(key: s.key)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "suitcase").foregroundStyle(CalendarStyle.accent)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("\(s.name)?").font(.subheadline.weight(.semibold))
+                        Text("\(TripFormat.dates(s.start, s.end)) · Suggested").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "questionmark.circle").foregroundStyle(CalendarStyle.accent)
                 }
-                Spacer()
-                Button("Make a Trip") { nav.newTrip = s.trip.withSuggestion(s) }
-                    .buttonStyle(.glassProminent)
-                    .tint(CalendarStyle.olive)
-                    .controlSize(.small)
-                Button {
-                    store.dismiss(s) { nav.problem = $0 }
-                } label: {
-                    Image(systemName: "xmark").font(.caption.weight(.bold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(CalendarStyle.accent.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 }
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .accessibilityLabel("Not a trip")
+                .contentShape(.rect)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(CalendarStyle.accent.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            }
+            .buttonStyle(.plain)
             .padding(.horizontal, 12)
             .transition(.opacity)
         }
@@ -151,38 +154,13 @@ struct TripsSheet: View {
                         .foregroundStyle(.secondary)
                         .listRowBackground(Color.clear)
                 }
-                if !upcoming.isEmpty {
-                    Section("Coming up") {
-                        ForEach(upcoming) { view in
-                            NavigationLink(value: TripRef(id: view.id)) {
-                                TripListRow(view: view, today: today)
-                            }
-                        }
-                    }
-                }
-                if !board.suggestions.isEmpty {
-                    Section("Suggested") {
-                        ForEach(board.suggestions) { s in
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "suitcase").foregroundStyle(CalendarStyle.accent).frame(width: 26)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(s.name).font(.body.weight(.semibold))
-                                        Text("\(TripFormat.dates(s.start, s.end)) · \(s.reason)").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                HStack {
-                                    Button("Make a Trip") { making = s.trip.withSuggestion(s) }
-                                        .buttonStyle(.glassProminent)
-                                        .tint(CalendarStyle.olive)
-                                    Button("Not a Trip") { store.dismiss(s) { nav.problem = $0 } }
-                                        .buttonStyle(.glass)
-                                }
-                                .controlSize(.small)
-                                .padding(.leading, 36)
-                            }
-                            .padding(.vertical, 2)
-                        }
+                // Trips and suggested ones in one list, by when they start.
+                ForEach(listed(upcoming, board.suggestions)) { entry in
+                    switch entry {
+                    case .trip(let view):
+                        NavigationLink(value: TripRef(id: view.id)) { TripListRow(view: view, today: today) }
+                    case .suggestion(let s):
+                        NavigationLink(value: SuggestionRef(key: s.key)) { SuggestionListRow(suggestion: s) }
                     }
                 }
             }
@@ -191,6 +169,9 @@ struct TripsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: TripRef.self) { ref in
                 TripPage(id: ref.id, me: me)
+            }
+            .navigationDestination(for: SuggestionRef.self) { ref in
+                SuggestionPage(key: ref.key) { trip in making = trip }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -204,11 +185,160 @@ struct TripsSheet: View {
             }
             .sheet(item: $making) { trip in
                 TripForm(trip: trip, isNew: true) { made in
-                    path.append(TripRef(id: made.id))
+                    // In a suggestion's place, when it was made from one.
+                    path = [TripRef(id: made.id)]
                 }
             }
         }
         .presentationBackground { CalendarStyle.ground.opacity(0.82).background(.ultraThinMaterial) }
+    }
+}
+
+/// A trip in the list, or a suggested one.
+private enum TripEntry: Identifiable {
+    case trip(TripView)
+    case suggestion(TripSuggestion)
+
+    var id: String {
+        switch self {
+        case .trip(let view): view.id.uuidString
+        case .suggestion(let s): "suggested-\(s.key)"
+        }
+    }
+    var start: Day {
+        switch self {
+        case .trip(let view): view.trip.start
+        case .suggestion(let s): s.start
+        }
+    }
+}
+
+private func listed(_ trips: [TripView], _ suggestions: [TripSuggestion]) -> [TripEntry] {
+    (trips.map(TripEntry.trip) + suggestions.map(TripEntry.suggestion)).sorted { $0.start < $1.start }
+}
+
+/// A suggested trip among the trips: its name asked ("Kona?") beside an
+/// empty suitcase, when, and a ? where a trip has its status.
+private struct SuggestionListRow: View {
+    let suggestion: TripSuggestion
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "suitcase").foregroundStyle(CalendarStyle.accent).frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(suggestion.name)?").font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                Text("\(TripFormat.dates(suggestion.start, suggestion.end)) · Suggested").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "questionmark.circle").foregroundStyle(CalendarStyle.accent)
+        }
+    }
+}
+
+/// A suggested trip's page on its own, from the band.
+struct SuggestionSheet: View {
+    let key: String
+    @Environment(CalendarNav.self) private var nav
+
+    var body: some View {
+        NavigationStack {
+            SuggestionPage(key: key) { trip in
+                nav.suggestion = nil
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    nav.newTrip = trip
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { nav.suggestion = nil }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackground { CalendarStyle.ground.opacity(0.82).background(.ultraThinMaterial) }
+    }
+}
+
+/// A suggested trip: why it's suggested (the events it came from; a tap on
+/// one shows it on the calendar), who'd go, and the yes or no. "Make a
+/// Trip" hands its trip to `make`, which opens the form.
+struct SuggestionPage: View {
+    let key: String
+    let make: (Trip) -> Void
+    @Environment(CalendarStore.self) private var store
+    @Environment(CalendarNav.self) private var nav
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Group {
+            if let s = store.board.suggestions.first(where: { $0.key == key }) {
+                content(s)
+            } else {
+                ContentUnavailableView("Not suggested any more", systemImage: "suitcase")
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func content(_ s: TripSuggestion) -> some View {
+        let folded = store.board.items.filter { $0.foldedInto == s.key && !s.because.contains($0.id) }
+        let items = (s.because.compactMap { store.board.item($0) } + folded).sorted { $0.event.start < $1.event.start }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(s.name)?").font(.system(.largeTitle, design: .serif).weight(.semibold))
+                    Text("\(TripFormat.dates(s.start, s.end)) · \(s.trip.length) day\(s.trip.length == 1 ? "" : "s")")
+                        .foregroundStyle(.secondary)
+                    Text(s.reason).font(.subheadline)
+                    if !s.travelers.isEmpty {
+                        HStack(spacing: 8) {
+                            TripFaces(emails: s.travelers, size: 24)
+                            Text(ListFormatter.localizedString(byJoining: s.travelers.compactMap { store.board.member($0)?.firstName }))
+                                .font(.subheadline)
+                        }
+                    }
+                }
+                HStack(spacing: 10) {
+                    Button("Make a Trip") { make(s.trip.withSuggestion(s)) }
+                        .buttonStyle(.glassProminent)
+                        .tint(CalendarStyle.olive)
+                    Button("Not a Trip") {
+                        store.dismiss(s) { nav.problem = $0 }
+                        dismiss()
+                    }
+                    .buttonStyle(.glass)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("SUGGESTED FROM").font(.caption.weight(.bold)).foregroundStyle(.secondary).padding(.bottom, 4)
+                    if items.isEmpty {
+                        Text("The events it came from aren't on the calendar any more.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    ForEach(items) { item in
+                        Button { nav.show(item, in: store) } label: {
+                            HStack(spacing: 10) {
+                                Circle().fill(CalendarStyle.muted(item.color)).frame(width: 8, height: 8)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(item.event.title).font(.subheadline).lineLimit(1)
+                                    Text("\(TripFormat.day(item.day)) · \(item.event.allDay ? "all day" : TripFormat.time(item.event.start, in: item.zone ?? item.event.locationZone.flatMap(TimeZone.init(identifier:))))")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 6)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 40)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollContentBackground(.hidden)
     }
 }
 
@@ -310,21 +440,10 @@ struct TripPage: View {
 
     private func content(_ view: TripView) -> some View {
         let trip = view.trip
-        let days = (0..<trip.length).map { trip.start.adding(days: $0, in: CalendarRules.utc) }
         return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header(view)
-                toBook(view)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        sectionTitle("Day by day")
-                        Spacer()
-                        addMenu(trip)
-                    }
-                    ForEach(days, id: \.self) { day in
-                        DayBlockView(view: view, day: TripDay(view, day: day, board: store.board)) { piece = PieceDraft(piece: $0, isNew: false) }
-                    }
-                }
+                plan(view)
                 list(trip, view: view)
                 Button("Delete Trip", role: .destructive) { confirmDelete = true }
                     .padding(.top, 6)
@@ -363,6 +482,7 @@ struct TripPage: View {
                 Text(ListFormatter.localizedString(byJoining: trip.travelers.compactMap { store.board.member($0)?.firstName }))
                     .font(.subheadline)
             }
+            sameDays(view)
             if trip.contains(today) {
                 Label("Day \(trip.dayNumber(today)) of \(trip.length)", systemImage: "location.fill")
                     .font(.subheadline.weight(.semibold))
@@ -374,17 +494,60 @@ struct TripPage: View {
         }
     }
 
+    /// What's on the calendar over the trip's days and folded into its band
+    /// ("Spring Break (No School)"): a tap opens it.
     @ViewBuilder
-    private func toBook(_ view: TripView) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle(view.open.isEmpty ? "Booked" : "Still to book", count: view.open.isEmpty ? nil : view.open.count)
+    private func sameDays(_ view: TripView) -> some View {
+        let pieces = Set(view.trip.pieces.compactMap(\.eventID))
+        let folded = store.board.items.filter { $0.foldedInto == id.uuidString && !$0.tripStay && !pieces.contains($0.id) }
+        ForEach(folded) { item in
+            Button { nav.show(item, in: store) } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(CalendarStyle.muted(item.color)).frame(width: 8, height: 8)
+                    Text(item.event.title).font(.subheadline).lineLimit(1)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// The trip's bookings in order (the flight out, each hotel, a car, the
+    /// flight home) with what's still to book in its place among them, under
+    /// the day each starts. The day by day of everything else is the
+    /// calendar's to show.
+    private func plan(_ view: TripView) -> some View {
+        let trip = view.trip
+        let steps = TripPlanStep.steps(of: view)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                sectionTitle("The plan", count: view.open.isEmpty ? nil : view.toBook)
+                Spacer()
+                addMenu(trip)
+            }
             if view.open.isEmpty {
                 Label("Everyone has a way there, a bed every night and a way home.", systemImage: "checkmark.seal.fill")
                     .font(.subheadline)
                     .foregroundStyle(CalendarStyle.accent)
             }
-            ForEach(view.openGroups, id: \.first!.id) { group in
-                slotRow(group, view: view)
+            ForEach(Array(steps.enumerated()), id: \.element.id) { n, step in
+                if n == 0 || steps[n - 1].day != step.day {
+                    Text(TripFormat.day(step.day).uppercased())
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, n == 0 ? 2 : 8)
+                }
+                switch step.kind {
+                case .piece(let booking):
+                    // Planned but not booked: amber, as what's still to book is.
+                    PieceLine(piece: booking, trip: trip)
+                        .padding(12)
+                        .background(booking.booked ? CalendarStyle.card.opacity(0.7) : CalendarStyle.amber.opacity(0.11),
+                                    in: .rect(cornerRadius: 16, style: .continuous))
+                        .onTapGesture { piece = PieceDraft(piece: booking, isNew: false) }
+                case .gap(let slots):
+                    slotRow(slots, view: view)
+                }
             }
         }
     }
@@ -509,66 +672,6 @@ struct TripPage: View {
                     .background(CalendarStyle.amber, in: .capsule)
             }
         }
-    }
-}
-
-/// A day of the trip as a card: its bookings, the travelers' events, and
-/// where everyone sleeps that night.
-private struct DayBlockView: View {
-    let view: TripView
-    let day: TripDay
-    let open: (TripPiece) -> Void
-
-    var body: some View {
-        let trip = view.trip
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text(TripFormat.day(day.day)).font(.subheadline.weight(.semibold))
-                Text("Day \(trip.dayNumber(day.day))").font(.caption).foregroundStyle(.secondary)
-                if day.day == .today() {
-                    Text("Today").font(.caption2.weight(.bold)).foregroundStyle(CalendarStyle.now)
-                }
-                Spacer()
-                if let zone = view.zones.values.compactMap({ $0[day.day] }).first,
-                   let name = TripFormat.zoneName(zone, at: day.day.at(minutes: 12 * 60, in: CalendarRules.utc)) {
-                    Text(name).font(.caption2.weight(.medium)).foregroundStyle(CalendarStyle.accent)
-                }
-            }
-            ForEach(day.travel) { piece in PieceLine(piece: piece, trip: trip).onTapGesture { open(piece) } }
-            ForEach(day.events.prefix(6)) { item in
-                HStack(spacing: 8) {
-                    Circle().fill(CalendarStyle.muted(item.color)).frame(width: 7, height: 7).frame(width: 26)
-                    Text(item.event.allDay ? "All day" : TripFormat.time(item.event.start, in: item.zone ?? .current))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 64, alignment: .leading)
-                    Text(item.event.title).font(.subheadline).lineLimit(1)
-                }
-            }
-            if !day.isLast {
-                if day.tonight.isEmpty {
-                    Label("Tonight: nowhere yet", systemImage: "bed.double")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(CalendarStyle.amber)
-                } else {
-                    ForEach(day.tonight) { stay in
-                        if day.checkIns.contains(stay) {
-                            PieceLine(piece: stay, trip: trip).onTapGesture { open(stay) }
-                        } else {
-                            HStack(spacing: 8) {
-                                Image(systemName: "bed.double").font(.caption).foregroundStyle(.secondary).frame(width: 26)
-                                Text("Tonight: \(stay.displayTitle)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                                if !stay.booked { Text("not booked").font(.caption.weight(.semibold)).foregroundStyle(CalendarStyle.amber) }
-                            }
-                            .contentShape(.rect)
-                            .onTapGesture { open(stay) }
-                        }
-                    }
-                }
-            }
-        }
-        .padding(12)
-        .background(CalendarStyle.card.opacity(0.7), in: .rect(cornerRadius: 16, style: .continuous))
     }
 }
 

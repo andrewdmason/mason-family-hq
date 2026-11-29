@@ -113,7 +113,7 @@ struct CalendarScreen: View {
             .padding(.bottom, 4)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { nav.screenHeight = $0 }
-        .modifier(ConvertAlert(active: nav.card == nil && !nav.showSettings && nav.trip == nil && !nav.tripsOpen && nav.newTrip == nil))
+        .modifier(ConvertAlert(active: nav.card == nil && !nav.showSettings && nav.trip == nil && !nav.tripsOpen && nav.newTrip == nil && nav.suggestion == nil))
         .environment(nav)
         .animation(.snappy, value: nav.peek)
         .animation(.snappy, value: nav.problem)
@@ -130,6 +130,9 @@ struct CalendarScreen: View {
         }
         .sheet(isPresented: $nav.tripsOpen) {
             TripsSheet(me: me).environment(nav)
+        }
+        .sheet(item: $nav.suggestion) { ref in
+            SuggestionSheet(key: ref.key).environment(nav)
         }
         .sheet(item: $nav.newTrip) { trip in
             TripForm(trip: trip, isNew: true) { made in
