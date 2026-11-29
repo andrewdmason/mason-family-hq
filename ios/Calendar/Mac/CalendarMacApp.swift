@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         model.showWindow = { [weak self] in self?.showWindow() }
         model.showSettings = { [weak self] in self?.showSettings() }
+        model.newEvent = { [weak self] in self?.newEvent() }
         model.quitCompletely = { [weak self] in self?.quitCompletely() }
         let applet = AppletController(model: model)
         model.hideApplet = { [weak applet] in applet?.hide() }

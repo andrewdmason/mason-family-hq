@@ -308,6 +308,8 @@ final class AppModel {
     /// What the app delegate does for the views.
     @ObservationIgnored var showWindow: () -> Void = {}
     @ObservationIgnored var showSettings: () -> Void = {}
+    /// A new event's card in the window, as File ▸ New Event does.
+    @ObservationIgnored var newEvent: () -> Void = {}
     @ObservationIgnored var hideApplet: () -> Void = {}
     /// Put the applet away, unless its card has changes to ask about first.
     @ObservationIgnored var dismissApplet: () -> Void = {}
