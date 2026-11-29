@@ -133,6 +133,8 @@ private struct TripDialog: View {
             PieceEditor(edit: edit, close: window.closeTripDialog).id(edit.id)
         } else if let id = window.attaching {
             AttachSheet(tripID: id, close: window.closeTripDialog)
+        } else if let subject = window.iconFor {
+            IconDialog(subject: subject, close: window.closeTripDialog)
         }
     }
 }
@@ -374,7 +376,7 @@ private struct TripBand: View {
                     // It started in an earlier week: ‹ goes back to its first day.
                     BackToStart(start: trip.start, mine: mine)
                 }
-                Image(systemName: "suitcase.fill").font(.system(size: 10, weight: .semibold))
+                Image(systemName: store.icon(of: trip)?.symbol ?? Icons.tripSymbol).font(.system(size: 10, weight: .semibold))
                 Text(trip.name).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
                 // The day it is on the trip.
                 if trip.contains(today), days.contains(today), width > 220 {
@@ -705,7 +707,7 @@ struct TripRow: View {
     var body: some View {
         let trip = view.trip
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "suitcase.fill").foregroundStyle(CalendarStyle.olive).frame(width: 18).padding(.top, 1)
+            IconWell(subject: .trip(trip.id), symbol: Icons.icon(of: trip)?.symbol ?? Icons.tripSymbol).padding(.top, 1)
             VStack(alignment: .leading, spacing: 1) {
                 Text(trip.name.isEmpty ? "Untitled trip" : trip.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
@@ -806,6 +808,10 @@ private struct TripFields: View {
                 TextField("Costa Rica, Manteca tournament…", text: $trip.name)
                     .textFieldStyle(.glass)
                     .font(.system(size: 15))
+            }
+            GridRow {
+                Text("Icon").foregroundStyle(.secondary)
+                TripIconField(trip: $trip)
             }
             GridRow {
                 Text("Days").foregroundStyle(.secondary)

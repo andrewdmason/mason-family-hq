@@ -139,6 +139,8 @@ struct Trip: Identifiable, Hashable, Codable, Sendable {
     var travelers: [String]
     var notes: String?
     var createdBy: String?
+    /// The icon picked for it (`Icons`), nil for the guess from its name.
+    var icon: String?
     var pieces: [TripPiece] = []
     var items: [TripItem] = []
 
@@ -167,6 +169,9 @@ enum TripRows {
         var traveler_emails: [String]
         var notes: String?
         var created_by_email: String?
+        /// Left out when nil, so a row is sent before migration 00235 adds
+        /// the column; `CalendarStore.setIcon` clears one.
+        var icon: String?
 
         init(_ trip: Trip) {
             id = trip.id
@@ -176,17 +181,18 @@ enum TripRows {
             traveler_emails = trip.travelers
             notes = trip.notes
             created_by_email = trip.createdBy
+            icon = trip.icon
         }
 
         var trip: Trip? {
             guard let start = Day(iso: start_date), let end = Day(iso: end_date) else { return nil }
             return Trip(
                 id: id, name: name, start: start, end: end, travelers: traveler_emails.map { $0.lowercased() },
-                notes: notes, createdBy: created_by_email
+                notes: notes, createdBy: created_by_email, icon: icon
             )
         }
 
-        static let columns = "id, name, start_date, end_date, traveler_emails, notes, created_by_email"
+        static let columns = "id, name, start_date, end_date, traveler_emails, notes, created_by_email, icon"
     }
 
     struct PieceRow: Codable {

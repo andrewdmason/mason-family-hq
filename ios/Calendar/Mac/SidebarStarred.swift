@@ -73,7 +73,8 @@ struct SidebarStarred: View {
 }
 
 /// A trip in the list, as the Trips list had it: what's still to book on
-/// the right. A click goes to its first day and opens its card off the row.
+/// the right. A click goes to its first day and opens its card off the row;
+/// one on its icon picks another.
 private struct StarredTripRow: View {
     let view: TripView
     let today: Day
@@ -82,12 +83,12 @@ private struct StarredTripRow: View {
     var body: some View {
         let subject = TripCardRequest.Subject.trip(view.id)
         let anchor = TripAnchor.row(subject)
-        Button { open(subject, anchor) } label: {
-            TripRow(view: view, today: today, selected: model.window.tripCard?.subject == subject)
-        }
-        .buttonStyle(.plain)
-        .contextMenu { TripMenu(view: view, anchor: anchor) }
-        .tripCard(anchor, edge: .trailing)
+        TripRow(view: view, today: today, selected: model.window.tripCard?.subject == subject)
+            .onTapGesture { open(subject, anchor) }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { open(subject, anchor) }
+            .contextMenu { TripMenu(view: view, anchor: anchor) }
+            .tripCard(anchor, edge: .trailing)
     }
 
     /// Off to its first day, with its card open off the row; a second click
@@ -103,8 +104,9 @@ private struct StarredTripRow: View {
     }
 }
 
-/// A starred event: a star for your own, the face of whoever's it is for
-/// someone else's, the words, then the day and how long until.
+/// A starred event: its icon (a click picks another), the words, then the
+/// day and how long until, and the face of whoever's it is at the right
+/// when it isn't yours.
 private struct StarredEventRow: View {
     let item: EventItem
     let today: Day
@@ -118,20 +120,17 @@ private struct StarredEventRow: View {
         let selected = window.card?.itemID == item.id && window.cardAnchor == anchor
         let mine = item.event.memberEmail == model.me
         HStack(alignment: .top, spacing: 8) {
-            Group {
-                if mine {
-                    Image(systemName: "star.fill").foregroundStyle(CalendarStyle.olive)
-                } else {
-                    Avatar(member: store.board.member(item.event.memberEmail), size: 18)
-                }
-            }
-            .frame(width: 18)
-            .padding(.top, 1)
+            IconWell(subject: .event(item), symbol: store.icon(of: item)?.symbol ?? Icons.eventSymbol)
+                .padding(.top, 1)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Text(when).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
+            if !mine {
+                Avatar(member: store.board.member(item.event.memberEmail), size: 16)
+                    .padding(.top, 2)
+            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)

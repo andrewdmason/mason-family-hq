@@ -411,6 +411,9 @@ struct CalendarSnapshot: Codable, Sendable {
     var keeps: [ConflictKeep] = []
     /// What the signed-in member has starred, and said about trips.
     var stars: [EventStar] = []
+    /// The icons picked for events, the family's: the event's name (as a
+    /// star names it) → the icon's id.
+    var eventIcons: [String: String] = [:]
     var fetchedAt: Date?
 }
 
@@ -430,6 +433,7 @@ extension CalendarSnapshot {
         tripDismissals = (try? c.decodeIfPresent([String].self, forKey: .tripDismissals)) ?? []
         keeps = (try? c.decodeIfPresent([ConflictKeep].self, forKey: .keeps)) ?? []
         stars = (try? c.decodeIfPresent([EventStar].self, forKey: .stars)) ?? []
+        eventIcons = (try? c.decodeIfPresent([String: String].self, forKey: .eventIcons)) ?? [:]
         fetchedAt = try c.decodeIfPresent(Date.self, forKey: .fetchedAt)
     }
 }
