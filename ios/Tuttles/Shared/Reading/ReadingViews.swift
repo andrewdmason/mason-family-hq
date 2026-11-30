@@ -291,6 +291,8 @@ struct ReadingSessionView: View {
                 if marked || (attempt.answered == 0 && attempt.marks.isEmpty) { close() } else { leaving = true }
             } label: {
                 Image(systemName: "xmark").font(.subheadline.weight(.semibold)).frame(width: 40, height: 40)
+                    // A plain button only takes clicks on what's drawn: the whole circle, not just the cross.
+                    .contentShape(.circle)
             }
             .buttonStyle(.plain)
             .readingGlass(in: .circle, interactive: true, flat: plain)
@@ -366,7 +368,9 @@ struct ReadingSessionView: View {
                     .lineLimit(2)
                 Spacer(minLength: 0)
                 if !attempt.marks.isEmpty {
-                    Button("Clear") { attempt.clearMarks() }
+                    Button { attempt.clearMarks() } label: {
+                        Text("Clear").padding(.horizontal, 8).padding(.vertical, 6).contentShape(.rect)
+                    }
                         .buttonStyle(.plain)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
