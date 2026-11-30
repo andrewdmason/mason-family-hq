@@ -826,7 +826,8 @@ enum HouseTownProps {
         let stem = c("4f9a45"), leaf = c("5fae52")
         let tall: Float = full ? 0.95 : 0.55
         bar(n, .zero, V(0, tall, 0), full ? 0.024 : 0.018, stem, segments: 8)
-        for (i, h) in (full ? [Float(0.22), 0.42, 0.6, 0.76] : [0.16, 0.3, 0.42]).enumerated() {
+        let heights: [Float] = full ? [0.22, 0.42, 0.6, 0.76] : [0.16, 0.3, 0.42]
+        for (i, h) in heights.enumerated() {
             let side: Float = i % 2 == 0 ? -1 : 1, reach: Float = full ? 0.24 : 0.16
             blade(n, V(0, h, 0), V(side * reach, h + 0.04, Float(i % 3) * 0.05 - 0.04), reach * 0.6, leaf, thick: 0.014)
         }

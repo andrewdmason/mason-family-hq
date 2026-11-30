@@ -316,10 +316,15 @@ final class HouseWalkabout {
     /// Where a house's plots are, in the town: two either side of its front path. One with something built on it isn't there.
     private func plots(of key: String) -> [(n: Int, at: SIMD2<Float>)] {
         guard let door = stage.door(of: key) else { return [] }
-        return (0..<HouseGarden.plots).compactMap { n in
-            let p = door.at + door.out * (2.5 + Float(n % 2) * 1.15) + door.side * (n < 2 ? -1.15 : 1.15)
-            return stage.open(p) ? (n, p) : nil
+        var out: [(n: Int, at: SIMD2<Float>)] = []
+        for n in 0..<HouseGarden.plots {
+            // Two rows out from the door, the first two plots on one side of the path and the others on the other.
+            let along: Float = 2.5 + Float(n % 2) * 1.15
+            let across: Float = n < 2 ? -1.15 : 1.15
+            let p: SIMD2<Float> = door.at + door.out * along + door.side * across
+            if stage.open(p) { out.append((n, p)) }
         }
+        return out
     }
 
     /// The days somebody else has watered a plot that its owner's house hasn't heard of yet, and who did.
@@ -555,7 +560,8 @@ final class HouseWalkabout {
             let opened = seen(event, at: key)
             if !opened {
                 guard waiting < 5 else { continue }
-                let at = door.at - door.out * 0.95 + door.side * (1.05 + 0.6 * Float(waiting))
+                let along: Float = 1.05 + 0.6 * Float(waiting)
+                let at: SIMD2<Float> = door.at - door.out * Float(0.95) + door.side * along
                 waiting += 1
                 let wraps = ["parcel", "parcel:blue", "parcel:green", "parcel:gold"]
                 let model = event.kind == "note" ? "letter" : wraps[Int(HouseFinds.seed(event.id, "wrap") % UInt64(wraps.count))]
@@ -567,7 +573,8 @@ final class HouseWalkabout {
                 }
             } else if let item = event.data.item, item.hasPrefix("keep:"), event.age(on: today) <= Self.keeps, shown < 3,
                       let keepsake = Self.keepsakes.first(where: { "keep:\($0.id)" == item }) {
-                let at = door.at - door.out * 0.95 - door.side * (1.05 + 0.65 * Float(shown))
+                let along: Float = 1.05 + 0.65 * Float(shown)
+                let at: SIMD2<Float> = door.at - door.out * Float(0.95) - door.side * along
                 shown += 1
                 props.append(HouseProp(key: "keep:\(event.id)", model: keepsake.model, at: ground(at), yaw: facing))
             }
@@ -576,8 +583,9 @@ final class HouseWalkabout {
         for event in town.events(to: key, kind: "surprise") where event.age(on: today) <= Self.keeps && !seen(event, at: key) {
             guard let what = event.data.what, let surprise = Self.surprises.first(where: { $0.id == what }) else { continue }
             let sideways: Float = what == "gnomes" ? -3.7 : 3.7
-            var at = door.at + door.out * (what == "ducks" ? 4.6 : 2.6) + door.side * sideways
-            if !stage.open(at) { at += door.out * 2.5 }
+            let out: Float = what == "ducks" ? 4.6 : 2.6
+            var at: SIMD2<Float> = door.at + door.out * out + door.side * sideways
+            if !stage.open(at) { at += door.out * Float(2.5) }
             props.append(HouseProp(key: "shoo:\(event.id)", model: what, at: ground(at, what == "ducks" ? 0.06 : 0), yaw: facing, pops: true))
             if atHome {
                 targets.append(HouseTarget(id: "shoo:\(event.id)", at: ground(at), label: "\(surprise.shoo) (from \(name(of: event.from)))", reach: 2.4, symbol: "hand.wave.fill"))
@@ -632,20 +640,27 @@ final class HouseWalkabout {
     func presents(for key: String) -> [(room: HouseRoom, items: [(spot: HouseSpot, item: HouseItem)])] {
         guard key != HouseTown.parentsID, let state = people.first(where: { $0.home == key })?.state else { return [] }
         let given = Set(town.events(to: key, kind: "gift").compactMap(\.data.item))
-        return HouseCatalog.everything.filter { state.has(room: $0.id) }.compactMap { room in
-            let items = room.spots.flatMap { spot in
-                spot.items.filter { $0.coins > 0 && $0.gems == 0 && !state.owns($0) && !given.contains($0.id) }.map { (spot, $0) }
+        var out: [(room: HouseRoom, items: [(spot: HouseSpot, item: HouseItem)])] = []
+        for room in HouseCatalog.everything where state.has(room: room.id) {
+            var items: [(spot: HouseSpot, item: HouseItem)] = []
+            for spot in room.spots {
+                for item in spot.items where item.coins > 0 && item.gems == 0 && !state.owns(item) && !given.contains(item.id) {
+                    items.append((spot, item))
+                }
             }
-            return items.isEmpty ? nil : (room, items)
+            if !items.isEmpty { out.append((room, items)) }
         }
+        return out
     }
 
     /// The finds they're carrying, to give away.
     var carriedFinds: [(kind: HouseFinds.Kind, count: Int)] {
-        HouseFinds.kinds.compactMap { kind in
+        var out: [(kind: HouseFinds.Kind, count: Int)] = []
+        for kind in HouseFinds.kinds {
             let n = house.state.carrying("find:\(kind.id)")
-            return n > 0 ? (kind, n) : nil
+            if n > 0 { out.append((kind, n)) }
         }
+        return out
     }
 
     /// Whether they've left a surprise at a house today already: one a day for each.

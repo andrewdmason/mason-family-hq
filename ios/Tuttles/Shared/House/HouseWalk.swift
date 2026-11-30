@@ -96,8 +96,10 @@ struct HouseGround {
         // The stairs, on the ground floor: a block along the hall's wall.
         if let flight = b.flightPath, b.all[HouseLayout.landing] != nil {
             let foot = origin + SIMD2(flight.foot.x, flight.foot.z), head = origin + SIMD2(flight.head.x, flight.head.z)
-            let along = simd_normalize(foot - head), across = SIMD2(-along.y, along.x) * 0.46
-            let corners = [head + along * 0.2 + across, head + along * 0.2 - across, foot - along * 0.45 + across, foot - along * 0.45 - across]
+            let along: SIMD2<Float> = simd_normalize(foot - head)
+            let across: SIMD2<Float> = SIMD2(-along.y, along.x) * Float(0.46)
+            let top: SIMD2<Float> = head + along * Float(0.2), bottom: SIMD2<Float> = foot - along * Float(0.45)
+            let corners: [SIMD2<Float>] = [top + across, top - across, bottom + across, bottom - across]
             let lo = corners.reduce(corners[0]) { simd_min($0, $1) }, hi = corners.reduce(corners[0]) { simd_max($0, $1) }
             out[0, default: Storey()].boxes.append(Box(lo: lo, hi: hi))
         }

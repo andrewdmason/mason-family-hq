@@ -1141,7 +1141,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             let sign = HouseProps.sign([name])
             sign.enumerateHierarchy { node, _ in node.geometry?.materials.forEach { $0.lightingModel = .constant } }
             sign.simdScale = SIMD3(repeating: 0.36)
-            sign.simdPosition = SIMD3(0, (grown ? 1.5 : 1.25) + 0.55, 0)
+            let over: Float = (grown ? 1.5 : 1.25) + 0.55
+            sign.simdPosition = SIMD3(0, over, 0)
             sign.constraints = [SCNBillboardConstraint()]
             sign.castsShadow = false
             sign.renderingOrder = 90
