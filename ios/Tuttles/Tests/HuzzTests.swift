@@ -94,6 +94,111 @@ final class HuzzTests: XCTestCase {
         XCTAssertGreaterThan(into.y, HouseBay.block.hi.y)
     }
 
+    func testTheFrontDoorOpensOntoOneBigRoom() {
+        var ground = HouseGround()
+        (ground.posts, ground.boxes) = (HouseTown.ground.posts, HouseTown.ground.boxes)
+        // In at the front door from the porch, and on into the room.
+        var at = SIMD2<Float>(HouseBay.door.x, HouseBay.porch.hi.y - 1)
+        for _ in 0..<60 { at = ground.settle(at + SIMD2(0, -0.1), from: at, house: nil, floor: 0) }
+        XCTAssertTrue(HouseBay.block.holds(at), "stopped at \(at)")
+        XCTAssertLessThan(at.y, HouseBay.block.hi.y - 2)
+        // Not through the wall either side of it, nor through the back wall once inside.
+        for dx: Float in [-2.5, 2.5] {
+            var beside = SIMD2<Float>(HouseBay.door.x + dx, HouseBay.porch.hi.y - 1)
+            for _ in 0..<60 { beside = ground.settle(beside + SIMD2(0, -0.1), from: beside, house: nil, floor: 0) }
+            XCTAssertGreaterThan(beside.y, HouseBay.block.hi.y - 0.1, "walked through the front wall at \(beside)")
+        }
+        var back = SIMD2<Float>(-128.9, -44)
+        for _ in 0..<80 { back = ground.settle(back + SIMD2(-0.1, -0.1), from: back, house: nil, floor: 0) }
+        XCTAssertTrue(HouseBay.block.holds(back))
+        // Its floor is level with the porch; the walls are the house's own footprint, with the doorway left out.
+        XCTAssertEqual(HouseTown.platforms.first { $0.box.holds(at) }?.high, HouseBay.deckHigh)
+        XCTAssertEqual(HouseBay.walls.filter { $0.side == "s" }.count, 2)
+        XCTAssertFalse(HouseBay.walls.contains { $0.box.holds(HouseBay.door) })
+        // Nothing indoors stands outside the walls, or in the doorway; and everything there is to look at can be got to.
+        for box in HouseBay.furniture {
+            XCTAssertTrue(HouseBay.block.holds(box.lo) && HouseBay.block.holds(box.hi), "\(box)")
+            XCTAssertFalse(box.holds(SIMD2(HouseBay.door.x, HouseBay.block.hi.y - 1), by: 0.4), "\(box) is in the doorway")
+        }
+        for look in HouseBay.looks {
+            XCTAssertTrue(HouseBay.block.holds(look.at), look.id)
+            XCTAssertEqual(ground.settle(look.at, from: look.at, house: nil, floor: 0), look.at, "\(look.id) is in something")
+        }
+        // The house as it's built: all there from outside, and with somebody in it the top's off and the walls
+        // between them and the camera are down.
+        let stage = HouseStage()
+        stage.setAspect(1.6)
+        stage.show([HouseShown(kid: "me", name: "Oscar", mine: true, state: HouseState(), look: .oscar)])
+        stage.setPlayer(look: .oscar, name: "Oscar", home: "me")
+        XCTAssertEqual(stage.huzzCut, [])
+        XCTAssertFalse(stage.huzzOpen)
+        stage.warp(to: SIMD2(-128, -42))
+        stage.steer(SIMD2(0, 1))
+        for _ in 0..<10 { stage.tick(1.0 / 60) }
+        stage.steer(.zero)
+        let opened = expectation(description: "the house opens")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { opened.fulfill() }
+        wait(for: [opened], timeout: 2)
+        XCTAssertTrue(stage.huzzOpen)
+        // (Seen from the south-east: the south and the east walls.)
+        XCTAssertEqual(stage.huzzCut, ["e", "s"])
+        stage.warp(to: SIMD2(-116, -24))
+        stage.steer(SIMD2(0, -1))
+        for _ in 0..<10 { stage.tick(1.0 / 60) }
+        stage.steer(.zero)
+        let shut = expectation(description: "the house shuts")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { shut.fulfill() }
+        wait(for: [shut], timeout: 2)
+        XCTAssertFalse(stage.huzzOpen)
+        XCTAssertEqual(stage.huzzCut, [])
+    }
+
+    func testThereAreThingsIndoorsToLookAt() {
+        let (walk, stage, _) = walking()
+        for look in HouseBay.looks {
+            XCTAssertTrue(stage.usable.contains { $0.id == "huzz:look:\(look.id)" && $0.label == look.label }, look.id)
+            walk.said = nil
+            walk.huzz.use("look:\(look.id)")
+            XCTAssertFalse(walk.said?.text.isEmpty ?? true, look.id)
+        }
+        // The fridge has everybody's job for the day on it.
+        walk.huzz.use("look:fridge")
+        for girl in HuzzHouse.girls { XCTAssertTrue(walk.said?.text.contains(girl.name) ?? false, girl.name) }
+    }
+
+    func testThePartysPiecesAreSoundAndTheTownsAreAsTheyWere() {
+        let party = HouseMusicScore.pieces.filter { $0.bands.contains(.party) }
+        XCTAssertEqual(party.count, 3)
+        XCTAssertTrue(party.allSatisfy { $0.bands == [.party] && $0.bpm >= 110 })
+        // No hour of the day is a party: the town's own music never picks one of them.
+        for hour in 0..<24 { XCTAssertNotEqual(HouseMusicScore.Band.at(hour: Double(hour)), .party) }
+        for band in [HouseMusicScore.Band.day, .evening, .night] { XCTAssertFalse(HouseMusicScore.pieces.filter { $0.bands.contains(band) }.isEmpty) }
+        for piece in party {
+            // Every chord and every note of the tune reads, and each tune is as long as the chords under it.
+            for (name, section) in piece.sections {
+                let chords = piece.chords(section.chords)
+                XCTAssertEqual(chords.wrong, [], "\(piece.name) \(name)")
+                guard !section.lead.isEmpty else { continue }
+                let tune = piece.tune(section.lead)
+                XCTAssertEqual(tune.wrong, [], "\(piece.name) \(name)")
+                XCTAssertEqual(tune.beats, chords.beats, accuracy: 0.001, "\(piece.name) \(name)")
+            }
+            for part in piece.form {
+                XCTAssertNotNil(piece.sections[part.section], "\(piece.name): no section \(part.section)")
+                XCTAssertNotNil(piece.grooves[part.groove], "\(piece.name): no groove \(part.groove)")
+            }
+            // It has a kick, a clap and a hat in it, and comes out as sound: not silence, and not clipped.
+            let voices = Set(piece.notes().map(\.voice))
+            XCTAssertTrue(voices.isSuperset(of: [.kick, .clap, .hat, .bass]), "\(piece.name): \(voices)")
+            let sound = HouseSynth.render(piece)
+            XCTAssertGreaterThan(sound.left.count, Int(HouseSynth.rate) * 20, piece.name)
+            let peak = max(sound.left.map(abs).max() ?? 0, sound.right.map(abs).max() ?? 0)
+            XCTAssertGreaterThan(peak, 0.2, piece.name)
+            XCTAssertLessThanOrEqual(peak, 1.0, piece.name)
+            XCTAssertFalse(sound.left.contains { $0.isNaN }, piece.name)
+        }
+    }
+
     func testTheHillsKeepOffTheBay() {
         XCTAssertFalse(HouseBay.hill(at: SIMD2(-150, -40), radius: 30))
         XCTAssertFalse(HouseBay.hill(at: SIMD2(-100, -10), radius: 30), "a hill on Bay Rd")
@@ -219,7 +324,8 @@ final class HuzzTests: XCTestCase {
             let floor = HouseBay.platforms.first { $0.box.holds(spot.at) }?.high ?? 0
             if key != "terrace" {
                 XCTAssertEqual(spot.high, floor, accuracy: 0.01, "\(key) isn't standing on what's there")
-                XCTAssertFalse(HouseBay.block.holds(spot.at) || HouseBay.wing.holds(spot.at), "\(key) is inside the house")
+                XCTAssertFalse(HouseBay.wing.holds(spot.at), "\(key) is in the sun room, which is shut")
+                XCTAssertFalse(ground.boxes.contains { $0.holds(spot.at, by: 0.1) }, "\(key) is in a wall, or the furniture")
                 XCTAssertFalse(ground.posts.contains { simd_distance($0.at, spot.at) < $0.radius + 0.2 }, "\(key) is in something")
             }
             // Somebody on foot can get within reach of each: there's somewhere to stand within two metres of it.
@@ -602,8 +708,10 @@ final class HuzzTests: XCTestCase {
         // At night there's a door to knock at, and two of them still up.
         HuzzDesk.forced = 23
         walk.refresh()
-        XCTAssertEqual(stage.huzz.out, ["luna", "zadie"])
-        XCTAssertTrue(stage.usable.contains { $0.id == "huzz:knock" })
+        // (And Nana, sat up indoors in her chair by the door.)
+        XCTAssertEqual(stage.huzz.out, ["luna", "nana", "zadie"])
+        XCTAssertTrue(stage.usable.contains { $0.id == "huzz:knock" && $0.label == "Talk to Nana Huzz" })
+        XCTAssertTrue(HouseBay.block.holds(HuzzHouse.spots["chair"]!.at))
         XCTAssertFalse(stage.usable.contains { $0.id == "huzz:nana" })
         walk.huzz.use("knock")
         XCTAssertEqual(walk.said?.who, "Nana Huzz")
@@ -685,6 +793,65 @@ final class HuzzTests: XCTestCase {
         XCTAssertFalse(desk.canTalk("wren"))
         XCTAssertNotEqual(desk.talkKind("wren"), "say")
         XCTAssertEqual(house.state.hearts.bond("wren").talks, [])
+    }
+
+    func testEveryWordHasASceneThatsAConversation() {
+        let all = HuzzScenes.all
+        XCTAssertEqual(all.count, 1000, "five hundred words a level, a scene each")
+        let girls = Set(HuzzHouse.girls.map(\.id))
+        for (id, scene) in all {
+            XCTAssertTrue(id.hasPrefix("w:"), id)
+            XCTAssertEqual(scene.id, id)
+            // Three different things to say back: one right, and two that take the word for two different things.
+            let says = [scene.right.say] + scene.wrong.map(\.say)
+            XCTAssertEqual(Set(says).count, 3, id)
+            XCTAssertNil(scene.right.took, id)
+            XCTAssertEqual(Set(scene.wrong.compactMap(\.took)).count, 2, id)
+            for text in [scene.line, scene.right.back] + says + scene.wrong.map(\.back) {
+                XCTAssertFalse(text.trimmingCharacters(in: .whitespaces).isEmpty || text.contains("{") || text.contains("}"), id)
+            }
+            // Nobody's asked what anything means, and nobody says.
+            XCTAssertFalse(scene.line.lowercased().contains("what does") && scene.line.lowercased().contains("mean"), id)
+            // Whoever's named in it doesn't say it; that leaves most of them who can.
+            XCTAssertTrue(Set(scene.about).isSubset(of: girls), "\(id): \(scene.about)")
+            XCTAssertGreaterThanOrEqual(girls.filter { scene.said(by: $0) }.count, 6, id)
+            for girl in scene.about { XCTAssertNil(HuzzScenes.scene(for: id, said: girl)) }
+        }
+    }
+
+    func testATalkOpensWithHerScene() throws {
+        let (walk, _, _) = walking()
+        let desk = walk.huzz, house = HouseStore.shared
+        // A word of his there's a scene for that Priya can say.
+        let scene = try XCTUnwrap(HuzzScenes.all.values.sorted { $0.id < $1.id }.first { $0.said(by: "priya") })
+        var word = HuzzWord(word: String(scene.id.dropFirst(2)), meaning: "What it means.")
+        word.id = scene.id
+        walk.vocab = [word]
+        desk.use("priya")
+        desk.talk()
+        // She says her line, as it's written: nothing about which word, and nothing about what it means.
+        XCTAssertEqual(desk.card?.text, scene.line)
+        XCTAssertNil(desk.card?.note)
+        XCTAssertEqual(Set(desk.card?.replies.map(\.text) ?? []), Set([scene.right.say] + scene.wrong.map(\.say)))
+        // The one that shows he understood: she answers it, and goes on talking.
+        desk.reply(try XCTUnwrap(desk.card?.replies.first { $0.text == scene.right.say }).id)
+        XCTAssertEqual(desk.card?.text, scene.right.back)
+        XCTAssertEqual(desk.card?.gained, HuzzRules.wordRight)
+        XCTAssertEqual(house.state.hearts.bond("priya").known, [word.word])
+        XCTAssertEqual(desk.talkKind("priya"), "talk")
+        // With Wren, one of the others: what she says to it, and that's the talk for the day.
+        guard let other = HuzzScenes.all.values.sorted(by: { $0.id < $1.id }).first(where: { $0.said(by: "wren") }) else { return }
+        var second = HuzzWord(word: String(other.id.dropFirst(2)), meaning: "What it means.")
+        second.id = other.id
+        walk.vocab = [second]
+        desk.use("wren")
+        desk.talk()
+        XCTAssertEqual(desk.card?.text, other.line)
+        desk.reply(try XCTUnwrap(desk.card?.replies.first { $0.text == other.wrong[0].say }).id)
+        XCTAssertTrue(desk.card?.text.contains(other.wrong[0].back) ?? false, desk.card?.text ?? "")
+        XCTAssertEqual(house.state.hearts.bond("wren").points, 0, "nothing to lose yet")
+        XCTAssertEqual(house.state.hearts.bond("wren").words, 0)
+        XCTAssertFalse(desk.canTalk("wren"))
     }
 
     func testAPresentSheLovesBringsANoteTheNextDay() throws {

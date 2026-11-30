@@ -172,8 +172,12 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     private var outNames: Set<String> = []
     /// Where the pets live: "Charlie" and "Pippy" to the house each is at.
     private var petHomes: [String: String] = [:]
-    /// How far off the camera goes with them from.
-    static let strolling: Float = 25
+    /// How far off the camera goes with them from: far enough to see where they're going. (It was 25, which took
+    /// in ten metres across; Andrew, 2026-11-30: "the default zoom level when I start walking around feels too close".)
+    static let strolling: Float = 44
+
+    /// How many dots across the sun's shadow map is.
+    private static let shadowMap: Float = 2048
 
     /// The corner the town's first seen from: the south-east, a little round to the south.
     static let corner: Float = 0.68
@@ -240,12 +244,14 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             l.type = .directional
             l.castsShadow = true
             l.shadowMode = .forward
-            l.shadowMapSize = CGSize(width: 2048, height: 2048)
+            l.shadowMapSize = CGSize(width: CGFloat(Self.shadowMap), height: CGFloat(Self.shadowMap))
             l.shadowSampleCount = 16
             l.shadowRadius = 3
-            l.automaticallyAdjustsShadowProjection = true
-            l.shadowCascadeCount = 4
-            l.shadowCascadeSplittingFactor = 0.5
+            // One shadow map, laid over what the camera's on and kept still against the ground (`place`). Left to
+            // fit itself to the view in four parts, as it was, a tree's shadow came and went as whoever was walking
+            // moved: each step moved the parts, and a small shadow on the edge of two fell out of both.
+            l.automaticallyAdjustsShadowProjection = false
+            l.shadowCascadeCount = 1
             l.shadowBias = 1
             sun.light = l
             scene.rootNode.addChildNode(sun)
@@ -468,6 +474,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         let home = open.flatMap { built[$0] }
         life.move(into: home)
         lock.lock(); lifeFloor = home?.showing; openNow = open; lock.unlock()
+        // (Which of the Huzz House's walls are in the way goes by where it's seen from, too.)
+        if huzzOpen { showHuzz(animated: animated) }
         tidy()
     }
 
@@ -475,8 +483,10 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// it's on and close to, and the room in the middle of the screen. Not
     /// while a card or a room in hand holds things as they are.
     private func settle() {
-        lock.lock(); let e = goal; lock.unlock()
+        lock.lock(); let e = goal; let walking = following; lock.unlock()
         let was = focus
+        // (Walking, the camera's further off than a room's looked into from: the room they're in is still the one in focus.)
+        let near = walking ? max(self.near, Self.strolling + 2) : self.near, far = walking ? max(self.far, Self.strolling + 7) : self.far
         if !lifted && held == nil && !picking {
             let at = SIMD2(e.target.x, e.target.z)
             let current = opened
@@ -502,7 +512,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             }
         }
         present(animated: true)
-        sun.light?.maximumShadowDistance = CGFloat(e.distance) * 1.5 + 50
+        sun.light?.maximumShadowDistance = CGFloat(e.distance) * 2.4 + 80
         if focus != was { changed?() }
     }
 
@@ -517,8 +527,26 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         cameraNode.simdLook(at: e.target, up: level, localFront: ahead)
         // The sun goes round with the camera, a little to its right, so the walls at the back are always the lit ones.
         let from = e.yaw + 0.45, high: Float = 0.73 - 0.3 * sky.low
-        sun.simdPosition = e.target + SIMD3(sin(from) * cos(high), sin(high), cos(from) * cos(high)) * 40
+        let toSun = SIMD3(sin(from) * cos(high), sin(high), cos(from) * cos(high))
+        // Its shadows are one square of ground under what the camera's on, big enough for all that's in view: so much
+        // across the screen, and more up it (a phone held upright sees a long way up the street).
+        let across = e.distance * tan(fov * .pi / 360), deep = across / max(aspect, 0.2) / sin(elevation)
+        // (In steps, so drawing nearer or further doesn't change it every frame.)
+        let reach = max(26, ((hypot(across, deep) * 1.15 + 8) / 8).rounded(.up) * 8)
+        sun.simdPosition = e.target + toSun * (reach + 80)
         sun.simdLook(at: e.target, up: level, localFront: ahead)
+        // And the square only ever moves by whole dots of the shadow map, along its own two edges: moved by less, every
+        // shadow's edge would crawl as the camera went along.
+        let dot = 2 * reach / Self.shadowMap
+        let right = sun.simdWorldRight, up = sun.simdWorldUp
+        let r = simd_dot(e.target, right), u = simd_dot(e.target, up)
+        let middle = e.target + right * ((r / dot).rounded() * dot - r) + up * ((u / dot).rounded() * dot - u)
+        sun.simdPosition = middle + toSun * (reach + 80)
+        if let light = sun.light, Float(light.orthographicScale) != reach {
+            light.orthographicScale = CGFloat(reach)
+            light.zNear = 1
+            light.zFar = CGFloat(2 * reach + 160)
+        }
     }
 
     /// The camera's somewhere new of its own accord: wherever it had been flown doesn't hold any more.
@@ -992,6 +1020,15 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             inMuseum = indoors
             DispatchQueue.main.async { [weak self] in self?.openMuseum(indoors) }
         }
+        // And the same at the Huzz House: its roof and the floor upstairs come away, and the walls in the way come down.
+        let guest = walker.floor == 0 && HouseBay.block.holds(SIMD2(walker.at.x, walker.at.z))
+        if guest != inHuzz {
+            inHuzz = guest
+            DispatchQueue.main.async { [weak self] in
+                self?.huzzOpen = guest
+                self?.showHuzz(animated: true)
+            }
+        }
         var began = false
         if simd_length(steer) > 0.05, !follow {
             follow = true
@@ -1260,6 +1297,44 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// Whoever's playing is inside the museum: as the renderer's thread last saw, and as the museum's been shown.
     private var inMuseum = false
     private(set) var museumOpen = false
+
+    /// Whoever's playing is inside the Huzz House: as the renderer's thread last saw, and as the house has been shown.
+    private var inHuzz = false
+    private(set) var huzzOpen = false
+    private lazy var huzzUpper = land.childNode(withName: HouseBay.upperName, recursively: true)
+    private lazy var huzzWalls: [String: (whole: SCNNode, cut: SCNNode)] = {
+        var out: [String: (whole: SCNNode, cut: SCNNode)] = [:]
+        for side in HouseBay.sides {
+            guard let whole = land.childNode(withName: HouseBay.wallName(side), recursively: true),
+                  let cut = land.childNode(withName: HouseBay.wallName(side, low: true), recursively: true) else { continue }
+            out[side] = (whole, cut)
+        }
+        return out
+    }()
+
+    /// Show the Huzz House as it should be: all of it, with nobody inside; with somebody in it, its top off and
+    /// whichever of its walls stand between them and the camera cut down to a stub.
+    private func showHuzz(animated: Bool) {
+        if let upper = huzzUpper, upper.isHidden != huzzOpen || upper.hasActions {
+            upper.removeAllActions()
+            if huzzOpen {
+                // (Hidden once it's faded, not taken out: nothing leaves the scene under the renderer.)
+                upper.runAction(animated ? .sequence([.fadeOut(duration: 0.25), .hide()]) : .hide())
+            } else {
+                upper.isHidden = false
+                upper.runAction(.fadeIn(duration: animated ? 0.25 : 0))
+            }
+        }
+        let down: [String: Bool] = ["e": vantage.x > 0, "w": vantage.x < 0, "s": vantage.z > 0, "n": vantage.z < 0]
+        for (side, wall) in huzzWalls {
+            let low = huzzOpen && (down[side] ?? false)
+            wall.whole.isHidden = low
+            wall.cut.isHidden = !low
+        }
+    }
+
+    /// Which of the Huzz House's walls are cut down just now, for the tests.
+    var huzzCut: [String] { huzzWalls.filter { !$0.value.cut.isHidden }.keys.sorted() }
 
     /// Take the museum's beams and pediment away (somebody's inside, and couldn't be seen for them), or put them back.
     private func openMuseum(_ open: Bool) {

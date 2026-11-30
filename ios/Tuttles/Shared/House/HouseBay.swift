@@ -172,11 +172,11 @@ enum HouseBay {
     }
 
     /// The floors out here that are raised off the ground: the porch, the deck and the pier.
-    static let platforms: [(box: HouseGround.Box, high: Float)] = [(porch, deckHigh), (deck, deckHigh), (pier, pierHigh), (pierEnd, pierHigh)]
+    static let platforms: [(box: HouseGround.Box, high: Float)] = [(porch, deckHigh), (deck, deckHigh), (block, deckHigh), (pier, pierHigh), (pierEnd, pierHigh)]
 
-    /// What's in the way of somebody walking: the house, and what stands on the beach.
+    /// What's in the way of somebody walking: the house's walls and what's in it, and what stands on the beach.
     static let ground: (posts: [HouseGround.Post], boxes: [HouseGround.Box]) = {
-        var posts: [HouseGround.Post] = [], boxes: [HouseGround.Box] = [block, wing]
+        var posts: [HouseGround.Post] = [], boxes: [HouseGround.Box] = [wing] + walls.map(\.box) + furniture
         posts.append(.init(at: firePit, radius: 0.75))
         for s: Float in [-1, 1] { posts.append(.init(at: net + SIMD2(0, s * 4.2), radius: 0.16)) }
         posts.append(.init(at: lifeguard, radius: 0.8))
@@ -343,23 +343,108 @@ enum HouseBay {
 
     // MARK: The house
 
-    /// The Huzz House, shut: nobody goes in, everybody's out on the porch, the deck or the sand.
+    /// What comes off the house while whoever's playing is inside it (the floor upstairs, the roof, the roof over the
+    /// porch), and the ground floor's walls, a side at a time: whole, or cut down to a stub where it's between them
+    /// and whoever's looking (HouseStage.showHuzz).
+    static let upperName = "bay-upper"
+    static let sides = ["n", "e", "s", "w"]
+    static func wallName(_ side: String, low: Bool = false) -> String { "bay-\(low ? "stub" : "wall")-\(side)" }
+    /// How high the ground floor is, how high a wall's stub, how thick the walls, and how wide the front doorway.
+    static let storey: Float = 3, stub: Float = 0.9, wall: Float = 0.3, doorWide: Float = 1.7
+
+    /// The ground floor's walls, as strips of ground: the south one in two, with the doorway between.
+    static let walls: [(side: String, box: HouseGround.Box)] = {
+        let lo = block.lo, hi = block.hi, t = wall
+        return [("n", .init(lo: lo, hi: SIMD2(hi.x, lo.y + t))), ("w", .init(lo: lo, hi: SIMD2(lo.x + t, hi.y))),
+                ("e", .init(lo: SIMD2(hi.x - t, lo.y), hi: hi)),
+                ("s", .init(lo: SIMD2(lo.x, hi.y - t), hi: SIMD2(door.x - doorWide / 2, hi.y))),
+                ("s", .init(lo: SIMD2(door.x + doorWide / 2, hi.y - t), hi: hi))]
+    }()
+
+    /// What stands on the floor indoors and is in the way: the sofa, the low table, the kitchen's counters and its
+    /// island, the fridge, the long table and its benches, the stairs, the bookshelf, Nana's chair, the drums.
+    static let furniture: [HouseGround.Box] = [
+        .init(lo: SIMD2(-133.7, -44.2), hi: SIMD2(-132.5, -40.4)), .init(lo: SIMD2(-131.9, -42.75), hi: SIMD2(-130.5, -41.85)),
+        .init(lo: SIMD2(-128.1, -46.7), hi: SIMD2(-122.6, -46.0)), .init(lo: SIMD2(-126.7, -44.7), hi: SIMD2(-124.5, -43.75)),
+        .init(lo: SIMD2(-129.2, -46.7), hi: SIMD2(-128.25, -45.9)), .init(lo: SIMD2(-126.8, -41.5), hi: SIMD2(-122.4, -39.3)),
+        .init(lo: SIMD2(-122.5, -46.7), hi: SIMD2(-121.3, -43.2)), .init(lo: SIMD2(-130.6, -38.75), hi: SIMD2(-128.6, -38.3)),
+        .init(lo: SIMD2(-132.1, -39.9), hi: SIMD2(-131.1, -38.9)), .init(lo: SIMD2(-133.7, -46.7), hi: SIMD2(-132.2, -45.4)),
+    ]
+
+    /// Things indoors to look at, each from where they'd stand to: what it is, and where.
+    static let looks: [(id: String, label: String, at: SIMD2<Float>)] = [
+        ("fridge", "Read the fridge", SIMD2(-128.7, -45.4)), ("stairs", "Read the sign", SIMD2(-123.1, -42.8)),
+        ("trophy", "Look at the trophy", SIMD2(-132.9, -39.3)), ("shelf", "Look at the bookshelf", SIMD2(-129.6, -39.3)),
+        ("drums", "Hit the drums", SIMD2(-132.2, -44.9)),
+    ]
+
+    /// The Huzz House. Outside it's all there. Step in at the front door and the roof and the floor upstairs come away,
+    /// the walls in the way come down, and there's the one big room: sofa, kitchen, the long table, the stairs nobody's
+    /// allowed up.
     private static func house() -> SCNNode {
-        let all = SCNNode(), holder = SCNNode()
+        let all = SCNNode(), shell = SCNNode(), upper = SCNNode(), inside = SCNNode()
+        var whole: [String: SCNNode] = [:], cut: [String: SCNNode] = [:]
+        for side in sides { whole[side] = SCNNode(); cut[side] = SCNNode() }
         let base = deckHigh
         let board = MathMat.color("fbf6ea"), trim = MathMat.color("2f9c95"), roofing = MathMat.color("4a7fa8"), wood = MathMat.color("c8a36b"), dark = MathMat.color("a17c4a")
         let frame = MathMat.color("ffffff"), glass = MathMat.color("a9d6ef"), coral = MathMat.color("f0705a"), stone = MathMat.color("d9d2c0")
-        func put(_ w: Float, _ h: Float, _ l: Float, _ m: SCNMaterial, _ x: Float, _ y: Float, _ z: Float) { holder.add(MathShape.box(w, h, l, m), x, y, z) }
+        func put(_ into: SCNNode, _ w: Float, _ h: Float, _ l: Float, _ m: SCNMaterial, _ x: Float, _ y: Float, _ z: Float) { into.add(MathShape.box(w, h, l, m), x, y, z) }
 
-        // The main block, on a low plinth so its floor is level with the porch.
         let lo = block.lo, hi = block.hi, wide = hi.x - lo.x, deep = hi.y - lo.y, mx = (lo.x + hi.x) / 2, mz = (lo.y + hi.y) / 2
-        put(wide, base, deep, stone, mx, base / 2, mz)
-        put(wide, blockHigh, deep, board, mx, base + blockHigh / 2, mz)
-        // Boards at its corners and under its eaves, and a band between the floors.
-        for x in [lo.x, hi.x] { for z in [lo.y, hi.y] { put(0.3, blockHigh, 0.3, trim, x, base + blockHigh / 2, z) } }
-        put(wide + 0.3, 0.22, deep + 0.3, trim, mx, base + blockHigh / 2, mz)
-        put(wide + 0.5, 0.25, deep + 0.5, frame, mx, base + blockHigh + 0.12, mz)
-        // Its roof: a ridge along the house, with a gable at each end.
+        // Its floor: a low plinth, level with the porch, boarded.
+        put(shell, wide, base, deep, stone, mx, base / 2, mz)
+        put(shell, wide - 0.2, 0.02, deep - 0.2, MathMat.color("dcc096"), mx, base + 0.01, mz)
+
+        // The ground floor's walls: each whole, and as the stub it's cut down to.
+        for (side, box) in walls {
+            let w = box.hi.x - box.lo.x, d = box.hi.y - box.lo.y, x = (box.lo.x + box.hi.x) / 2, z = (box.lo.y + box.hi.y) / 2
+            put(whole[side]!, w, storey, d, board, x, base + storey / 2, z)
+            put(cut[side]!, w, stub, d, board, x, base + stub / 2, z)
+            put(cut[side]!, w + 0.04, 0.06, d + 0.04, trim, x, base + stub + 0.03, z)
+        }
+        // Over the doorway, and the boards at the corners (the north pair with the north wall, the south with the south).
+        put(whole["s"]!, doorWide, storey - 2.35, wall, board, door.x, base + 2.35 + (storey - 2.35) / 2, hi.y - wall / 2)
+        for (side, z) in [("n", lo.y), ("s", hi.y)] { for x in [lo.x, hi.x] { put(whole[side]!, 0.32, storey, 0.32, trim, x, base + storey / 2, z) } }
+
+        /// A window in a wall that faces south or (`back`) north, with shutters.
+        func window(_ into: SCNNode, _ x: Float, _ y: Float, back: Bool = false) {
+            let z = back ? lo.y : hi.y, out: Float = back ? -1 : 1
+            put(into, 1.5, 1.4, 0.1, frame, x, y, z + out * 0.03)
+            put(into, 1.3, 1.2, 0.1, glass, x, y, z + out * 0.06)
+            put(into, 0.06, 1.2, 0.1, frame, x, y, z + out * 0.08)
+            for s: Float in [-1, 1] { put(into, 0.42, 1.4, 0.08, trim, x + s * 0.98, y, z + out * 0.05) }
+        }
+        /// And in one that faces east or west.
+        func sideWindow(_ into: SCNNode, _ z: Float, _ y: Float, west: Bool) {
+            let x = west ? lo.x : hi.x, out: Float = west ? -1 : 1
+            put(into, 0.1, 1.4, 1.5, frame, x + out * 0.03, y, z)
+            put(into, 0.1, 1.2, 1.3, glass, x + out * 0.06, y, z)
+            for s: Float in [-1, 1] { put(into, 0.08, 1.4, 0.42, trim, x + out * 0.05, y, z + s * 0.98) }
+        }
+        let low = base + 1.55, high = base + 4.55
+        for x in [mx - 4.2, mx + 4.2] {
+            window(whole["s"]!, x, low)
+            window(whole["n"]!, x, low, back: true)
+            // A box of flowers under each window at the front.
+            put(whole["s"]!, 1.6, 0.26, 0.34, dark, x, low - 0.9, hi.y + 0.2)
+            for (i, hex) in ["f08ab0", "ffd23a", "f0705a", "ffffff", "f08ab0"].enumerated() {
+                whole["s"]!.add(MathShape.sphere(0.13, MathMat.color(hex), segments: 8), x - 0.6 + Float(i) * 0.3, low - 0.68, hi.y + 0.2)
+            }
+        }
+        for z in [mz - 2.2, mz + 2.2] { sideWindow(whole["w"]!, z, low, west: true) }
+        // The front door: its frame, the door itself standing open into the room, a lamp over it and a mat.
+        for s: Float in [-1, 1] { put(whole["s"]!, 0.12, 2.4, 0.36, frame, door.x + s * (doorWide / 2 - 0.06), base + 1.2, hi.y - wall / 2) }
+        put(whole["s"]!, doorWide, 0.12, 0.36, frame, door.x, base + 2.38, hi.y - wall / 2)
+        put(inside, 0.08, 2.2, 1.3, coral, door.x - doorWide / 2 + 0.06, base + 1.1, hi.y - wall - 0.65)
+        whole["s"]!.add(MathShape.sphere(0.16, MathMat.color("fff1b8", glow: 0.9), segments: 10), door.x, base + 2.75, hi.y + 0.2)
+        put(shell, 1.3, 0.03, 0.75, MathMat.color("3f7fb5"), door.x, base + 0.02, hi.y + 0.6)
+
+        // Upstairs, and the roof: all of it comes away while somebody's inside.
+        let up = base + storey, rest = blockHigh - storey
+        put(upper, wide, rest, deep, board, mx, up + rest / 2, mz)
+        for x in [lo.x, hi.x] { for z in [lo.y, hi.y] { put(upper, 0.3, rest, 0.3, trim, x, up + rest / 2, z) } }
+        put(upper, wide + 0.3, 0.22, deep + 0.3, trim, mx, up, mz)
+        put(upper, wide + 0.5, 0.25, deep + 0.5, frame, mx, base + blockHigh + 0.12, mz)
         let gable = PlatformBezierPath()
         let half = CGFloat(deep / 2 + 0.55)
         gable.move(to: CGPoint(x: -half, y: 0))
@@ -368,103 +453,67 @@ enum HouseBay {
         gable.close()
         let roof = SCNShape(path: gable, extrusionDepth: CGFloat(wide + 0.9))
         roof.materials = [roofing]
-        holder.add(SCNNode(geometry: roof), mx, base + blockHigh + 0.24, mz, ry: .pi / 2)
-        put(0.9, 1.9, 0.9, MathMat.color("c96a52"), lo.x + 2.2, base + blockHigh + 1.6, mz - 1.4)
-        put(1.1, 0.16, 1.1, stone, lo.x + 2.2, base + blockHigh + 2.6, mz - 1.4)
+        upper.add(SCNNode(geometry: roof), mx, base + blockHigh + 0.24, mz, ry: .pi / 2)
+        put(upper, 0.9, 1.9, 0.9, MathMat.color("c96a52"), lo.x + 2.2, base + blockHigh + 1.6, mz - 1.4)
+        put(upper, 1.1, 0.16, 1.1, stone, lo.x + 2.2, base + blockHigh + 2.6, mz - 1.4)
+        for x in [mx - 4.2, mx, mx + 4.2] { window(upper, x, high); window(upper, x, high, back: true) }
+        for z in [mz - 2.2, mz + 2.2] { sideWindow(upper, z, high, west: false); sideWindow(upper, z, high, west: true) }
 
-        /// A window in a wall that faces south (or north, `back`), with shutters.
-        func window(_ x: Float, _ y: Float, back: Bool = false, shutters: Bool = true) {
-            let z = back ? lo.y : hi.y, out: Float = back ? -1 : 1
-            put(1.5, 1.4, 0.1, frame, x, y, z + out * 0.03)
-            put(1.3, 1.2, 0.1, glass, x, y, z + out * 0.06)
-            put(0.06, 1.2, 0.1, frame, x, y, z + out * 0.08)
-            guard shutters else { return }
-            for s: Float in [-1, 1] { put(0.42, 1.4, 0.08, trim, x + s * 0.98, y, z + out * 0.05) }
-        }
-        /// And in one that faces east or west.
-        func sideWindow(_ z: Float, _ y: Float, west: Bool) {
-            let x = west ? lo.x : hi.x, out: Float = west ? -1 : 1
-            put(0.1, 1.4, 1.5, frame, x + out * 0.03, y, z)
-            put(0.1, 1.2, 1.3, glass, x + out * 0.06, y, z)
-            for s: Float in [-1, 1] { put(0.08, 1.4, 0.42, trim, x + out * 0.05, y, z + s * 0.98) }
-        }
-        let low = base + 1.55, high = base + 4.55
-        for x in [mx - 4.2, mx + 4.2] {
-            window(x, low)
-            // A box of flowers under each window downstairs.
-            put(1.6, 0.26, 0.34, dark, x, low - 0.9, hi.y + 0.2)
-            for (i, hex) in ["f08ab0", "ffd23a", "f0705a", "ffffff", "f08ab0"].enumerated() {
-                holder.add(MathShape.sphere(0.13, MathMat.color(hex), segments: 8), x - 0.6 + Float(i) * 0.3, low - 0.68, hi.y + 0.2)
-            }
-        }
-        for x in [mx - 4.2, mx, mx + 4.2] { window(x, high); window(x, high, back: true) }
-        for x in [mx - 4.2, mx + 4.2] { window(x, low, back: true) }
-        for z in [mz - 2.2, mz + 2.2] { sideWindow(z, high, west: false); sideWindow(z, high, west: true); sideWindow(z, low, west: true) }
-        // The front door: coral, with a round window in it, a lamp over it and a mat.
-        put(1.5, 2.4, 0.1, frame, door.x, base + 1.2, hi.y + 0.03)
-        put(1.2, 2.2, 0.1, coral, door.x, base + 1.1, hi.y + 0.06)
-        let port = MathShape.cylinder(0.26, 0.04, glass, segments: 20)
-        port.eulerAngles.x = .pi / 2
-        holder.add(port, door.x, base + 1.6, hi.y + 0.12)
-        holder.add(MathShape.sphere(0.07, MathMat.color("f6d36b"), segments: 8), door.x + 0.42, base + 1.1, hi.y + 0.13)
-        put(1.3, 0.03, 0.75, MathMat.color("3f7fb5"), door.x, base + 0.02, hi.y + 0.6)
-        holder.add(MathShape.sphere(0.16, MathMat.color("fff1b8", glow: 0.9), segments: 10), door.x, base + 2.75, hi.y + 0.2)
-
-        // The wing: one floor, with a terrace on its roof.
+        // The wing: one floor, shut, with a terrace on its roof.
         let wlo = wing.lo, whi = wing.hi, wx = (wlo.x + whi.x) / 2, wz = (wlo.y + whi.y) / 2, ww = whi.x - wlo.x, wd = whi.y - wlo.y
-        put(ww, base, wd, stone, wx, base / 2, wz)
-        put(ww, wingHigh, wd, board, wx, base + wingHigh / 2, wz)
-        put(ww + 0.4, 0.2, wd + 0.4, wood, wx, base + wingHigh + 0.1, wz)
+        put(shell, ww, base, wd, stone, wx, base / 2, wz)
+        put(shell, ww, wingHigh, wd, board, wx, base + wingHigh / 2, wz)
+        put(shell, ww + 0.4, 0.2, wd + 0.4, wood, wx, base + wingHigh + 0.1, wz)
         // (A wall of glass to the south and the east: the sun room.)
         for x in [wx - 1.5, wx + 1.5] {
-            put(2.3, 2.0, 0.1, frame, x, base + 1.5, whi.y + 0.03)
-            put(2.1, 1.8, 0.1, glass, x, base + 1.5, whi.y + 0.06)
+            put(shell, 2.3, 2.0, 0.1, frame, x, base + 1.5, whi.y + 0.03)
+            put(shell, 2.1, 1.8, 0.1, glass, x, base + 1.5, whi.y + 0.06)
         }
         for z in [wz - 1.5, wz + 1.5] {
-            put(0.1, 2.0, 2.3, frame, whi.x + 0.03, base + 1.5, z)
-            put(0.1, 1.8, 2.1, glass, whi.x + 0.06, base + 1.5, z)
+            put(shell, 0.1, 2.0, 2.3, frame, whi.x + 0.03, base + 1.5, z)
+            put(shell, 0.1, 1.8, 2.1, glass, whi.x + 0.06, base + 1.5, z)
         }
         let top = base + wingHigh + 0.2
-        // A rail round the terrace, a parasol and two chairs.
-        for x in stride(from: wlo.x, through: whi.x, by: 1.5) { for z in [wlo.y, whi.y] { put(0.08, 0.9, 0.08, frame, x, top + 0.45, z) } }
-        for z in stride(from: wlo.y, through: whi.y, by: 1.5) { put(0.08, 0.9, 0.08, frame, whi.x, top + 0.45, z) }
-        for z in [wlo.y, whi.y] { put(ww, 0.08, 0.08, frame, wx, top + 0.9, z) }
-        put(0.08, 0.08, wd, frame, whi.x, top + 0.9, wz)
+        // A rail round the terrace, and two chairs.
+        for x in stride(from: wlo.x, through: whi.x, by: 1.5) { for z in [wlo.y, whi.y] { put(shell, 0.08, 0.9, 0.08, frame, x, top + 0.45, z) } }
+        for z in stride(from: wlo.y, through: whi.y, by: 1.5) { put(shell, 0.08, 0.9, 0.08, frame, whi.x, top + 0.45, z) }
+        for z in [wlo.y, whi.y] { put(shell, ww, 0.08, 0.08, frame, wx, top + 0.9, z) }
+        put(shell, 0.08, 0.08, wd, frame, whi.x, top + 0.9, wz)
         for z in [wz - 1.3, wz + 1.3] {
-            put(0.7, 0.12, 1.5, MathMat.color("fffaf0"), wx - 1.3, top + 0.35, z)
-            put(0.7, 0.5, 0.12, MathMat.color("fffaf0"), wx - 1.3, top + 0.55, z - 0.7)
+            put(shell, 0.7, 0.12, 1.5, MathMat.color("fffaf0"), wx - 1.3, top + 0.35, z)
+            put(shell, 0.7, 0.5, 0.12, MathMat.color("fffaf0"), wx - 1.3, top + 0.55, z - 0.7)
         }
 
         // The porch across the front: boards, steps down in front of the door, and a roof over the middle of it on posts.
         func boards(_ box: HouseGround.Box, _ highAt: Float) {
             let w = box.hi.x - box.lo.x, d = box.hi.y - box.lo.y
-            put(w, highAt, d, wood, (box.lo.x + box.hi.x) / 2, highAt / 2, (box.lo.y + box.hi.y) / 2)
+            put(shell, w, highAt, d, wood, (box.lo.x + box.hi.x) / 2, highAt / 2, (box.lo.y + box.hi.y) / 2)
             // (A darker line between every few boards.)
             var x = box.lo.x + 0.9
             while x < box.hi.x - 0.2 {
-                put(0.04, 0.012, d, dark, x, highAt + 0.004, (box.lo.y + box.hi.y) / 2)
+                put(shell, 0.04, 0.012, d, dark, x, highAt + 0.004, (box.lo.y + box.hi.y) / 2)
                 x += 0.9
             }
         }
         boards(porch, base)
         boards(deck, base)
-        put(3.2, 0.3, 0.45, wood, door.x, 0.15, porch.hi.y + 0.22)
-        put(3.2, 0.15, 0.45, wood, door.x, 0.075, porch.hi.y + 0.67)
+        put(shell, 3.2, 0.3, 0.45, wood, door.x, 0.15, porch.hi.y + 0.22)
+        put(shell, 3.2, 0.15, 0.45, wood, door.x, 0.075, porch.hi.y + 0.67)
         let eave = base + 2.95
-        put(8.4, 0.18, 3.7, roofing, door.x, eave + 0.09, (porch.lo.y + porch.hi.y) / 2 + 0.1)
-        for x: Float in [-131.4, -123.6] { put(0.2, eave - base, 0.2, frame, x, base + (eave - base) / 2, porch.hi.y - 0.2) }
+        put(upper, 8.4, 0.18, 3.7, roofing, door.x, eave + 0.09, (porch.lo.y + porch.hi.y) / 2 + 0.1)
+        for x: Float in [-131.4, -123.6] { put(shell, 0.2, eave - base, 0.2, frame, x, base + (eave - base) / 2, porch.hi.y - 0.2) }
         // Its name over the porch, for anyone coming up the road.
         let name = MathMat.sign("HUZZ HOUSE", ink: "fffaf0", paper: "f0705a", size: 118, width: 1024, height: 192)
-        holder.add(MathShape.faced(6.2, 1.15, 0.14, [name, coral, coral, coral, coral, coral]), door.x, eave + 0.8, porch.hi.y - 0.1)
+        upper.add(MathShape.faced(6.2, 1.15, 0.14, [name, coral, coral, coral, coral, coral]), door.x, eave + 0.8, porch.hi.y - 0.1)
         // A rail along the porch either side of the steps, and round the deck's outer edges.
         func rail(from a: SIMD2<Float>, to b: SIMD2<Float>) {
             let long = simd_distance(a, b), n = max(1, Int((long / 1.4).rounded()))
             for i in 0...n {
                 let p = a + (b - a) * (Float(i) / Float(n))
-                put(0.08, 0.85, 0.08, frame, p.x, base + 0.42, p.y)
+                put(shell, 0.08, 0.85, 0.08, frame, p.x, base + 0.42, p.y)
             }
             let across = abs(b.x - a.x) > abs(b.y - a.y)
-            put(across ? long : 0.08, 0.08, across ? 0.08 : long, frame, (a.x + b.x) / 2, base + 0.85, (a.y + b.y) / 2)
+            put(shell, across ? long : 0.08, 0.08, across ? 0.08 : long, frame, (a.x + b.x) / 2, base + 0.85, (a.y + b.y) / 2)
         }
         rail(from: SIMD2(porch.lo.x, porch.hi.y), to: SIMD2(door.x - 1.9, porch.hi.y))
         rail(from: SIMD2(door.x + 1.9, porch.hi.y), to: SIMD2(porch.hi.x, porch.hi.y))
@@ -474,40 +523,146 @@ enum HouseBay {
         rail(from: SIMD2(deck.lo.x, -38.8), to: SIMD2(deck.lo.x, deck.hi.y))
         rail(from: SIMD2(deck.lo.x, deck.hi.y), to: SIMD2(porch.lo.x, deck.hi.y))
         // A rocking chair on the porch (Nana's) and a swing seat the other side of the door.
-        put(0.8, 0.1, 0.75, dark, -131.6, base + 0.5, -36.6)
-        put(0.8, 0.95, 0.1, dark, -131.6, base + 0.95, -36.95)
-        for s: Float in [-1, 1] { put(0.08, 0.08, 1.1, dark, -131.6 + s * 0.36, base + 0.06, -36.55) }
-        put(1.9, 0.1, 0.7, MathMat.color("fffaf0"), -119.2, base + 0.55, -36.7)
-        put(1.9, 0.7, 0.1, MathMat.color("fffaf0"), -119.2, base + 0.9, -37.05)
-        put(1.7, 0.14, 0.6, MathMat.color("7fd0c8"), -119.2, base + 0.66, -36.65)
+        put(shell, 0.8, 0.1, 0.75, dark, -131.6, base + 0.5, -36.6)
+        put(shell, 0.8, 0.95, 0.1, dark, -131.6, base + 0.95, -36.95)
+        for s: Float in [-1, 1] { put(shell, 0.08, 0.08, 1.1, dark, -131.6 + s * 0.36, base + 0.06, -36.55) }
+        put(shell, 1.9, 0.1, 0.7, MathMat.color("fffaf0"), -119.2, base + 0.55, -36.7)
+        put(shell, 1.9, 0.7, 0.1, MathMat.color("fffaf0"), -119.2, base + 0.9, -37.05)
+        put(shell, 1.7, 0.14, 0.6, MathMat.color("7fd0c8"), -119.2, base + 0.66, -36.65)
         // On the deck: a table with a jug on it, a hammock between two posts, and boards to ride leant on the wall.
-        holder.add(MathShape.cylinder(0.75, 0.08, MathMat.color("fffaf0"), segments: 20), -137.2, base + 0.78, -44.6)
-        holder.add(MathShape.cylinder(0.07, 0.78, frame, segments: 8), -137.2, base + 0.39, -44.6)
-        holder.add(MathShape.cylinder(0.13, 0.3, MathMat.color("ffd23a"), segments: 10), -137.1, base + 0.97, -44.5)
-        for z: Float in [-37.3, -41.1] { put(0.14, 1.5, 0.14, dark, -138.9, base + 0.75, z) }
-        let sling = MathShape.box(0.9, 0.06, 3.5, MathMat.color("f08ab0"))
-        holder.add(sling, -138.9, base + 0.78, -39.2)
+        shell.add(MathShape.cylinder(0.75, 0.08, MathMat.color("fffaf0"), segments: 20), -137.2, base + 0.78, -44.6)
+        shell.add(MathShape.cylinder(0.07, 0.78, frame, segments: 8), -137.2, base + 0.39, -44.6)
+        shell.add(MathShape.cylinder(0.13, 0.3, MathMat.color("ffd23a"), segments: 10), -137.1, base + 0.97, -44.5)
+        for z: Float in [-37.3, -41.1] { put(shell, 0.14, 1.5, 0.14, dark, -138.9, base + 0.75, z) }
+        put(shell, 0.9, 0.06, 3.5, MathMat.color("f08ab0"), -138.9, base + 0.78, -39.2)
         for (i, hex) in ["ffd23a", "f0705a", "3fb6b0"].enumerated() {
             let surf = MathShape.sphere(1, MathMat.color(hex), segments: 14)
             surf.scale = SCNVector3(0.3, 1.15, 0.05)
             surf.eulerAngles.z = 0.16
-            holder.add(surf, lo.x - 0.28, base + 1.15, -45.6 + Float(i) * 0.85, ry: .pi / 2)
+            shell.add(surf, lo.x - 0.28, base + 1.15, -45.6 + Float(i) * 0.85, ry: .pi / 2)
         }
         // Lights strung along the front of the porch roof.
         for i in 0...16 {
             let t = Float(i) / 16, sag = sin(t * .pi) * 0.22
             let hexes = ["ffd23a", "f08ab0", "7fd0c8", "fff1b8"]
-            holder.add(MathShape.sphere(0.07, MathMat.color(hexes[i % hexes.count], glow: 0.8), segments: 6), door.x - 4.1 + t * 8.2, eave - 0.06 - sag, porch.hi.y - 0.02)
+            upper.add(MathShape.sphere(0.07, MathMat.color(hexes[i % hexes.count], glow: 0.8), segments: 6), door.x - 4.1 + t * 8.2, eave - 0.06 - sag, porch.hi.y - 0.02)
         }
         // A mailbox by the path.
-        put(0.1, 1.0, 0.1, dark, door.x + 2.4, 0.5, porch.hi.y + 2.2)
-        put(0.32, 0.26, 0.5, coral, door.x + 2.4, 1.1, porch.hi.y + 2.2)
-        let built = holder.flattenedClone()
-        built.castsShadow = true
-        all.addChildNode(built)
+        put(shell, 0.1, 1.0, 0.1, dark, door.x + 2.4, 0.5, porch.hi.y + 2.2)
+        put(shell, 0.32, 0.26, 0.5, coral, door.x + 2.4, 1.1, porch.hi.y + 2.2)
+
+        furnish(inside, base)
+
+        func made(_ node: SCNNode, _ name: String? = nil, shadows: Bool = true) -> SCNNode {
+            let flat = node.flattenedClone()
+            flat.castsShadow = shadows
+            flat.name = name
+            return flat
+        }
+        all.addChildNode(made(shell))
+        all.addChildNode(made(inside))
+        all.addChildNode(made(upper, upperName))
+        for side in sides {
+            all.addChildNode(made(whole[side]!, wallName(side)))
+            // (The stubs are out of sight until somebody's inside: HouseStage.showHuzz.)
+            let stubs = made(cut[side]!, wallName(side, low: true), shadows: false)
+            stubs.isHidden = true
+            all.addChildNode(stubs)
+        }
         // (Kept apart from what's made one thing: a cone flattened with the rest comes out black.)
         all.addChildNode(parasol(at: SIMD3(wx + 0.6, top, wz), colours: ("f0705a", "fffaf0"), high: 2.3))
         return all
+    }
+
+    /// Indoors: one big room. A sofa and a rug by the west wall with the drums in the corner, the kitchen along the
+    /// north wall with its island, the long table everybody eats at, the stairs in the far corner, and Nana's chair
+    /// by the door where she can see who comes in.
+    private static func furnish(_ inside: SCNNode, _ base: Float) {
+        func c(_ hex: String) -> SCNMaterial { MathMat.color(hex) }
+        func put(_ w: Float, _ h: Float, _ l: Float, _ m: SCNMaterial, _ x: Float, _ y: Float, _ z: Float) { inside.add(MathShape.box(w, h, l, m), x, base + y, z) }
+        let north = block.lo.y + wall, south = block.hi.y - wall
+        let wood = c("b98a55"), white = c("fffaf0"), steel = c("b9c2c9")
+        // The rug, the sofa along the west wall, two beanbags and a low table with last night's pizza box on it.
+        put(4.6, 0.02, 3.4, c("3fb6b0"), -130.9, 0.03, -42.3)
+        put(4.0, 0.022, 2.8, c("7fd0c8"), -130.9, 0.035, -42.3)
+        put(0.95, 0.45, 3.6, c("f0705a"), -133.1, 0.225, -42.3)
+        put(0.3, 0.95, 3.6, c("e0604c"), -133.5, 0.475, -42.3)
+        for z: Float in [-44.2, -40.4] { put(1.1, 0.65, 0.25, c("e0604c"), -133.1, 0.325, z) }
+        for (i, hex) in ["ffd23a", "fffaf0", "3fb6b0"].enumerated() { put(0.5, 0.4, 0.5, c(hex), -133.2, 0.62, -43.4 + Float(i) * 1.1) }
+        for (x, z, hex) in [(Float(-129.2), Float(-43.6), "ffd23a"), (-129.4, -41.0, "8f7fe0")] {
+            let bag = MathShape.sphere(0.55, c(hex), segments: 12)
+            bag.scale = SCNVector3(1, 0.62, 1)
+            inside.add(bag, x, base + 0.3, z)
+        }
+        put(1.4, 0.4, 0.9, wood, -131.2, 0.2, -42.3)
+        put(0.6, 0.06, 0.6, c("e9dfc4"), -131.3, 0.43, -42.2)
+        // The television on the north wall, and the drums in the corner.
+        put(2.2, 1.25, 0.08, c("20242c"), -130.9, 1.75, north + 0.06)
+        put(2.0, 1.05, 0.02, c("3f7fb5"), -130.9, 1.75, north + 0.11)
+        put(1.6, 0.4, 0.4, wood, -130.9, 0.2, north + 0.25)
+        inside.add(MathShape.cylinder(0.42, 0.5, c("e0362f"), segments: 14), -133.0, base + 0.45, -46.1)
+        inside.add(MathShape.cylinder(0.26, 0.3, c("e0362f"), segments: 12), -132.5, base + 0.75, -45.75)
+        inside.add(MathShape.cylinder(0.3, 0.35, c("e0362f"), segments: 12), -133.3, base + 0.5, -45.65)
+        inside.add(MathShape.cylinder(0.33, 0.02, c("f6d36b"), segments: 14), -132.45, base + 1.2, -46.3)
+        inside.add(MathShape.cylinder(0.02, 1.2, steel, segments: 6), -132.45, base + 0.6, -46.3)
+        // The fridge, with everybody's notes on its door.
+        put(0.95, 1.95, 0.8, c("bfe6e0"), -128.72, 0.975, north + 0.4)
+        put(0.06, 0.5, 0.04, steel, -128.4, 1.2, north + 0.82)
+        for (i, hex) in ["ffd23a", "f08ab0", "fffaf0", "8f7fe0", "ffd23a", "f0705a"].enumerated() {
+            put(0.22, 0.22, 0.02, c(hex), -129.0 + Float(i % 3) * 0.26, 1.5 - Float(i / 3) * 0.3, north + 0.81)
+        }
+        // The kitchen along the north wall: cupboards with a worktop, a stove, a sink, shelves over them.
+        put(5.5, 0.9, 0.7, white, -125.35, 0.45, north + 0.35)
+        put(5.6, 0.06, 0.76, wood, -125.35, 0.93, north + 0.36)
+        put(0.9, 0.04, 0.6, c("20242c"), -126.6, 0.97, north + 0.36)
+        for (dx, dz) in [(Float(-0.2), Float(-0.14)), (0.2, -0.14), (-0.2, 0.14), (0.2, 0.14)] {
+            inside.add(MathShape.cylinder(0.11, 0.02, c("5a5f6a"), segments: 10), -126.6 + dx, base + 1.0, north + 0.36 + dz)
+        }
+        inside.add(MathShape.cylinder(0.2, 0.3, c("e0362f"), segments: 12), -126.8, base + 1.15, north + 0.22)
+        put(0.8, 0.03, 0.5, steel, -124.4, 0.975, north + 0.36)
+        put(0.05, 0.3, 0.05, steel, -124.4, 1.12, north + 0.12)
+        put(5.5, 0.06, 0.32, wood, -125.35, 1.9, north + 0.18)
+        for (i, hex) in ["ffd23a", "f0705a", "3fb6b0", "fffaf0", "f08ab0", "8f7fe0", "ffd23a", "3fb6b0"].enumerated() {
+            inside.add(MathShape.cylinder(0.11, 0.26, c(hex), segments: 8), -127.7 + Float(i) * 0.64, base + 2.06, north + 0.18)
+        }
+        // The island, with three stools and a cake nobody's allowed to touch.
+        put(2.2, 0.9, 0.95, white, -125.6, 0.45, -44.22)
+        put(2.4, 0.06, 1.1, wood, -125.6, 0.93, -44.22)
+        inside.add(MathShape.cylinder(0.32, 0.18, c("f08ab0"), segments: 16), -125.2, base + 1.05, -44.2)
+        inside.add(MathShape.cylinder(0.33, 0.04, white, segments: 16), -125.2, base + 1.16, -44.2)
+        inside.add(MathShape.sphere(0.06, c("e0362f"), segments: 8), -125.2, base + 1.22, -44.2)
+        for i in 0..<3 {
+            inside.add(MathShape.cylinder(0.2, 0.06, c("f0705a"), segments: 12), -126.3 + Float(i) * 0.7, base + 0.62, -43.35)
+            inside.add(MathShape.cylinder(0.04, 0.6, steel, segments: 6), -126.3 + Float(i) * 0.7, base + 0.3, -43.35)
+        }
+        // The long table, a bench down each side, and nine places laid.
+        put(4.4, 0.08, 1.2, wood, -124.6, 0.76, -40.4)
+        for x: Float in [-126.6, -122.6] { for z: Float in [-40.85, -39.95] { put(0.1, 0.72, 0.1, wood, x, 0.36, z) } }
+        for z: Float in [-41.3, -39.5] { put(4.0, 0.08, 0.36, wood, -124.6, 0.45, z); for x: Float in [-126.3, -122.9] { put(0.08, 0.42, 0.3, wood, x, 0.21, z) } }
+        for i in 0..<4 { for z: Float in [-40.75, -40.05] {
+            inside.add(MathShape.cylinder(0.16, 0.02, white, segments: 12), -126.1 + Float(i) * 1.0, base + 0.81, z)
+        } }
+        inside.add(MathShape.cylinder(0.16, 0.02, c("f6d36b"), segments: 12), -122.75, base + 0.81, -40.4)
+        inside.add(MathShape.cylinder(0.14, 0.34, c("ffd23a"), segments: 10), -124.6, base + 0.97, -40.4)
+        // The stairs, up the east wall in the far corner, and what Nana has to say about them.
+        for i in 0..<6 { put(1.1, 0.5 * Float(i + 1), 0.56, wood, -121.9, 0.25 * Float(i + 1), -43.5 - Float(i) * 0.56) }
+        let sign = MathMat.sign("NO BOYS\nUPSTAIRS", ink: "fffaf0", paper: "e0362f", width: 256, height: 160)
+        let red = c("e0362f")
+        inside.add(MathShape.faced(0.9, 0.56, 0.05, [sign, red, red, red, red, red]), -121.95, base + 1.2, -43.17)
+        put(0.06, 1.0, 0.06, wood, -121.95, 0.5, -43.2)
+        // Wren's shelf against the front wall, and Nana's chair and her trophy by the door.
+        put(2.0, 1.8, 0.4, wood, -129.6, 0.9, south - 0.22)
+        for row in 0..<3 { for i in 0..<9 {
+            let hexes = ["3f7fb5", "f0705a", "ffd23a", "5f9a4a", "8f7fe0", "fffaf0", "e0362f", "3fb6b0", "c96a52"]
+            put(0.17, 0.38, 0.05, c(hexes[(i + row * 4) % hexes.count]), -130.4 + Float(i) * 0.2, 0.35 + Float(row) * 0.56, south - 0.43)
+        } }
+        put(0.95, 0.45, 0.95, c("f4b8c8"), -131.6, 0.225, -39.4)
+        put(0.95, 0.75, 0.22, c("f4b8c8"), -131.6, 0.6, south - 0.75)
+        for s: Float in [-1, 1] { put(0.2, 0.62, 0.95, c("e89ab0"), -131.6 + s * 0.5, 0.31, -39.4) }
+        put(0.5, 0.9, 0.5, wood, -133.2, 0.45, -38.85)
+        inside.add(MathShape.cylinder(0.13, 0.32, c("f6d36b"), segments: 12), -133.2, base + 1.08, -38.85)
+        inside.add(MathShape.sphere(0.2, c("f6d36b"), segments: 12), -133.2, base + 1.36, -38.85)
+        inside.add(MathShape.cylinder(0.16, 0.05, c("f6d36b"), segments: 12), -133.2, base + 0.93, -38.85)
     }
 
     /// A shade for a parasol: a low cone, standing on its rim, a face at a time. (SceneKit's own cone comes out
