@@ -508,12 +508,18 @@ export function eventToGoogleBody(input: {
     const endDate = input.endTime
       ? ymd(input.endTime)
       : ymd(addDays(input.startTime, 1));
-    body.start = { date: startDate };
-    body.end = { date: endDate };
+    // Explicit nulls: a PATCH merges into the event's existing start/end, so
+    // turning a timed event all-day would otherwise keep its old dateTime and
+    // timeZone beside the new date, and Google refuses it ("Invalid start
+    // time"). On an insert the nulls are simply unset.
+    body.start = { date: startDate, dateTime: null, timeZone: null };
+    body.end = { date: endDate, dateTime: null, timeZone: null };
   } else {
-    body.start = { dateTime: new Date(input.startTime).toISOString() };
+    // Likewise clear `date` when an all-day event becomes timed.
+    body.start = { dateTime: new Date(input.startTime).toISOString(), date: null };
     body.end = {
       dateTime: new Date(input.endTime ?? input.startTime).toISOString(),
+      date: null,
     };
   }
   return body;
