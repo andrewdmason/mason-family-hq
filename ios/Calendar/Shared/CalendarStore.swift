@@ -1611,21 +1611,32 @@ final class CalendarStore {
         }
     }
 
-    /// An event's travel time: what's worked out, and what's set by hand
-    /// (0 is None), for its menu and card.
-    func travelTime(_ item: EventItem) -> (auto: Int?, set: Int?, atHome: Bool) {
+    /// An event's travel time: what's worked out, what's set by hand (0 is
+    /// None), and whether it's only the drive there, for its menu and card.
+    func travelTime(_ item: EventItem) -> (auto: Int?, set: Int?, atHome: Bool, oneWay: Bool) {
         let event = board.opened(item).event
         let home = snapshot.logistics.homeAddress
+        let set = Travel.override(for: event, in: snapshot.travel)
         return (
-            Travel.auto(event, homeAddress: home),
-            Travel.override(for: event, in: snapshot.travel)?.minutes,
-            CalendarRules.isHome(event.location, homeAddress: home)
+            Travel.auto(event, homeAddress: home), set?.minutes,
+            CalendarRules.isHome(event.location, homeAddress: home), set?.oneWay ?? false
         )
     }
 
     /// Set an event's travel time by hand (0 for None), or (nil) go back to
-    /// what's worked out. A repeating event's is every occurrence's.
+    /// what's worked out; which way it goes stays. A repeating event's is
+    /// every occurrence's.
     func setTravel(_ minutes: Int?, for item: EventItem, report: @escaping (String) -> Void) {
+        setTravel(minutes: minutes, oneWay: travelTime(item).oneWay, for: item, report: report)
+    }
+
+    /// Make an event's travel only the drive there (or there and back again),
+    /// whatever its time.
+    func setTravelOneWay(_ oneWay: Bool, for item: EventItem, report: @escaping (String) -> Void) {
+        setTravel(minutes: travelTime(item).set, oneWay: oneWay, for: item, report: report)
+    }
+
+    private func setTravel(minutes: Int?, oneWay: Bool, for item: EventItem, report: @escaping (String) -> Void) {
         let event = board.opened(item).event
         guard Travel.applies(event) else { return }
         let (scope, target) = Travel.scope(for: event)
@@ -1633,7 +1644,9 @@ final class CalendarStore {
         var after = before.filter { !($0.scope == scope && $0.target == target) }
         // An occurrence's own time would beat the series' just set.
         if scope == .series { after.removeAll { $0.scope == .event && $0.target == CalendarRules.hideTarget(event) } }
-        if let minutes { after.append(TravelOverride(scope: scope, target: target, minutes: minutes)) }
+        // Nothing to keep: the worked-out time, there and back.
+        let keeps = minutes != nil || oneWay
+        if keeps { after.append(TravelOverride(scope: scope, target: target, minutes: minutes, oneWay: oneWay)) }
         guard after != before else { return }
         snapshot.travel = after
         let own = CalendarRules.hideTarget(event)
@@ -1643,8 +1656,9 @@ final class CalendarStore {
             if scope == .series, before.contains(where: { $0.scope == .event && $0.target == own }) {
                 try await table.delete().eq("scope", value: "event").eq("target", value: own).execute()
             }
-            if let minutes {
-                try await table.upsert(TravelRow(scope: scope.rawValue, target: target, minutes: minutes, updated_by_email: by)).execute()
+            if keeps {
+                let row = TravelRow(scope: scope.rawValue, target: target, minutes: minutes, one_way: oneWay, updated_by_email: by)
+                try await table.upsert(row).execute()
             } else {
                 try await table.delete().eq("scope", value: scope.rawValue).eq("target", value: target).execute()
             }
@@ -1656,11 +1670,27 @@ final class CalendarStore {
         var updated_at: String
     }
 
-    private struct TravelRow: Codable {
+    private struct TravelRow: Encodable {
         var scope: String
         var target: String
-        var minutes: Int
+        var minutes: Int?
+        var one_way: Bool
         var updated_by_email: String?
+
+        /// Every column, a nil minutes as null: an upsert leaves out a column
+        /// that isn't there, which would keep the minutes set before.
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: Keys.self)
+            try c.encode(scope, forKey: .scope)
+            try c.encode(target, forKey: .target)
+            if let minutes { try c.encode(minutes, forKey: .minutes) } else { try c.encodeNil(forKey: .minutes) }
+            try c.encode(one_way, forKey: .one_way)
+            try c.encode(updated_by_email, forKey: .updated_by_email)
+        }
+
+        enum Keys: String, CodingKey {
+            case scope, target, minutes, one_way, updated_by_email
+        }
     }
 
     /// The member's own row; none is on.
@@ -1670,8 +1700,14 @@ final class CalendarStore {
         return rows.first?.show_travel ?? true
     }
 
+    /// Before migration 00242 there's no one_way: read without it, and
+    /// every time is there and back.
     private func fetchTravel() async throws -> [TravelOverride] {
-        try await db.from("calendar_event_travel").select(TravelOverride.columns).execute().value
+        do {
+            return try await db.from("calendar_event_travel").select(TravelOverride.columns).execute().value
+        } catch let error as PostgrestError where error.code == "42703" {
+            return try await db.from("calendar_event_travel").select(TravelOverride.olderColumns).execute().value
+        }
     }
 
     private func fetchLegs() async throws -> [DriveLeg] {

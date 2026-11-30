@@ -114,6 +114,26 @@ private func board(
         #expect(unknown.travel(andrew, id(2))?.after?.minutes == 20)
     }
 
+    @Test func oneWayIsOnlyTheDriveThere() {
+        let lesson = event(1, h(17, 30), h(19), at: "SF Conservatory", drive: 25)
+        let target = CalendarRules.hideTarget(lesson)
+        let auto = board([lesson], travel: [TravelOverride(scope: .event, target: target, minutes: nil, oneWay: true)])
+        #expect(auto.travel(andrew, id(1)) == EventTravel(before: TravelLeg(minutes: 25), after: nil))
+        let set = board([lesson], travel: [TravelOverride(scope: .event, target: target, minutes: 40, oneWay: true)])
+        #expect(set.travel(andrew, id(1)) == EventTravel(before: TravelLeg(minutes: 40), after: nil))
+    }
+
+    @Test func oneWayDoesntWarnAboutGettingHome() {
+        let lesson = event(1, h(17, 30), h(19), at: "SF Conservatory", drive: 25)
+        let dinner = event(2, h(19, 5), h(20), at: "Home")
+        let both = board([lesson, dinner])
+        #expect(both.travelPlan.tight.count == 1)
+        let oneWay = board([lesson, dinner], travel: [
+            TravelOverride(scope: .event, target: CalendarRules.hideTarget(lesson), minutes: nil, oneWay: true),
+        ])
+        #expect(oneWay.travelPlan.tight.isEmpty)
+    }
+
     @Test func aSeriesTimeCoversEveryOccurrenceUnlessOneHasItsOwn() {
         func lesson(_ n: Int) -> CalEvent {
             event(n, h(16), h(17), at: "Piano Studio", drive: 10) {

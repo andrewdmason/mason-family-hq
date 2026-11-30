@@ -173,16 +173,18 @@ enum TravelWords {
     }
 
     /// What an event's travel is set to, for its card: "18 min each way",
-    /// "None", "45 min each way (set by hand)".
-    static func summary(auto: Int?, set: Int?, atHome: Bool) -> String {
-        if let set { return set == 0 ? "No travel time" : "\(Travel.length(set)) each way, set by hand" }
+    /// "18 min there", "No travel time", "45 min each way, set by hand".
+    static func summary(auto: Int?, set: Int?, atHome: Bool, oneWay: Bool = false) -> String {
+        let way = oneWay ? "there" : "each way"
+        if let set { return set == 0 ? "No travel time" : "\(Travel.length(set)) \(way), set by hand" }
         if atHome { return "At home, no travel time" }
-        return auto.map { "\(Travel.length($0)) each way" } ?? "Travel time not worked out yet"
+        return auto.map { "\(Travel.length($0)) \(way)" } ?? "Travel time not worked out yet"
     }
 }
 
-/// Auto, None and the usual times, each a toggle: the event's travel time,
-/// set at once. A repeating event's is every occurrence's.
+/// Auto, None and the usual times, then There and Back or There Only, each
+/// a toggle: the event's travel time, set at once. A repeating event's is
+/// every occurrence's.
 struct TravelChoices: View {
     let item: EventItem
     let report: (String) -> Void
@@ -202,6 +204,18 @@ struct TravelChoices: View {
         if let set = time.set, set != 0, !Travel.choices.contains(set) {
             choice(Travel.length(set), on: true, set)
         }
+        // Which way: none to choose with no travel.
+        let none = time.set == 0 || (time.set == nil && time.atHome)
+        Divider()
+        way("There and Back", oneWay: false, on: !time.oneWay).disabled(none)
+        way("There Only", oneWay: true, on: time.oneWay).disabled(none)
+    }
+
+    private func way(_ label: String, oneWay: Bool, on: Bool) -> some View {
+        Toggle(label, isOn: Binding(get: { on }, set: { picked in
+            guard picked else { return }
+            withAnimation(.snappy) { store.setTravelOneWay(oneWay, for: item, report: report) }
+        }))
     }
 
     private func choice(_ label: String, on: Bool, _ minutes: Int?) -> some View {

@@ -18,8 +18,9 @@ import Foundation
 //   drive out. Until it's worked out, the two home bands stand.
 // - Travel time set by hand on an event (`TravelOverride`) beats the worked
 //   out time: None treats it as at home (the neighbours'), minutes as the
-//   drive each way. It's the family's: getting there takes as long whoever's
-//   going.
+//   drive each way. It can be one way, the drive there and not back (a
+//   lesson someone else brings them home from), with either time. It's the
+//   family's: getting there takes as long whoever's going.
 // - Two of a person's events with less time between them than the drive are
 //   a Tight conflict, listed with the clashes. Real clashes (the events
 //   overlap) are the clashes' own; a pair kept on purpose doesn't warn.
@@ -35,10 +36,29 @@ struct TravelOverride: Hashable, Codable, Sendable {
     var scope: Scope
     /// An event as `CalendarRules.hideTarget` names it, or a series' Google id.
     var target: String
-    /// 0 is None.
-    var minutes: Int
+    /// 0 is None; nil is the worked-out time (a row only for `oneWay`).
+    var minutes: Int?
+    /// Only the drive there, not back (migration 00242).
+    var oneWay = false
 
-    static let columns = "scope, target, minutes"
+    static let columns = "scope, target, minutes, one_way"
+    /// Before migration 00242.
+    static let olderColumns = "scope, target, minutes"
+
+    enum CodingKeys: String, CodingKey {
+        case scope, target, minutes
+        case oneWay = "one_way"
+    }
+}
+
+extension TravelOverride {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        scope = try c.decode(Scope.self, forKey: .scope)
+        target = try c.decode(String.self, forKey: .target)
+        minutes = try c.decodeIfPresent(Int.self, forKey: .minutes)
+        oneWay = try c.decodeIfPresent(Bool.self, forKey: .oneWay) ?? false
+    }
 }
 
 /// The drive straight from one place to another, by the locations as the
@@ -139,16 +159,19 @@ enum Travel {
     /// call, no place), which leaves the travel around it alone.
     enum Place: Equatable {
         case home
-        case away(minutes: Int?, location: String)
+        /// `oneWay`: only the drive there, not home again.
+        case away(minutes: Int?, location: String, oneWay: Bool)
     }
 
     static func place(of event: CalEvent, overrides: [TravelOverride], homeAddress: String?) -> Place? {
         guard applies(event), let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines) else {
             return nil
         }
-        if let set = override(for: event, in: overrides) { return set.minutes == 0 ? .home : .away(minutes: set.minutes, location: location) }
+        let set = override(for: event, in: overrides)
+        let oneWay = set?.oneWay ?? false
+        if let minutes = set?.minutes { return minutes == 0 ? .home : .away(minutes: minutes, location: location, oneWay: oneWay) }
         if CalendarRules.isHome(location, homeAddress: homeAddress) { return .home }
-        return .away(minutes: event.driveMinutes, location: location)
+        return .away(minutes: event.driveMinutes, location: location, oneWay: oneWay)
     }
 
     /// Everyone's travel, and the Tight pairs. `items` are the board's
@@ -189,11 +212,11 @@ enum Travel {
             let stops = stops.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
             var out: [UUID: EventTravel] = [:]
             for stop in stops {
-                guard case .away(let minutes?, _) = stop.place else { continue }
+                guard case .away(let minutes?, _, let oneWay) = stop.place else { continue }
                 let id = stop.item.id
                 out[id] = EventTravel(
                     before: dropped.contains(id) ? nil : TravelLeg(minutes: minutes),
-                    after: picked.contains(id) ? nil : TravelLeg(minutes: minutes)
+                    after: picked.contains(id) || oneWay ? nil : TravelLeg(minutes: minutes)
                 )
             }
             func tight(_ a: Stop, _ b: Stop, drive: Int, gap: Int) {
@@ -220,7 +243,7 @@ enum Travel {
                     continue
                 }
                 switch (a.place, b.place) {
-                case (.away(let am, let al), .away(let bm, let bl)):
+                case (.away(let am, let al, _), .away(let bm, let bl, _)):
                     // Not long enough between them to go home: they stay
                     // (the same place) or go straight on (another).
                     guard let am, let bm, gap < am + bm + homeStay else { continue }
@@ -233,9 +256,10 @@ enum Travel {
                     out[a.item.id]?.after = nil
                     out[b.item.id]?.before = dropped.contains(b.item.id) ? nil : TravelLeg(minutes: drive, from: a.item.event.title)
                     tight(a, b, drive: drive, gap: gap)
-                case (.away(let am?, _), .home):
+                case (.away(let am?, _, false), .home):
+                    // One way: they're not the ones driving home from it.
                     tight(a, b, drive: am, gap: gap)
-                case (.home, .away(let bm?, _)):
+                case (.home, .away(let bm?, _, _)):
                     tight(a, b, drive: bm, gap: gap)
                 default:
                     break
