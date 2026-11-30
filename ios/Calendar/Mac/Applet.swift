@@ -1,3 +1,4 @@
+import MasonKit
 import SwiftUI
 
 /// What the menubar panel holds: the applet at the right, under the menubar
@@ -315,6 +316,7 @@ struct AppletView: View {
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
+                UpdateCapsule()
                 Spacer()
                 if store.offline {
                     Image(systemName: "wifi.slash")
@@ -327,6 +329,10 @@ struct AppletView: View {
                     Button("Refresh") { Task { await model.sync(force: true) } }
                     Divider()
                     Toggle("Show Time Between Events", isOn: Binding(get: { model.prefs.gaps }, set: { model.prefs.gaps = $0 }))
+                    if model.update.phase.isAvailable {
+                        Divider()
+                        Button("Update Family Calendar") { Task { await model.update.install() } }
+                    }
                     Divider()
                     Button("Quit Calendar Completely") { model.quitCompletely() }
                 } label: {
@@ -346,6 +352,41 @@ struct AppletView: View {
         .padding(.top, 8)
         .padding(.bottom, 12)
         .animation(.snappy, value: state.problem)
+    }
+}
+
+/// Beside Open Calendar when a newer build is out: one click updates, and
+/// the app reopens as the new one.
+private struct UpdateCapsule: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        switch model.update.phase {
+        case .none:
+            EmptyView()
+        case .available:
+            Button { Task { await model.update.install() } } label: {
+                Label("Update", systemImage: "arrow.down.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.tint(CalendarStyle.olive).interactive(), in: .capsule)
+            .help("A new version of Family Calendar is ready. It reopens by itself; your settings stay.")
+        case .installing:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Updating…").font(.footnote).foregroundStyle(.secondary)
+            }
+        case .failed(let message):
+            Label("Didn't update", systemImage: "exclamationmark.circle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .help(message)
+        }
     }
 }
 

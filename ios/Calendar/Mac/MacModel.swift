@@ -341,6 +341,9 @@ final class AppModel {
     let session = Session.shared
     let window = WindowState()
     let applet = AppletState()
+    /// A newer build published with scripts/release-mac.sh Calendar: offered
+    /// in the applet, swapped in on a click.
+    let update = MacUpdate(name: "Family Calendar", slug: "calendar")
 
     /// What the app delegate does for the views.
     @ObservationIgnored var showWindow: () -> Void = {}
@@ -360,6 +363,7 @@ final class AppModel {
     @ObservationIgnored private var lastUser: UUID?
     @ObservationIgnored private var lastSync = Date.distantPast
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var updateTimer: Timer?
 
     init() {
         store = CalendarStore.isDemoLaunch ? CalendarStore(demo: DemoCalendar.make()) : CalendarStore()
@@ -398,10 +402,24 @@ final class AppModel {
     func start() {
         guard !store.isDemo else { return }
         followSession()
+        MacUpdate.clearOldCopies()
+        // Quit hides the window and keeps the menubar item; an update has to go.
+        update.quit = { [weak self] in self?.quitCompletely() }
+        // It may run for weeks without being opened: look for a new build
+        // now and then, as well as each time the applet opens.
+        checkForUpdate()
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkForUpdate() }
+        }
         // The menubar item is up all day: keep what it shows fresh.
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.store.refresh() }
         }
+    }
+
+    func checkForUpdate() {
+        guard !store.isDemo else { return }
+        Task { await update.check() }
     }
 
     private func followSession() {
