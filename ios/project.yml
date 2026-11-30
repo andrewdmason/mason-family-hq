@@ -520,8 +520,12 @@ targets:
         PRODUCT_NAME: Family Calendar
         PRODUCT_MODULE_NAME: FamilyCalendar
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # Built and run on this Mac, with no Apple account needed to sign it
-        # (so no shared keychain: MasonKit's Session keeps the sign-in in a file).
+        # Built here it's signed to run on this Mac only, with no Apple account
+        # needed (so no shared keychain: MasonKit's Session keeps the sign-in
+        # in a file). scripts/release-mac.sh Calendar signs the copy for the
+        # family's Macs with the Developer ID and has Apple notarize it, which
+        # needs the hardened runtime.
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: YES

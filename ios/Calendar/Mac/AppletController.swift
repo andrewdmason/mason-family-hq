@@ -123,6 +123,7 @@ final class AppletController: NSObject, NSWindowDelegate {
             MainActor.assumeIsolated { self?.dismiss() }
         }
         Task { await model.sync() }
+        model.checkForUpdate()
     }
 
     func hide() {

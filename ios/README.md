@@ -480,13 +480,14 @@ the clipboard) or the + beside the message box.
   a column in the middle, a size up from the Mac's usual text.
 - Sign-in is each login's own (kept in a file in that account, see
   `MasonKit/Session.swift`), so one copy in Applications serves everyone.
-- `scripts/release-mac.sh` signs a build with the family Developer ID, has
+- `scripts/release-mac.sh Tuttles` signs a build with the family Developer ID, has
   Apple notarize it, and publishes it to family.mason.io/install/tuttles
   (`app-builds/tuttles-mac/latest.json`). Installed copies show an
   **Update Tuttles** button in the sidebar when there's a newer one
-  (`MacUpdate.swift`): it downloads the build, checks it's signed by the
-  family account and newer, swaps it in and reopens. Its one-time setup (the
-  certificate and the notarization sign-in) is at the top of the script.
+  (`MacUpdateButton.swift`, over MasonKit's `MacUpdate`): it downloads the
+  build, checks it's signed by the family account and newer, swaps it in and
+  reopens. Its one-time setup (the certificate and the notarization sign-in)
+  is at the top of the script.
 - For trying it out (debug builds): `--demo` runs on canned chats with no
   sign-in; `--open=<n>`, `--class=<id>`, `--study` and `--classes` open
   somewhere; `--dark` is the dark look; `-tuttles.viewer.demo parent` is the
@@ -899,7 +900,15 @@ is whoever signs in.
   what floats over it (the toolbar, the applet, the card, the peek).
 - Not here yet: search, weather, alerts before events, a Schedule list in the
   window (the applet is one), and the team's availability roster.
-- `scripts/install-calendar-mac.sh` builds it and puts it in Applications.
+- To put it on another Mac (Jenny's): `scripts/release-mac.sh Calendar` signs
+  a build with the family Developer ID, has Apple notarize it, and publishes
+  it to family.mason.io/install/calendar (`app-builds/calendar-mac/latest.json`);
+  that page's Mac download is dragged into Applications. Installed copies check
+  for a newer build at launch, hourly and each time the applet opens, and show
+  an **Update** button beside Open Calendar (and in the gear menu): MasonKit's
+  `MacUpdate` swaps it in and reopens, as Tuttles does.
+- `scripts/install-calendar-mac.sh` builds it here and puts it in Applications
+  (signed for this Mac only; a published build is offered over it as an update).
   CI builds it (`.github/workflows/ios.yml`); its rules are tested with the
   phone's (`Calendar/Tests/QuickEntryTests.swift`).
 - For trying it out: `--demo` runs on the made-up family week with no sign-in
@@ -957,6 +966,7 @@ CI runs the same for every app on every change under `ios/`
 - `scripts/install-on-phone.sh [App]`: builds, signs (team S4AV4J8F99,
   automatic) and installs on Andrew's iPhone over the cable or Wi-Fi.
 - `scripts/release.sh [App]`: uploads a build to TestFlight.
-- `scripts/release-mac.sh`: publishes Tuttles for the Mac (see Tuttles (Mac)).
+- `scripts/release-mac.sh [Tuttles|Calendar]`: publishes a Mac app to
+  family.mason.io/install/<app> (see Tuttles (Mac) and Calendar (Mac)).
 - `scripts/install-calendar-mac.sh`: builds Calendar for the Mac and puts it in
   Applications (see Calendar (Mac)).
