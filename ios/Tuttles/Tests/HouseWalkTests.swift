@@ -201,6 +201,51 @@ final class HouseWalkTests: XCTestCase {
             }
             s += 2
         }
+        // Oak Knoll's a street only north of Avalon. South of it it's a footpath: nobody drives down it, the
+        // people out walking the streets come down it, and anyone can walk it from Avalon to Russell.
+        let path = HouseTown.oakKnollPath
+        func onThePath(_ p: SIMD2<Float>) -> Bool { p.x > HouseTown.east - 4.5 && p.y > 4.5 && p.y < HouseTown.south - 4.5 }
+        var driven = 0, walked = 0, out = 0
+        s = 0
+        while s < HouseBustle.carRound.length {
+            let spot = HouseBustle.carRound.at(s)
+            if onThePath(spot.p) { driven += 1 }
+            if spot.p.x > HouseTown.east + 30 { out += 1 }
+            // On the streets outside, as on Avalon: on the right of the middle of the road, whichever way it's going.
+            if spot.p.x > HouseTown.west + 12, spot.p.x < HouseTown.east - 12, abs(spot.p.y - HouseTown.south) < 3 || abs(spot.p.y - HouseTown.north) < 3 {
+                let middle = abs(spot.p.y - HouseTown.south) < 3 ? HouseTown.south : HouseTown.north
+                XCTAssertEqual(spot.heading.x < 0, spot.p.y < middle, "on the wrong side at \(spot.p)")
+            }
+            s += 1
+        }
+        XCTAssertEqual(driven, 0, "a car on Oak Knoll Path")
+        XCTAssertGreaterThan(out, 100, "cars come and go by Russell")
+        s = 0
+        while s < HouseBustle.streetsRound.length {
+            let p = HouseBustle.streetsRound.at(s).p
+            if onThePath(p) {
+                walked += 1
+                XCTAssertTrue(path.contains { simd_distance($0, p) < 1.3 }, "off the path at \(p)")
+            }
+            XCTAssertLessThan(p.x, HouseTown.east + 3, "walking out of town at \(p)")
+            s += 1
+        }
+        XCTAssertGreaterThan(walked, 15)
+        XCTAssertEqual(path[0].y, HouseTown.roadWidth / 2 + HouseTown.walk / 2, accuracy: 0.01)
+        XCTAssertEqual(path[path.count - 1].y, HouseTown.south - HouseTown.roadWidth / 2 - HouseTown.walk / 2, accuracy: 0.01)
+        var from = SIMD2<Float>(path[0].x, 1)
+        var ground = HouseGround()
+        (ground.posts, ground.boxes) = (HouseTown.ground.posts, HouseTown.ground.boxes)
+        for step in path + [SIMD2(path[path.count - 1].x, HouseTown.south)] {
+            // (A pace at a time, as somebody walking would.)
+            while simd_distance(from, step) > 0.01 {
+                let next = from + simd_normalize(step - from) * min(0.25, simd_distance(from, step))
+                let got = ground.settle(next, from: from, house: nil, floor: 0)
+                XCTAssertLessThan(simd_distance(got, next), 0.05, "stopped on the path at \(from)")
+                from = next
+            }
+            XCTAssertTrue(HouseTown.clear(step.x, step.y) == false, "a tree could stand on the path at \(step)")
+        }
         // Something odd, or nothing, by the clock: the same for everyone at the same moment, a saucer only after dark.
         var seen = Set<HouseBustle.Scene>(), none = 0
         for slot in 0..<400 {
@@ -226,7 +271,7 @@ final class HouseWalkTests: XCTestCase {
         XCTAssertEqual(stage.bustle.census.walkers, 8)
         pump(stage, 1)
         let before = stage.bustle.census.cars
-        XCTAssertEqual(before.count, 2)
+        XCTAssertEqual(before.count, 3)
         pump(stage, 2)
         let after = stage.bustle.census.cars
         for (a, b) in zip(before, after) { XCTAssertGreaterThan(simd_distance(a, b), 5, "a car's not moving") }

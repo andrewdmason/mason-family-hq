@@ -160,8 +160,19 @@ final class HouseBustle {
         return Way(north + south.reversed() + round, closed: true)
     }()
 
-    /// Round the four streets outside, on the pavement nearer the houses.
-    static let streetsRound = Way(beside(HouseTown.loop, by: -pavement, closed: true), closed: true)
+    /// Round the streets outside, on the pavement nearer the houses: along Russell, up Kelsey, along Garber and
+    /// down Oak Knoll Terrace to where it stops, then over Avalon and down Oak Knoll Path to Russell again.
+    static let streetsRound: Way = {
+        let inside = beside(HouseTown.streets, by: -pavement, closed: false)
+        // (As they're drawn, the streets start with Russell out east of the town: on foot it's joined at the path's foot.)
+        let x = HouseTown.east - pavement, foot = HouseTown.oakKnollPath[HouseTown.oakKnollPath.count - 1]
+        let over: [SIMD2<Float>] = [SIMD2(x, HouseTown.avalon(x) - pavement), SIMD2(x, HouseTown.avalon(x) + pavement)]
+        var way: [SIMD2<Float>] = [SIMD2(foot.x - 0.9, HouseTown.south - pavement)]
+        way += inside.dropFirst(2).dropLast()
+        way += over
+        way += HouseTown.oakKnollPath
+        return Way(way, closed: true)
+    }()
 
     /// A turn of Monkey Island Park.
     static let parkRound: Way = Way((0..<20).map { i -> SIMD2<Float> in
@@ -175,16 +186,35 @@ final class HouseBustle {
         return Way(down + down.reversed().dropFirst().dropLast(), closed: true)
     }()
 
-    /// Round the outside streets on the right, then into Avalon, round its turning circle and out again.
+    /// How far out along Russell, east of the town, a car turns round and comes back.
+    static let turnsRound: Float = 120
+
+    /// In along Russell from out of town, on the right: up Kelsey, along Garber, down Oak Knoll Terrace, into
+    /// Avalon, round its turning circle and out again; then back the way it came on the other side of the
+    /// road, and off east down Russell, where it turns round out of sight.
     static let carRound: Way = {
-        let streets = beside(HouseTown.loop, by: -lane, closed: true)
-        // (The outside streets as they're drawn go north side first, then east, south and west. A car joins them
-        // on the east side heading south, having come out of Avalon, and leaves them there coming back down it.)
-        let after = Array(streets[18...]) + Array(streets[..<18])
+        let far = HouseTown.east + turnsRound, south = HouseTown.south
+        let inbound = beside(HouseTown.streets, by: -lane, closed: false), outbound = Array(beside(HouseTown.streets, by: lane, closed: false).reversed())
         let west = beside(Array(avalon.reversed()), by: -lane, closed: false), east = beside(avalon, by: -lane, closed: false)
         let round = arc(4.6, from: -0.5, to: -2 * .pi + 0.75, steps: 20)
         let x = HouseTown.east - lane
-        return Way(after + [SIMD2(x, -6.5), SIMD2(x - 1.8, -3.8)] + west + round + east + [SIMD2(x - 1.6, 1.5), SIMD2(x, 5)], closed: true)
+        // Right into Avalon off the Terrace; and left out of it, back up the Terrace on the far side.
+        let into: [SIMD2<Float>] = [SIMD2(x, -6.5), SIMD2(x - 1.8, -3.8)]
+        let out: [SIMD2<Float>] = (0...6).map { i -> SIMD2<Float> in
+            let a = Float.pi / 2 * (1 - Float(i) / 6)
+            return SIMD2(HouseTown.east - 2.75, -3.8) + SIMD2(cos(a), sin(a)) * 4
+        }
+        // Round at the far end of Russell, from its south side to its north.
+        let turn: [SIMD2<Float>] = (1..<8).map { i -> SIMD2<Float> in
+            let a = Float.pi / 2 - Float.pi * Float(i) / 8
+            return SIMD2(far, south) + SIMD2(cos(a), sin(a)) * lane
+        }
+        var way: [SIMD2<Float>] = [SIMD2(far, south - lane)]
+        way += inbound.dropFirst().dropLast()
+        way += into + west + round + east + out
+        way += outbound.dropFirst().dropLast()
+        way += [SIMD2(far, south + lane)] + turn
+        return Way(way, closed: true)
     }()
 
     // MARK: Who's about
@@ -269,8 +299,9 @@ final class HouseBustle {
             }
         }
         var wheels: [Car] = []
-        for (i, model) in ["sedan", "taxi"].enumerated() {
-            let car = Car(model: model, at: Self.carRound.length * (Float(i) * 0.47 + 0.1))
+        // (Three, a third of the way round from each other: it's a long way round and back.)
+        for (i, model) in ["sedan", "taxi", "van"].enumerated() {
+            let car = Car(model: model, at: Self.carRound.length * (Float(i) * 0.33 + 0.1))
             node.addChildNode(car.holder)
             wheels.append(car)
         }
@@ -356,6 +387,11 @@ final class HouseBustle {
         // The ducks are in the road while they're crossing: the cars wait for them.
         var inTheWay: [SIMD2<Float>] = []
         if let near { inTheWay.append(near) }
+        // So is anyone out walking, while they cross Avalon from the Terrace to the path.
+        for who in people where !who.holder.isHidden {
+            let p = SIMD2(who.holder.simdPosition.x, who.holder.simdPosition.z)
+            if p.x > HouseTown.east - 6, abs(p.y - HouseTown.avalon(min(p.x, HouseTown.east))) < HouseTown.roadWidth / 2 { inTheWay.append(p) }
+        }
         if on == .ducks {
             let road = HouseTown.avalon(Scene.ducks.at.x)
             for duck in ducks where abs(duck.simdPosition.z - road) < 2.8 { inTheWay.append(SIMD2(duck.simdPosition.x, duck.simdPosition.z)) }

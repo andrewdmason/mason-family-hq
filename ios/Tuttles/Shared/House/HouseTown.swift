@@ -3,7 +3,9 @@ import SceneKit
 // The neighbourhood the houses stand in, after the family's own street in
 // Berkeley: Avalon Ave winding from the turning circle at its west end out to
 // Oak Knoll, inside four straight streets (Kelsey, Garber, Oak Knoll,
-// Russell). Mom & Dad's house is up a drive at the top of the turning circle,
+// Russell). Oak Knoll Terrace is a street only north of Avalon: south of it,
+// down to Russell, it's a footpath (Andrew, 2026-11-30), and Russell is the
+// way in and out of the town, off east. Mom & Dad's house is up a drive at the top of the turning circle,
 // ready-made and modest, and anyone can look round it. Oscar's
 // lot is on the west of the circle and Sebastian's two doors east of Mom &
 // Dad's. The rest are neighbours' houses (shut, nobody's to open), the big
@@ -194,20 +196,37 @@ enum HouseTown {
         return node
     }
 
-    /// The four streets round the outside, as one loop with its corners rounded.
-    static let loop: [SIMD2<Float>] = {
+    /// How far Russell carries on east of Oak Knoll, out of the town and out of sight.
+    static let russellOut: Float = 400
+
+    /// The streets round the outside, as one line with its corners rounded: Russell from out east of the town,
+    /// in and west; Kelsey north; Garber east; and Oak Knoll Terrace south as far as Avalon, where it stops.
+    /// (South of Avalon, Oak Knoll's a footpath: `oakKnollPath`.)
+    static let streets: [SIMD2<Float>] = {
         let r: Float = 8
-        var out: [SIMD2<Float>] = []
-        let corners: [(SIMD2<Float>, Float)] = [(SIMD2(west + r, north + r), .pi), (SIMD2(east - r, north + r), .pi * 1.5),
-                                                (SIMD2(east - r, south - r), 0), (SIMD2(west + r, south - r), .pi / 2)]
+        var out: [SIMD2<Float>] = [SIMD2(east + russellOut, south), SIMD2(east, south)]
+        let corners: [(SIMD2<Float>, Float)] = [(SIMD2(west + r, south - r), .pi / 2), (SIMD2(west + r, north + r), .pi), (SIMD2(east - r, north + r), .pi * 1.5)]
         for (middle, from) in corners {
             for i in 0...8 {
                 let a = from + Float(i) / 8 * .pi / 2
                 out.append(middle + SIMD2(cos(a), sin(a)) * r)
             }
         }
+        out.append(SIMD2(east, roadWidth / 2))
         return out
     }()
+
+    /// Oak Knoll Path: the footpath from where the Terrace stops, at Avalon, down to Russell. It wanders a little.
+    static let oakKnollPath: [SIMD2<Float>] = {
+        let top: Float = roadWidth / 2 + walk / 2, foot: Float = south - roadWidth / 2 - walk / 2
+        return (0...16).map { i -> SIMD2<Float> in
+            let t = Float(i) / 16
+            return SIMD2(east + 1.3 * sin(t * 2 * .pi), top + (foot - top) * t)
+        }
+    }()
+    static let pathWidth: Float = 1.7
+    /// Where the post with its name on stands.
+    static let pathSign = SIMD2<Float>(east + 2.6, roadWidth / 2 + walk + 1.1)
 
     /// Avalon's middle, from the turning circle out to Oak Knoll.
     static let avalonLine: [SIMD2<Float>] = stride(from: Float(0), through: east, by: 1).map { SIMD2($0, avalon($0)) }
@@ -234,7 +253,7 @@ enum HouseTown {
             if simd_length(p) < bulb + 2 || simd_distance(p, SIMD2(east, 0)) < 6 { return false }
             return !names.contains { abs(p.x - $0.at.x) < ($0.turned ? 2 : 8.5) && abs(p.y - $0.at.y) < ($0.turned ? 8.5 : 2) }
         }
-        for (line, closed) in [(avalonLine, false), (loop, true)] {
+        for (line, closed) in [(avalonLine, false), (streets, false)] {
             lay(ribbon(line, width: roadWidth + walk * 2, closed: closed), pave, walkY)
             lay(ribbon(line, width: roadWidth + 0.24, closed: closed), kerb, kerbY)
             lay(ribbon(line, width: roadWidth, closed: closed), tar, roadY)
@@ -251,6 +270,20 @@ enum HouseTown {
         lay(ribbon(court, width: roadWidth + walk * 2, closed: false), pave, walkY + 0.001)
         lay(ribbon(court, width: roadWidth + 0.24, closed: false), kerb, kerbY)
         lay(ribbon(court, width: roadWidth, closed: false), tar, roadY)
+        // Where Oak Knoll Terrace stops, at Avalon: the pavement and the kerb go across the end of it, and
+        // the footpath carries on from there down to Russell.
+        let end = roadWidth / 2
+        // (From where Avalon's own pavement has come as far south as this, so there's no step in its edge.)
+        lay(ribbon([SIMD2(east - 1.0, end + walk / 2), SIMD2(east + end + walk, end + walk / 2)], width: walk, closed: false), pave, walkY)
+        lay(ribbon([SIMD2(east - end - 0.12, end + 0.06), SIMD2(east + end + 0.12, end + 0.06)], width: 0.12, closed: false), kerb, kerbY)
+        lay(ribbon(oakKnollPath, width: pathWidth, closed: false), pave, walkY)
+        // Its name on a post at the top of it, facing whoever's looking.
+        let post = SCNNode()
+        let green = MathMat.color("3f7a4a")
+        let face = MathMat.sign("Oak Knoll Path", ink: "fff7e6", paper: "3f7a4a", width: 512, height: 96)
+        post.add(MathShape.faced(2.7, 0.5, 0.08, [face, green, green, green, green, green]), 0, 2.15, 0)
+        post.add(MathShape.box(0.13, 2.4, 0.13, MathMat.color("8a5a3a")), 0, 1.2, -0.11)
+        holder.add(post, pathSign.x, 0, pathSign.y, ry: .pi / 4)
         // Pine Path: the footpath from Avalon down to Russell, just east of the turning circle.
         lay(ribbon([SIMD2(pine, avalon(pine) + roadWidth / 2 + 0.2), SIMD2(pine, south - roadWidth / 2 - 0.2)], width: 1.3, closed: false), pave, walkY)
         for name in names {
@@ -643,7 +676,9 @@ enum HouseTown {
             let turn = Float(i) * 2.399963, far = 130 + next() * 330, radius = 26 + next() * 30, high = radius * (0.2 + next() * 0.12)
             let at = SIMD2(middle.x + cos(turn) * far, middle.z + sin(turn) * far)
             let gap = hypot(max(west - at.x, at.x - east, 0), max(north - at.y, at.y - south, 0))
-            if gap > radius + 30 { out.append((at, radius, high)) }
+            // (And none on Russell, where it goes off east.)
+            let onRussell = at.x + radius > east && abs(at.y - south) < radius + 8
+            if gap > radius + 30, !onRussell { out.append((at, radius, high)) }
         }
         return out
     }()
@@ -690,6 +725,8 @@ enum HouseTown {
         let outside = hypot(max(west - x, x - east, 0), max(north - z, z - south, 0))
         if (inside >= 0 ? inside : outside) < verge { return false }
         if min(abs(x - west), abs(x - east)) < 11, min(abs(z - north), abs(z - south)) < 11 { return false }
+        // Russell, where it carries on east out of the town.
+        if x > east - 1, abs(z - south) < verge { return false }
         if x > west, x < -5, abs(z - palm) < (x < palmEnd + 1 ? 4.6 : 2.4) { return false }
         if abs(x - pine) < 1.6, z > 2, z < south { return false }
         // The lots, and the ground in front of each (east and south of it).
@@ -775,6 +812,7 @@ enum HouseTown {
             boxes.append(.init(lo: SIMD2(x - 0.2, m.y - deep), hi: SIMD2(x + 0.2, m.y - 0.85)))
         }
         for i in 0..<6 { posts.append(.init(at: m + SIMD2((Float(i) - 2.5) * 2.5, -1.3), radius: 0.36)) }
+        posts.append(.init(at: pathSign, radius: 0.2))
         for plinth in HouseTownProps.museumPlinths { posts.append(.init(at: m + SIMD2(plinth.at.x, plinth.at.z), radius: 0.3)) }
         for (x, z, large) in estateTrees + parkTrees { posts.append(.init(at: SIMD2(Float(x), Float(z)), radius: large ? 0.5 : 0.38)) }
         for spot in woods { posts.append(.init(at: SIMD2(spot.at.x, spot.at.z), radius: spot.large ? 0.5 : 0.38)) }
