@@ -186,42 +186,45 @@ struct SchoolWeekCard: View {
         let key = "\(school.day)|\(duty.rawValue)|\(kids?.first ?? "all")"
         let showTime = time != school.plannedTime(duty) || timing.contains(key)
         return VStack(alignment: .leading, spacing: 3) {
-            Menu {
-                if let planned, planned != state {
-                    Button("As Planned: \(name(planned))") { send(SchoolDayChange(kids: kids, drivers: [duty: .plan]), school) }
+            // The face sits beside the dropdown, not in its label: a menu's
+            // label draws an image at its own full size, whatever its frame.
+            HStack(spacing: 4) {
+                if let email = state?.assignee, let member = store.board.member(email) {
+                    Avatar(member: member, size: 16)
+                }
+                Menu {
+                    if let planned, planned != state {
+                        Button("As Planned: \(name(planned))") { send(SchoolDayChange(kids: kids, drivers: [duty: .plan]), school) }
+                        Divider()
+                    }
+                    ForEach(store.board.parents) { parent in
+                        Button(parent.firstName) { pick(.parent(parent.email), duty, school, kids: kids) }
+                    }
+                    ForEach(CalendarRules.caregivers, id: \.self) { name in
+                        Button(name) { pick(.caregiver(name), duty, school, kids: kids) }
+                    }
+                    Button("Not Needed") { pick(.notNeeded, duty, school, kids: kids) }
                     Divider()
-                }
-                ForEach(store.board.parents) { parent in
-                    Button(parent.firstName) { pick(.parent(parent.email), duty, school, kids: kids) }
-                }
-                ForEach(CalendarRules.caregivers, id: \.self) { name in
-                    Button(name) { pick(.caregiver(name), duty, school, kids: kids) }
-                }
-                Button("Not Needed") { pick(.notNeeded, duty, school, kids: kids) }
-                Divider()
-                Button("Change Time…") { timing.insert(key) }
-                if time != school.plannedTime(duty) {
-                    Button("Usual Time (\(clock(school.plannedTime(duty))))") {
-                        timing.remove(key)
-                        send(SchoolDayChange(kids: kids, times: [duty: .plan]), school)
+                    Button("Change Time…") { timing.insert(key) }
+                    if time != school.plannedTime(duty) {
+                        Button("Usual Time (\(clock(school.plannedTime(duty))))") {
+                            timing.remove(key)
+                            send(SchoolDayChange(kids: kids, times: [duty: .plan]), school)
+                        }
                     }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    if let email = state?.assignee, let member = store.board.member(email) {
-                        Avatar(member: member, size: 14)
-                    }
+                } label: {
                     Text(state.map(name) ?? "Nobody yet")
                         .foregroundStyle(state == nil ? .secondary : .primary)
                         .lineLimit(1)
-                    if state != planned, planned != nil {
-                        Circle().fill(CalendarStyle.accent).frame(width: 5, height: 5)
-                    }
+                }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .fixedSize()
+                if state != planned, planned != nil {
+                    Circle().fill(CalendarStyle.accent).frame(width: 5, height: 5)
+                        .help("Not as planned")
                 }
             }
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
-            .fixedSize()
             .padding(.vertical, 2)
             .padding(.horizontal, 6)
             .background(
