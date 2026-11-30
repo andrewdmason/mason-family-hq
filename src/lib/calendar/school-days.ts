@@ -4,7 +4,7 @@
 // ordinary event to the rest of the app (drivers, drive blocks, drive times,
 // conflicts), never written to Google and never drawn by the apps. This file
 // makes those rows match the settings, and fills the weekly plan into the
-// next couple of weeks as from_default duty rows, as the weekly drives do
+// next DEFAULT_FILL_DAYS as from_default duty rows, as the weekly drives do
 // (duty-defaults.ts). A day's own choice (from_default false) is left alone.
 //
 // Pure helpers and the sync only: the actions that change a school (and need
@@ -12,7 +12,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { FAMILY_TZ } from "./drive-time";
-import { inFillWindow } from "./duty-defaults";
+import { DEFAULT_FILL_DAYS, inFillWindow } from "./duty-defaults";
 import { ASSIGNMENT_COLUMNS, type DutyAssignmentRow } from "./drive-events";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -237,7 +237,7 @@ export interface SchoolSyncResult {
 }
 
 /** Make a school's days match its settings, from today on, and fill the plan
- * into the next couple of weeks. Past days are left as they were. */
+ * into the fill window. Past days are left as they were. */
 export async function syncSchoolDays(
   admin: AdminClient,
   opts: { schoolId?: string; fill?: boolean } = {},
@@ -335,7 +335,7 @@ async function syncOne(admin: AdminClient, school: School, fill: boolean): Promi
   return { changed: [...changed], removed: filled.removed };
 }
 
-/** The plan, into the next couple of weeks: a day following the plan gets a
+/** The plan, into the fill window (DEFAULT_FILL_DAYS): a day following the plan gets a
  * from_default row with the plan's state (or loses it, when the plan has
  * nobody); a day with its own choice keeps it. */
 async function fillSchoolPlan(
@@ -349,7 +349,7 @@ async function fillSchoolPlan(
     .eq("school_id", school.id)
     .eq("is_canceled", false)
     .gte("school_day", today)
-    .lte("school_day", addDays(today, 15));
+    .lte("school_day", addDays(today, DEFAULT_FILL_DAYS + 1));
   const inWindow = (days ?? []).filter((d) => inFillWindow(d.start_time as string));
   if (!inWindow.length) return { changed: [], removed: [] };
 
