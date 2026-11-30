@@ -1,229 +1,285 @@
 import SwiftUI
 
-// School on the Mac: the icon in a school day's header, the day's popover
-// (who drives, when, or no school), and the School tab in Settings. See
-// Shared/School.swift and docs/plans/2026-11-29-002-feat-calendar-school-plan.md.
+// School on the Mac: the School button in the window's toolbar and its week
+// (who drives each school day, at what time, or no school), and the School
+// tab in Settings. See Shared/School.swift and
+// docs/plans/2026-11-29-002-feat-calendar-school-plan.md.
 
-/// The school mark in a day's header (a light graduation cap): a dot when the day differs from the
-/// plan, struck through on a day off. Opens the day's popover.
-struct SchoolMark: View {
+/// A day off, in the day's header: the one thing about School the grid says.
+struct SchoolOffLabel: View {
     let day: Day
+    @Environment(CalendarStore.self) private var store
+
+    var body: some View {
+        if let school = store.schoolDay(day), school.off {
+            let run = school.school.daysOff.first { $0.covers(day) }
+            Text(run?.label ?? "No school")
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help("No school")
+        }
+    }
+}
+
+/// What the School popover opens on: a week, and the day and drive picked
+/// out when it was opened from a drive block.
+struct SchoolWeekRequest: Equatable {
+    var week: Day
+    var day: Day?
+    var duty: DutyKind?
+}
+
+/// The toolbar's School button, beside the week's title, in weeks that
+/// have school (or a day off from it): the cap alone. Opens the week.
+struct SchoolButton: View {
+    let days: [Day]
     @Environment(AppModel.self) private var model
     @Environment(CalendarStore.self) private var store
 
     var body: some View {
-        if let school = store.schoolDay(day) {
-            let window = model.window
+        let window = model.window
+        if days.contains(where: { store.schoolDay($0) != nil }) {
             Button {
-                window.schoolDay = day
+                window.schoolWeek = SchoolWeekRequest(week: days[0].weekStart())
             } label: {
-                HStack(spacing: 3) {
-                    // Light and grey: it marks the day without weighing on it.
-                    Image(systemName: "graduationcap")
-                        .font(.system(size: 11, weight: .light))
-                        .foregroundStyle(school.off ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
-                        .overlay {
-                            if school.off {
-                                Capsule().fill(.tertiary).frame(width: 15, height: 1).rotationEffect(.degrees(-35))
-                            }
-                        }
-                        .overlay(alignment: .topTrailing) {
-                            if school.differs {
-                                Circle().fill(CalendarStyle.accent).frame(width: 5, height: 5).offset(x: 3, y: -2)
-                            }
-                        }
-                    if school.off {
-                        Text("No school")
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(height: 20)
-                .contentShape(.rect)
+                Label("School", systemImage: "graduationcap")
+                    .labelStyle(.iconOnly)
             }
-            .buttonStyle(.plain)
-            .help(school.off ? "No school" : school.differs ? "School: not as planned" : "School")
+            .help("Who's driving to school this week")
             .popover(isPresented: Binding(
-                get: { window.schoolDay == day },
-                set: { if !$0, window.schoolDay == day { window.schoolDay = nil } }
+                get: { window.schoolWeek != nil },
+                set: { if !$0 { window.schoolWeek = nil } }
             ), arrowEdge: .bottom) {
-                SchoolDayCard(day: day, focus: nil, report: { window.report($0) })
-                    .environment(store)
-                    .environment(model)
-                    .tint(CalendarStyle.accent)
+                if let request = window.schoolWeek {
+                    SchoolWeekCard(request: request, report: { window.report($0) })
+                        .environment(store)
+                        .tint(CalendarStyle.accent)
+                }
             }
         }
     }
 }
 
-/// One school day: drop-off and pick-up, each a time and a driver for both
-/// kids, or one for each after Split. Changes go at once (a time after a
-/// pause). Also: no school this day.
-struct SchoolDayCard: View {
-    let day: Day
-    /// The drive picked out, when it was opened from a drive block.
-    var focus: DutyKind?
+/// A school week: a row for each school day, drop-off and pick-up as
+/// dropdowns. A time shows only when it isn't the usual one ("Change Time…"
+/// in the dropdown). A row's "…" has no school, split by kid and back to the
+/// plan; a split day has a line for each kid.
+struct SchoolWeekCard: View {
+    let request: SchoolWeekRequest
     var report: (String) -> Void
-    @Environment(AppModel.self) private var model
     @Environment(CalendarStore.self) private var store
-    @State private var split: Set<DutyKind> = []
-    @State private var settled = false
+    @State private var week: Day?
+    @State private var split: Set<Day> = []
+    /// "2026-12-02|dropoff|oscar@…" (or "|all"): a time field being shown.
+    @State private var timing: Set<String> = []
     @State private var pending: Task<Void, Never>?
 
+    private var start: Day { week ?? request.week }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let school = store.schoolDay(day) {
-                if school.off {
-                    offView(school)
-                } else {
-                    ForEach(DutyKind.allCases, id: \.self) { duty in
-                        dutySection(duty, school)
-                    }
-                    Divider()
-                    Button("No School This Day", systemImage: "graduationcap") {
-                        store.setSchoolDay(SchoolDayChange(off: true), on: school, report: report)
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.callout)
-                }
-            } else {
-                Text("No school this day.").foregroundStyle(.secondary)
-            }
-        }
-        .padding(16)
-        .frame(width: 340, alignment: .leading)
-        .onAppear {
-            guard !settled, let school = store.schoolDay(day) else { return }
-            settled = true
-            split = Set(DutyKind.allCases.filter { !school.joined($0) })
-        }
-    }
-
-    @ViewBuilder
-    private func offView(_ school: SchoolDay) -> some View {
-        let run = school.school.daysOff.first { $0.covers(day) }
-        VStack(alignment: .leading, spacing: 8) {
-            Label(run?.label ?? "No school", systemImage: "graduationcap")
-                .foregroundStyle(.secondary)
-            if let run, run.first != run.last {
-                Text("\(run.first.at(minutes: 12 * 60).formatted(.dateTime.month(.abbreviated).day())) – \(run.last.at(minutes: 12 * 60).formatted(.dateTime.month(.abbreviated).day()))")
-                    .font(.callout).foregroundStyle(.tertiary)
-            }
-            Button("School After All") {
-                store.setSchoolDay(SchoolDayChange(off: false), on: school, report: report)
-            }
-        }
-    }
-
-    // MARK: A drive
-
-    @ViewBuilder
-    private func dutySection(_ duty: DutyKind, _ school: SchoolDay) -> some View {
-        let isSplit = split.contains(duty) && school.kids.count > 1
-        VStack(alignment: .leading, spacing: 6) {
+        let days = (0..<7).map { start.adding(days: $0) }
+        let schoolDays = days.compactMap { store.schoolDay($0) }
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(duty.label).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(focus == duty ? CalendarStyle.accent : .primary)
+                Text(range(days)).font(.headline)
                 Spacer()
-                if school.kids.count > 1 {
-                    Button(isSplit ? "Join" : "Split") {
-                        if isSplit { join(duty, school) } else { split.insert(duty) }
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.callout)
-                    .help(isSplit ? "The same for every kid" : "A time and driver for each kid")
+                ControlGroup {
+                    Button("Earlier", systemImage: "chevron.left") { week = start.adding(days: -7) }
+                    Button("Later", systemImage: "chevron.right") { week = start.adding(days: 7) }
                 }
+                .controlGroupStyle(.navigation)
+                .fixedSize()
+            }
+            if schoolDays.isEmpty {
+                Text("No school this week.").foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 8) {
+                    Color.clear.frame(width: 52, height: 1)
+                    Text("Drop-off").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Pick-up").frame(maxWidth: .infinity, alignment: .leading)
+                    Color.clear.frame(width: 22, height: 1)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(schoolDays, id: \.day) { school in
+                        row(school)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 372, alignment: .leading)
+        .onAppear {
+            let shown = (0..<7).compactMap { store.schoolDay(start.adding(days: $0)) }
+            split = Set(shown.filter { school in !school.off && DutyKind.allCases.contains { !school.joined($0) } }.map(\.day))
+        }
+    }
+
+    private func range(_ days: [Day]) -> String {
+        let f = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        return "\(days[0].at(minutes: 12 * 60).formatted(f)) – \(days[4].at(minutes: 12 * 60).formatted(f))"
+    }
+
+    // MARK: A day
+
+    @ViewBuilder
+    private func row(_ school: SchoolDay) -> some View {
+        let isSplit = !school.off && school.kids.count > 1
+            && (split.contains(school.day) || DutyKind.allCases.contains { !school.joined($0) })
+        let picked = request.day == school.day
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                dayLabel(school.day)
+                if school.off {
+                    let run = school.school.daysOff.first { $0.covers(school.day) }
+                    Text(run?.label ?? "No school").foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if isSplit {
+                    Text("Split by kid").foregroundStyle(.secondary).font(.callout)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if let kid = school.kids.first {
+                    ForEach(DutyKind.allCases, id: \.self) { duty in
+                        cell(duty, school, kid: kid, kids: nil, picked: picked && request.duty == duty)
+                    }
+                }
+                dayMenu(school, isSplit: isSplit)
             }
             if isSplit {
                 ForEach(school.kids) { kid in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Avatar(member: store.board.member(kid.email), size: 20)
-                            Text(store.board.member(kid.email)?.firstName ?? kid.email)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                            timeField(duty, school, time: kid.time(duty), kids: [kid.email])
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        HStack(spacing: 4) {
+                            Avatar(member: store.board.member(kid.email), size: 14)
+                            Text(store.board.member(kid.email)?.firstName ?? kid.email).lineLimit(1)
                         }
-                        drivers(duty, school, state: kid.state(duty), kids: [kid.email])
+                        .font(.callout)
+                        .frame(width: 52, alignment: .leading)
+                        ForEach(DutyKind.allCases, id: \.self) { duty in
+                            cell(duty, school, kid: kid, kids: [kid.email], picked: picked && request.duty == duty)
+                        }
+                        Color.clear.frame(width: 22, height: 1)
                     }
                 }
-            } else if let kid = school.kids.first {
-                timeField(duty, school, time: kid.time(duty), kids: nil)
-                drivers(duty, school, state: kid.state(duty), kids: nil)
             }
         }
-        .padding(8)
-        .background(
-            focus == duty ? CalendarStyle.accent.opacity(0.08) : Color.clear,
-            in: .rect(cornerRadius: 8, style: .continuous)
-        )
+        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .background(picked ? CalendarStyle.accent.opacity(0.08) : Color.clear, in: .rect(cornerRadius: 7, style: .continuous))
     }
 
-    private func timeField(_ duty: DutyKind, _ school: SchoolDay, time: Int, kids: [String]?) -> some View {
-        HStack(spacing: 6) {
-            DatePicker("", selection: Binding(
-                get: { day.at(minutes: time, in: CalendarRules.familyCalendar) },
-                set: { date in
-                    let c = CalendarRules.familyCalendar.dateComponents([.hour, .minute], from: date)
-                    setTime(duty, (c.hour ?? 0) * 60 + (c.minute ?? 0), school, kids: kids)
+    private func dayLabel(_ day: Day) -> some View {
+        let date = day.at(minutes: 12 * 60)
+        return HStack(spacing: 4) {
+            Text(date.formatted(.dateTime.weekday(.abbreviated))).foregroundStyle(.secondary)
+            Text("\(day.day)").fontWeight(.semibold)
+        }
+        .frame(width: 52, alignment: .leading)
+    }
+
+    /// A drive's dropdown, and its time under it when that isn't the usual
+    /// one (or is being changed).
+    private func cell(_ duty: DutyKind, _ school: SchoolDay, kid: SchoolDay.Kid, kids: [String]?, picked: Bool) -> some View {
+        let state = kid.state(duty)
+        let planned = school.school.planned(duty, on: school.day)
+        let time = kid.time(duty)
+        let key = "\(school.day)|\(duty.rawValue)|\(kids?.first ?? "all")"
+        let showTime = time != school.plannedTime(duty) || timing.contains(key)
+        return VStack(alignment: .leading, spacing: 3) {
+            // The face sits beside the dropdown, not in its label: a menu's
+            // label draws an image at its own full size, whatever its frame.
+            HStack(spacing: 4) {
+                if let email = state?.assignee, let member = store.board.member(email) {
+                    Avatar(member: member, size: 16)
                 }
-            ), displayedComponents: .hourAndMinute)
-            .labelsHidden()
-            .datePickerStyle(.field)
-            .fixedSize()
-            if time != school.plannedTime(duty) {
-                Button("Usual time", systemImage: "arrow.uturn.backward") {
-                    send(SchoolDayChange(kids: kids, times: [duty: .plan]), school)
+                Menu {
+                    if let planned, planned != state {
+                        Button("As Planned: \(name(planned))") { send(SchoolDayChange(kids: kids, drivers: [duty: .plan]), school) }
+                        Divider()
+                    }
+                    ForEach(store.board.parents) { parent in
+                        Button(parent.firstName) { pick(.parent(parent.email), duty, school, kids: kids) }
+                    }
+                    ForEach(CalendarRules.caregivers, id: \.self) { name in
+                        Button(name) { pick(.caregiver(name), duty, school, kids: kids) }
+                    }
+                    Button("Not Needed") { pick(.notNeeded, duty, school, kids: kids) }
+                    Divider()
+                    Button("Change Time…") { timing.insert(key) }
+                    if time != school.plannedTime(duty) {
+                        Button("Usual Time (\(clock(school.plannedTime(duty))))") {
+                            timing.remove(key)
+                            send(SchoolDayChange(kids: kids, times: [duty: .plan]), school)
+                        }
+                    }
+                } label: {
+                    Text(state.map(name) ?? "Nobody yet")
+                        .foregroundStyle(state == nil ? .secondary : .primary)
+                        .lineLimit(1)
                 }
-                .labelStyle(.iconOnly)
+                .menuStyle(.button)
                 .buttonStyle(.borderless)
-                .help("Back to \(SchoolHours.clock(school.plannedTime(duty)))")
+                .fixedSize()
+                if state != planned, planned != nil {
+                    Circle().fill(CalendarStyle.accent).frame(width: 5, height: 5)
+                        .help("Not as planned")
+                }
+            }
+            .padding(.vertical, 2)
+            .padding(.horizontal, 6)
+            .background(
+                picked ? CalendarStyle.accent.opacity(0.14) : Color.primary.opacity(0.05),
+                in: .rect(cornerRadius: 6, style: .continuous)
+            )
+            if showTime {
+                DatePicker("", selection: Binding(
+                    get: { school.day.at(minutes: time, in: CalendarRules.familyCalendar) },
+                    set: { date in
+                        let c = CalendarRules.familyCalendar.dateComponents([.hour, .minute], from: date)
+                        setTime(duty, (c.hour ?? 0) * 60 + (c.minute ?? 0), school.day, kids: kids)
+                    }
+                ), displayedComponents: .hourAndMinute)
+                .labelsHidden()
+                .datePickerStyle(.field)
+                .controlSize(.small)
+                .fixedSize()
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Who drives, as the event card picks it: a face for each parent and
-    /// caregiver, ringed when chosen, and Not needed. Under it, when the day
-    /// isn't as planned, the way back.
-    private func drivers(_ duty: DutyKind, _ school: SchoolDay, state: DutyState?, kids: [String]?) -> some View {
-        let planned = school.school.planned(duty, on: day)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                ForEach(store.board.parents) { parent in
-                    Button { pick(.parent(parent.email), duty, school, kids: kids) } label: {
-                        PersonChoice(member: parent, name: parent.firstName, color: parent.color, selected: state?.assignee == parent.email)
+    /// A row's "…": no school, split by kid (or join), back to the plan.
+    private func dayMenu(_ school: SchoolDay, isSplit: Bool) -> some View {
+        Menu {
+            if school.off {
+                Button("School After All") { send(SchoolDayChange(off: false), school) }
+            } else {
+                if school.kids.count > 1 {
+                    if isSplit {
+                        Button("Same for Both Kids") { join(school) }
+                    } else {
+                        Button("Split by Kid") { split.insert(school.day) }
                     }
                 }
-                ForEach(CalendarRules.caregivers, id: \.self) { name in
-                    Button { pick(.caregiver(name), duty, school, kids: kids) } label: {
-                        PersonChoice(member: nil, name: name, color: CalendarRules.caregiverColor, selected: state?.caregiver == name)
+                if school.differs {
+                    Button("Back to the Plan") {
+                        split.remove(school.day)
+                        send(SchoolDayChange(
+                            drivers: [.dropoff: .plan, .pickup: .plan], times: [.dropoff: .plan, .pickup: .plan]
+                        ), school)
                     }
                 }
-                Button { pick(.notNeeded, duty, school, kids: kids) } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: "minus")
-                            .font(.caption.weight(.bold))
-                            .frame(width: 30, height: 30)
-                            .background(Color.primary.opacity(state?.isNa == true ? 0.16 : 0.06), in: .circle)
-                            .overlay(Circle().strokeBorder(Color.primary.opacity(state?.isNa == true ? 0.7 : 0), lineWidth: 2))
-                            .padding(3)
-                        Text("Not needed").font(.caption2).foregroundStyle(.secondary)
-                    }
-                    .opacity(state == nil || state?.isNa == true ? 1 : 0.45)
-                }
+                Divider()
+                Button("No School This Day") { send(SchoolDayChange(off: true), school) }
             }
-            .buttonStyle(.plain)
-            if let planned, planned != state {
-                HStack(spacing: 6) {
-                    Text("Usually \(name(planned))").foregroundStyle(.secondary)
-                    Button("As planned") { send(SchoolDayChange(kids: kids, drivers: [duty: .plan]), school) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(CalendarStyle.accent)
-                }
-                .font(.caption)
-            }
+        } label: {
+            Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 22, height: 18).contentShape(.rect)
         }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Day options")
     }
 
     private func name(_ state: DutyState) -> String {
@@ -233,35 +289,39 @@ struct SchoolDayCard: View {
         return "Nobody yet"
     }
 
+    private func clock(_ minutes: Int) -> String {
+        Day.today().at(minutes: minutes).formatted(date: .omitted, time: .shortened)
+    }
+
     // MARK: Changes
 
     private func pick(_ state: DutyState, _ duty: DutyKind, _ school: SchoolDay, kids: [String]?) {
-        // The one already chosen stays chosen: a school day always has someone, or Not needed.
-        if let kids, let kid = school.kids.first(where: { kids.contains($0.email) }), kid.state(duty) == state { return }
-        if kids == nil, school.joined(duty), school.kids.first?.state(duty) == state { return }
-        let driver: SchoolDayChange.Driver = state == school.school.planned(duty, on: day) ? .plan : .state(state)
+        let driver: SchoolDayChange.Driver = state == school.school.planned(duty, on: school.day) ? .plan : .state(state)
         send(SchoolDayChange(kids: kids, drivers: [duty: driver]), school)
     }
 
     /// A time goes after a pause: the field changes with each digit.
-    private func setTime(_ duty: DutyKind, _ minutes: Int, _ school: SchoolDay, kids: [String]?) {
+    private func setTime(_ duty: DutyKind, _ minutes: Int, _ day: Day, kids: [String]?) {
         pending?.cancel()
-        let time: SchoolDayChange.Time = minutes == school.plannedTime(duty) ? .plan : .at(minutes)
         pending = Task { @MainActor in
             try? await Task.sleep(for: .seconds(0.8))
             guard !Task.isCancelled, let now = store.schoolDay(day) else { return }
+            let time: SchoolDayChange.Time = minutes == now.plannedTime(duty) ? .plan : .at(minutes)
             send(SchoolDayChange(kids: kids, times: [duty: time]), now)
         }
     }
 
-    /// Every kid takes the first kid's time and driver.
-    private func join(_ duty: DutyKind, _ school: SchoolDay) {
-        split.remove(duty)
-        guard let first = school.kids.first, !school.joined(duty) else { return }
-        let time: SchoolDayChange.Time = first.time(duty) == school.plannedTime(duty) ? .plan : .at(first.time(duty))
-        let driver: SchoolDayChange.Driver =
-            first.state(duty) == school.school.planned(duty, on: day) ? .plan : first.state(duty).map { .state($0) } ?? .plan
-        send(SchoolDayChange(drivers: [duty: driver], times: [duty: time]), school)
+    /// Both kids take the first kid's times and drivers.
+    private func join(_ school: SchoolDay) {
+        split.remove(school.day)
+        guard let first = school.kids.first else { return }
+        var change = SchoolDayChange()
+        for duty in DutyKind.allCases where !school.joined(duty) {
+            change.times[duty] = first.time(duty) == school.plannedTime(duty) ? .plan : .at(first.time(duty))
+            change.drivers[duty] = first.state(duty) == school.school.planned(duty, on: school.day)
+                ? .plan : first.state(duty).map { .state($0) } ?? .plan
+        }
+        if !change.drivers.isEmpty { send(change, school) }
     }
 
     private func send(_ change: SchoolDayChange, _ school: SchoolDay) {
