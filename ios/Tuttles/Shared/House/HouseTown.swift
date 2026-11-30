@@ -47,6 +47,27 @@ enum HouseTown {
     /// How far it is from the middle of it to a corner.
     static var reach: Float { simd_length(SIMD3(east, 0, south) - middle) + 7 }
 
+    /// The middle of all there is to see from furthest off, the bay and the Huzz House with the town, and how far it is from there to the edge of it.
+    static let wideMiddle = SIMD3<Float>((HouseBay.pierEnd.lo.x + 14 + east) / 2, 0, (north + south) / 2)
+    static var wideReach: Float { simd_length(SIMD3(east, 0, south) - wideMiddle) + 7 }
+
+    /// A point somebody on foot is at, brought back if it's off the edge of everywhere there is to walk: the town, and
+    /// west of it the wood Bay Rd runs through, the dunes and the beach (HouseBay.walk).
+    static func afoot(_ p: SIMD2<Float>) -> SIMD2<Float> {
+        let pad: Float = 9
+        var q = SIMD2(min(p.x, east + pad), min(max(p.y, north - pad), south + pad))
+        guard q.x < west - pad else { return q }
+        let bay = HouseBay.walk
+        if q.y >= bay.lo.y, q.y <= bay.hi.y {
+            q.x = max(q.x, bay.lo.x)
+        } else {
+            // Off the side of the way out to the bay: back onto it, or back into the town, whichever's nearer.
+            let across = q.y < bay.lo.y ? bay.lo.y - q.y : q.y - bay.hi.y, back = west - pad - q.x
+            if across < back { q = SIMD2(max(q.x, bay.lo.x), min(max(q.y, bay.lo.y), bay.hi.y)) } else { q.x = west - pad }
+        }
+        return q
+    }
+
     /// The corners of all of it, to frame it by.
     static var corners: [SIMD3<Float>] {
         let pad: Float = 7
@@ -56,7 +77,10 @@ enum HouseTown {
     /// A point of the ground, brought back to the town if it's off the edge of it.
     static func kept(_ p: SIMD3<Float>) -> SIMD3<Float> {
         let pad: Float = 12
-        return SIMD3(min(max(p.x, west - pad), east + pad), p.y, min(max(p.z, north - pad), south + pad))
+        // (West of the town, as far as the bay: but only where Bay Rd and the beach are, not the hills either side.)
+        let z = min(max(p.z, north - pad), south + pad)
+        let band = z >= HouseBay.walk.lo.y && z <= HouseBay.walk.hi.y
+        return SIMD3(min(max(p.x, band ? HouseBay.walk.lo.x : west - pad), east + pad), p.y, z)
     }
 
     /// What a lot's front door opens towards.
@@ -153,20 +177,20 @@ enum HouseTown {
     // MARK: The land
 
     /// How high each layer of the ground lies, so none flickers with another.
-    private static let lawnY: Float = -0.037, walkY: Float = -0.033, kerbY: Float = -0.029, roadY: Float = -0.025, paintY: Float = -0.021
+    static let lawnY: Float = -0.037, walkY: Float = -0.033, kerbY: Float = -0.029, roadY: Float = -0.025, paintY: Float = -0.021
 
     /// Everything that's always there: the grass, the roads, the neighbours, the trees and the hills.
     static func land() -> SCNNode {
         let land = SCNNode()
         land.name = "land"
-        for part in [grass(), roads(), lawns(), neighbours(), estate(), park(), hills(), trees()] { land.addChildNode(part) }
+        for part in [grass(), roads(), lawns(), neighbours(), estate(), park(), hills(), trees(), HouseBay.land()] { land.addChildNode(part) }
         return land
     }
 
     private static var flats: [String: SCNMaterial] = [:]
 
     /// A flat colour seen from either side, for what lies on the ground.
-    private static func flat(_ hex: String) -> SCNMaterial {
+    static func flat(_ hex: String) -> SCNMaterial {
         if let hit = flats[hex] { return hit }
         let m = SCNMaterial()
         m.lightingModel = .lambert
@@ -296,7 +320,7 @@ enum HouseTown {
     }
 
     /// A street's name, lying flat on it, reading from the west (or the south).
-    private static func name(_ text: String) -> SCNNode {
+    static func name(_ text: String) -> SCNNode {
         let material = MathMat.drawn("house-street-\(text)", 1024, 128, clear: true) { _, size in
             let style = NSMutableParagraphStyle()
             style.alignment = .center
@@ -315,7 +339,7 @@ enum HouseTown {
     }
 
     /// A strip of ground along a line, `width` across.
-    private static func ribbon(_ line: [SIMD2<Float>], width: Float, closed: Bool) -> SCNGeometry {
+    static func ribbon(_ line: [SIMD2<Float>], width: Float, closed: Bool) -> SCNGeometry {
         var vertices: [SCNVector3] = [], indices: [Int32] = []
         let n = line.count
         for i in 0..<n {
@@ -331,7 +355,7 @@ enum HouseTown {
     }
 
     /// The broken line down the middle of a street, wherever `keep` says.
-    private static func dashes(_ line: [SIMD2<Float>], closed: Bool, keep: (SIMD2<Float>) -> Bool) -> SCNGeometry {
+    static func dashes(_ line: [SIMD2<Float>], closed: Bool, keep: (SIMD2<Float>) -> Bool) -> SCNGeometry {
         let points = closed ? line + [line[0]] : line
         var lengths: [Float] = [0]
         for i in 1..<points.count { lengths.append(lengths[i - 1] + simd_distance(points[i], points[i - 1])) }
@@ -356,7 +380,7 @@ enum HouseTown {
         return flatGeometry(vertices, indices)
     }
 
-    private static func flatGeometry(_ vertices: [SCNVector3], _ indices: [Int32]) -> SCNGeometry {
+    static func flatGeometry(_ vertices: [SCNVector3], _ indices: [Int32]) -> SCNGeometry {
         SCNGeometry(sources: [SCNGeometrySource(vertices: vertices), SCNGeometrySource(normals: Array(repeating: SCNVector3(0, 1, 0), count: vertices.count))],
                     elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
     }
@@ -678,7 +702,8 @@ enum HouseTown {
             let gap = hypot(max(west - at.x, at.x - east, 0), max(north - at.y, at.y - south, 0))
             // (And none on Russell, where it goes off east.)
             let onRussell = at.x + radius > east && abs(at.y - south) < radius + 8
-            if gap > radius + 30, !onRussell { out.append((at, radius, high)) }
+            // (Nor across the shore of the bay, nor where Bay Rd and the beach are: out in the water, it's an island.)
+            if gap > radius + 30, !onRussell, HouseBay.hill(at: at, radius: radius) { out.append((at, radius, high)) }
         }
         return out
     }()
@@ -704,7 +729,7 @@ enum HouseTown {
         return high
     }
 
-    private static func tree(at: SIMD3<Float>, large: Bool, grown: Float, turned: Float) -> SCNNode {
+    static func tree(at: SIMD3<Float>, large: Bool, grown: Float, turned: Float) -> SCNNode {
         let name = large ? "tree-large" : "tree-small"
         let tree = HouseProps.kit(name, folder: "city", scale: 1)
         let s = (large ? 4.2 : 3.0) * grown / max(0.01, HouseProps.size(name, folder: "city", scale: 1).y)
@@ -718,6 +743,8 @@ enum HouseTown {
     /// and not in front of a house where it would hide it.
     static func clear(_ x: Float, _ z: Float) -> Bool {
         let verge = roadWidth / 2 + walk + 1.3
+        // Bay Rd, the dunes and the beach, out west.
+        if !HouseBay.clear(x, z) { return false }
         if x > -1, x < east, abs(z - avalon(x)) < verge { return false }
         if hypot(x, z) < bulb + walk + 1.5 { return false }
         // The streets round the outside: near any side of them, or in a corner.
@@ -773,7 +800,7 @@ enum HouseTown {
         let m = Place.museum.at, half = HouseTownProps.museumSize.x / 2, deep = HouseTownProps.museumSize.y
         return [(.init(lo: m + SIMD2(-half, -deep), hi: m + SIMD2(half, -0.72)), HouseTownProps.museumFloor),
                 (.init(lo: m + SIMD2(-half, -0.72), hi: m + SIMD2(half, -0.36)), 0.3),
-                (.init(lo: m + SIMD2(-half, -0.36), hi: m + SIMD2(half, 0)), 0.15)]
+                (.init(lo: m + SIMD2(-half, -0.36), hi: m + SIMD2(half, 0)), 0.15)] + HouseBay.platforms
     }()
 
     /// The ground the museum and its square take up, south of the turning circle: no trees on it.
@@ -816,7 +843,7 @@ enum HouseTown {
         for plinth in HouseTownProps.museumPlinths { posts.append(.init(at: m + SIMD2(plinth.at.x, plinth.at.z), radius: 0.3)) }
         for (x, z, large) in estateTrees + parkTrees { posts.append(.init(at: SIMD2(Float(x), Float(z)), radius: large ? 0.5 : 0.38)) }
         for spot in woods { posts.append(.init(at: SIMD2(spot.at.x, spot.at.z), radius: spot.large ? 0.5 : 0.38)) }
-        return (posts, boxes)
+        return (posts + HouseBay.ground.posts, boxes + HouseBay.ground.boxes)
     }()
 
     /// Every tree of the town that isn't the big place's or the park's: where it stands, and how big it's grown.
@@ -837,6 +864,25 @@ enum HouseTown {
                 let wood = within && ((x < -12 && z < -22) || (x < 14 && z < -40))
                 guard roll < (within ? (wood ? 0.75 : 0.3) : 0.62), clear(x, z) else { continue }
                 out.append((SIMD3(x, height(at: SIMD2(x, z)), z), large, grown, turned))
+            }
+            gx += step
+        }
+        // And the wood west of the town, that Bay Rd runs through on its way to the beach: its own trees, so
+        // none of the town's has moved. Thick, thinning towards the dunes.
+        var bay: UInt64 = 0xBA7_5EED
+        func more() -> Float { bay = bay &* 6364136223846793005 &+ 1442695040888963407; return Float(bay >> 40) / Float(1 << 24) }
+        gx = HouseBay.walk.lo.x - 30
+        while gx < west - beyond {
+            var gz = north - beyond - 60
+            while gz < south + beyond + 40 {
+                let x = gx + (more() - 0.5) * step * 0.8, z = gz + (more() - 0.5) * step * 0.8
+                let roll = more(), large = more() > 0.45, grown = 0.8 + more() * 0.4, turned = more() * .pi * 2
+                gz += step
+                let p = SIMD2(x, z)
+                // (None in the water, and fewer where the sand's near.)
+                let inland = -HouseBay.depth(p)
+                guard inland > 0, roll < (inland < 30 ? 0.3 : 0.62), clear(x, z) else { continue }
+                out.append((SIMD3(x, height(at: p), z), large, grown, turned))
             }
             gx += step
         }

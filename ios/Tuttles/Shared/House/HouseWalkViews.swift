@@ -45,7 +45,9 @@ private struct HouseWalkKeys: ViewModifier {
                 let (keys, stage, use) = (keys, stage, use)
                 monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
                     MainActor.assumeIsolated {
-                        let typing = event.window?.firstResponder is NSText || event.window?.attachedSheet != nil || event.modifierFlags.contains(.command)
+                        // (A card that's up is a window of its own, and the keys are its: to answer with, to close it by.)
+                        let typing = event.window?.firstResponder is NSText || event.window?.attachedSheet != nil || event.window?.sheetParent != nil
+                            || event.modifierFlags.contains(.command)
                         if typing {
                             // Whatever was held is let go of: its key-up may go to the sheet.
                             if !keys.down.isEmpty { keys.down = []; stage.steer(.zero) }

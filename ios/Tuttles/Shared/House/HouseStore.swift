@@ -103,6 +103,9 @@ struct HouseState: Codable, Equatable {
     /// Which build wrote it: 1 since there's been walking about. A copy with none was written by a build
     /// that knows nothing of pockets, finds, tools or the garden, and has dropped them (`keepWalkabout`).
     var walkabout = HouseState.walkabout
+    /// How things stand at the Huzz House (HuzzHearts.swift). Nil until they've been there; and nil in a copy
+    /// written by a build that knows nothing of it, which has dropped it (`keepHuzz`).
+    var huzz: HuzzState?
 
     /// The coins every house starts with, so there's something to do straight away (Andrew, 2026-11-27):
     /// the bedroom done up and the deck, say.
@@ -144,6 +147,7 @@ struct HouseState: Codable, Equatable {
         tools = (try? c.decode([String].self, forKey: .tools)) ?? []
         garden = (try? c.decode([String: HousePlant].self, forKey: .garden)) ?? [:]
         walkabout = (try? c.decode(Int.self, forKey: .walkabout)) ?? 0
+        huzz = try? c.decode(HuzzState.self, forKey: .huzz)
         var kept = (try? c.decode([String: [Int]].self, forKey: .plots)) ?? [:]
         // A house from before the back field: everything's that much further south on the land now.
         if ((try? c.decode(Int.self, forKey: .grid)) ?? 1) < HouseState.grid {
@@ -517,6 +521,8 @@ enum HouseOp: Codable, Equatable {
     case harvest(plot: String, coins: Int, day: String)
     case receive(item: String?, key: String)
     case treat(key: String)
+    /// Something done at the Huzz House (HuzzHearts.swift).
+    case huzz(HuzzOp)
 }
 
 extension HouseState {
@@ -561,6 +567,7 @@ extension HouseState {
         case .harvest(let plot, let coins, let day): harvest(plot, coins: coins, day: day)
         case .receive(let item, let key): receive(item: item, key: key)
         case .treat(let key): earnTreat(key: key)
+        case .huzz(let op): apply(op)
         }
     }
 }
@@ -924,6 +931,7 @@ final class HouseStore {
         // build from before the walkabout, theirs has lost its pockets and its garden: those are kept from here.)
         var merged = theirs.json
         merged.keepWalkabout(from: saved.state)
+        merged.keepHuzz(from: saved.state)
         for op in saved.pending { merged.apply(op) }
         saved.state = merged
         if merged == theirs.json {
@@ -960,6 +968,14 @@ final class HouseStore {
     }
 
     // MARK: For the simulator
+
+    /// Nobody at the Huzz House has ever met them, and nothing's been done there today: for a picture or a test that starts from scratch.
+    func forgetHuzz() {
+        stamp += 1
+        saved.state.huzz = nil
+        saved.state.done.removeAll { $0.hasPrefix("hz:") }
+        saved.state.paid.removeAll { $0.hasPrefix("hz:") }
+    }
 
     /// `--house-coins 50000 --house-gems 40`: a full purse, to try the shop.
     /// `--house-fill 0`: every room, with each spot's first thing in it (1: its second, and so on).

@@ -20,12 +20,12 @@ import simd
 
 enum HouseFinds {
     enum Sort: String, CaseIterable {
-        case ground, bug, dig, fish
+        case ground, bug, dig, fish, beach
 
         /// The tool it takes, if it takes one.
         var tool: String? {
             switch self {
-            case .ground: nil
+            case .ground, .beach: nil
             case .bug: "net"
             case .dig: "shovel"
             case .fish: "rod"
@@ -38,6 +38,7 @@ enum HouseFinds {
             case .bug: "Flying about"
             case .dig: "Buried"
             case .fish: "In the pond"
+            case .beach: "On the beach"
             }
         }
     }
@@ -76,6 +77,12 @@ enum HouseFinds {
         Kind(id: "trout", name: "Trout", blurb: "Speckled, and quicker than you.", sort: .fish, weight: 6),
         Kind(id: "koi", name: "Koi", blurb: "Older than the pond. Nobody knows how.", sort: .fish, weight: 3),
         Kind(id: "boot", name: "Old Boot", blurb: "Not a fish. The other one's still down there.", sort: .fish, weight: 5),
+        Kind(id: "conch", name: "Conch Shell", blurb: "Hold it to your ear. That's the bay, complaining.", sort: .beach, weight: 7),
+        Kind(id: "starfish", name: "Starfish", blurb: "Five arms and no plans.", sort: .beach, weight: 6),
+        Kind(id: "seaglass", name: "Sea Glass", blurb: "A bottle, once. The sea took fifty years over it.", sort: .beach, weight: 6),
+        Kind(id: "sanddollar", name: "Sand Dollar", blurb: "Not legal tender. Somebody tried.", sort: .beach, weight: 5),
+        Kind(id: "driftwood", name: "Driftwood", blurb: "Been everywhere. Says nothing.", sort: .beach, weight: 7),
+        Kind(id: "pearl", name: "Pearl", blurb: "An oyster's whole life's work. Be nice about it.", sort: .beach, weight: 1),
     ]
 
     static func kind(_ id: String) -> Kind? { kinds.first { $0.id == id } }
@@ -143,6 +150,33 @@ enum HouseFinds {
         let pond = HouseTown.Place.pond.at
         let around: [SIMD2<Float>] = [SIMD2(-1.5, 1.0), SIMD2(1.6, 0.6)]
         return (0..<fishADay).map { Spot(n: firstFish + $0, at: pond + around[$0], kind: pick(.fish, &rng), sort: .fish) }
+    }
+
+    /// What the tide's left on the beach for somebody on a day, by the Huzz House: where each is, and what.
+    static let firstBeach = 200
+    static let beachMost = 4
+    static func beachCount(vocabDone: Bool, mathDone: Bool) -> Int { 2 + (vocabDone ? 1 : 0) + (mathDone ? 1 : 0) }
+
+    static func beach(for who: String, day: String) -> [Spot] {
+        var rng = MathRNG(seed: seed(who, day + ":beach"))
+        var out: [Spot] = []
+        let posts = HouseBay.ground.posts, boxes = HouseBay.ground.boxes
+        for n in 0..<beachMost {
+            var at: SIMD2<Float>?
+            for _ in 0..<60 {
+                let p = SIMD2<Float>(-156 + rng.unit() * 22, -76 + rng.unit() * 96)
+                // On the sand, clear of the water and of everything that stands on the beach.
+                guard HouseBay.sandy(p), HouseBay.depth(p) < -1.2, !HouseBay.onDune(p, by: -6) || HouseBay.depth(p) > -12,
+                      !posts.contains(where: { simd_distance($0.at, p) < $0.radius + 1.1 }), !boxes.contains(where: { $0.holds(p, by: 0.9) }),
+                      !HouseBay.deck.holds(p, by: 0.8), !HouseBay.pier.holds(p, by: 0.8), !out.contains(where: { simd_distance($0.at, p) < 6 }) else { continue }
+                at = p
+                break
+            }
+            let kind = pick(.beach, &rng)
+            guard let at else { continue }
+            out.append(Spot(n: firstBeach + n, at: at, kind: kind, sort: .beach))
+        }
+        return out
     }
 
     /// The end of the pond's jetty, where they stand to fish.

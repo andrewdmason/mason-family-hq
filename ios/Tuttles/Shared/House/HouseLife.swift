@@ -598,6 +598,13 @@ final class HouseLife {
         return home.first { $0.isPet && $0.name == name }.map { $0.node.simdPosition }
     }
 
+    /// Where one of the people is just now, in the house that's open, on its lot: nil if they aren't about in it.
+    func person(_ name: String) -> SIMD3<Float>? {
+        lock.lock()
+        defer { lock.unlock() }
+        return home.first { !$0.isPet && $0.name == name }.map { $0.node.simdPosition }
+    }
+
     /// A pet's had a treat: it jumps for joy, and hearts go up from it.
     func delight(_ name: String) {
         lock.lock()

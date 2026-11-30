@@ -460,6 +460,7 @@ struct HouseHomeView: View {
                 } else if choosing == nil {
                     // (With a card up the purse is on the card.)
                     #if os(macOS)
+                    if !grown { ToolbarItem(placement: .tuttlesTrailing) { heartsButton } }
                     ToolbarItem(placement: .tuttlesTrailing) { bookButton }
                     #endif
                     ToolbarItem(placement: .tuttlesTrailing) { HousePurse(inBar: true) }
@@ -485,6 +486,10 @@ struct HouseHomeView: View {
             walkabout.refresh()
             // The town comes to life: people out walking, a car now and then.
             stage.bustle.start()
+            // And so does the Huzz House, out on the bay.
+            stage.huzz.start()
+            walkabout.reshow = { show() }
+            walkabout.refresh()
             ready = true
             HouseMusic.shared.start(hour: Self.hour())
             // How to walk, said the first few times.
@@ -537,6 +542,8 @@ struct HouseHomeView: View {
                 case "visit": walkabout.sheet = house.others.first.map { .visit($0.kid) }
                 case "plant": walkabout.sheet = .plant(HouseGarden.plot(0))
                 case "pond": walkabout.sheet = .project("pond")
+                case "hearts": walkabout.sheet = .hearts
+                case let card where card.hasPrefix("huzz:"): walkabout.huzz.use(String(card.dropFirst(5)))
                 default: walkabout.sheet = .book
                 }
             }
@@ -606,6 +613,8 @@ struct HouseHomeView: View {
                 case .project(let id):
                     if let project = HouseProjects.project(id) { HouseProjectSheet(walkabout: walkabout, project: project) }
                 case .book: HouseBookSheet(walkabout: walkabout)
+                case .huzz: HuzzSheet(walkabout: walkabout)
+                case .hearts: HuzzBookSheet(walkabout: walkabout)
                 }
             }
             .presentationDetents([.medium, .large])
@@ -665,11 +674,16 @@ struct HouseHomeView: View {
                 state.placed[trying.0.id] = trying.1?.id ?? ""
                 if let item = trying.1, !state.owns(item) { state.owned.append(item.id) }
             }
-            out.append(HouseShown(kid: me, name: house.name, mine: true, state: state, look: MathStore.shared.look))
+            // (Whoever's moved in from the Huzz House lives there too.)
+            let partner = walkabout.huzz.partner(of: state.huzz)
+            out.append(HouseShown(kid: me, name: house.name, mine: true, state: state, look: MathStore.shared.look, partner: partner?.look,
+                                  people: partner.map { [walkabout.myName, $0.name] } ?? []))
         }
         for other in parents ? house.street : house.others {
             guard let state = other.state else { continue }
-            out.append(HouseShown(kid: other.kid, name: other.name, mine: false, state: state, look: other.look ?? .plain))
+            let partner = walkabout.huzz.partner(of: state.huzz)
+            out.append(HouseShown(kid: other.kid, name: other.name, mine: false, state: state, look: other.look ?? .plain, partner: partner?.look,
+                                  people: partner.map { [other.name.split(separator: " ").first.map(String.init) ?? other.name, $0.name] } ?? []))
         }
         return out
     }
@@ -858,7 +872,7 @@ struct HouseHomeView: View {
 
     /// Use whatever's in reach; or, with something just said still up, put that away first.
     private func use() {
-        guard playing, choosing == nil, placing == nil, !moving else { return }
+        guard playing, choosing == nil, placing == nil, !moving, walkabout.sheet == nil else { return }
         if walkabout.said != nil {
             walkabout.said = nil
             return
@@ -877,6 +891,25 @@ struct HouseHomeView: View {
         .glassEffect(.regular.tint(.white.opacity(0.6)).interactive(), in: .circle)
         .accessibilityLabel("Your book of finds")
         .accessibilityIdentifier("house.book")
+    }
+
+    /// Their book of the Huzz House: who's who out there, and how things stand.
+    private var heartsButton: some View {
+        Button { walkabout.sheet = .hearts; MathAudio.shared.play("tap", volume: 0.4) } label: { Image(systemName: "heart.fill") }
+            .accessibilityLabel("The Huzz House")
+            .accessibilityIdentifier("house.hearts")
+    }
+
+    private var heartsCircle: some View {
+        Button { walkabout.sheet = .hearts; MathAudio.shared.play("tap", volume: 0.4) } label: {
+            Image(systemName: "heart.fill")
+                .font(.system(.headline, design: .rounded).weight(.heavy))
+                .frame(width: 42, height: 42)
+                .foregroundStyle(Self.ink)
+        }
+        .glassEffect(.regular.tint(.white.opacity(0.6)).interactive(), in: .circle)
+        .accessibilityLabel("The Huzz House")
+        .accessibilityIdentifier("house.hearts")
     }
 
     private var bookButton: some View {
@@ -978,6 +1011,7 @@ struct HouseHomeView: View {
                     .accessibilityIdentifier("house.turn")
                     Spacer()
                     #if os(macOS)
+                    if playing, !grown { heartsCircle.opacity(choosing == nil ? 1 : 0) }
                     if playing { bookCircle.opacity(choosing == nil ? 1 : 0) }
                     #endif
                     HousePurse().opacity(choosing == nil ? 1 : 0)
@@ -1031,7 +1065,8 @@ struct HouseHomeView: View {
         .overlay(alignment: .bottomTrailing) {
             VStack(alignment: .trailing, spacing: 8) {
                 #if os(iOS)
-                // Their book of finds: on the phone there's no room for it in the bar.
+                // Their book of finds: on the phone there's no room for it in the bar. And their book of the Huzz House.
+                if playing, !grown, placing == nil, !moving { heartsCircle }
                 if playing, placing == nil, !moving { bookCircle }
                 #endif
                 if floors.count > 1 { floorPicker }

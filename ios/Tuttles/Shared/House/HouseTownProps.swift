@@ -29,7 +29,8 @@ enum HouseTownProps {
     static let findIDs = ["acorn", "pinecone", "feather", "shell", "mushroom", "baseball", "marble", "clover", "bottlecap", "oldkey",
                           "butterfly", "ladybird", "beetle", "dragonfly", "firefly",
                           "fossil", "arrowhead", "oldcoin", "geode", "bone",
-                          "goldfish", "trout", "koi", "boot"]
+                          "goldfish", "trout", "koi", "boot",
+                          "conch", "starfish", "seaglass", "sanddollar", "driftwood", "pearl"]
     static let exhibitKinds = ["boss", "book", "cup", "medal", "star", "flame", "none"]
 
     /// Every key there is, for the gallery and the tests. (A plant's `:gold` is listed only for the
@@ -1047,8 +1048,71 @@ enum HouseTownProps {
         case "fossil", "arrowhead", "oldcoin", "geode", "bone": return dug(id)
         case "goldfish", "trout", "koi": return fish(id)
         case "boot": return boot()
+        case "conch", "starfish", "seaglass", "sanddollar", "driftwood", "pearl": return washedUp(id)
         default: return nil
         }
+    }
+
+    /// What the tide's left on the beach by the Huzz House.
+    private static func washedUp(_ id: String) -> SCNNode {
+        let n = SCNNode()
+        switch id {
+        case "conch":
+            // A fat spiral, pink inside, with a point to it.
+            let body = MathShape.sphere(0.12, c("ffd9c2"), segments: 12)
+            body.simdScale = V(1.25, 0.8, 0.85)
+            n.add(body, 0, 0.09, 0)
+            n.add(cone(0.085, 0.004, 0.2, c("f7b79c"), segments: 9), 0.16, 0.1, 0).simdEulerAngles = V(0, 0, -1.45)
+            for i in 0..<4 { n.add(MathShape.sphere(0.03, c("fff1e6"), segments: 6), -0.02 + Float(i) * 0.045, 0.165 - Float(i) * 0.008, 0.02) }
+            let lip = MathShape.sphere(0.07, c("f58aa0"), segments: 10)
+            lip.simdScale = V(1.1, 0.35, 0.7)
+            n.add(lip, -0.06, 0.07, 0.07)
+        case "starfish":
+            let arm = c("f5843c"), dot = c("ffd9a8")
+            for i in 0..<5 {
+                let a = Float(i) / 5 * 2 * .pi
+                let limb = cone(0.055, 0.012, 0.2, arm, segments: 7)
+                limb.simdEulerAngles = V(.pi / 2, -a, 0)
+                n.add(limb, sin(a) * 0.11, 0.035, cos(a) * 0.11)
+                n.add(MathShape.sphere(0.014, dot, segments: 5), sin(a) * 0.1, 0.075, cos(a) * 0.1)
+            }
+            let middle = MathShape.sphere(0.07, arm, segments: 10)
+            middle.simdScale = V(1, 0.55, 1)
+            n.add(middle, 0, 0.04, 0)
+        case "seaglass":
+            // Three worn pieces: green, pale blue and brown.
+            for (i, hex) in ["5fc79a", "a9e3ee", "c9a36a"].enumerated() {
+                let piece = MathShape.box(0.11 - Float(i) * 0.02, 0.035, 0.085, MathMat.color(hex, glow: 0.25), round: 0.015)
+                n.add(piece, Float(i - 1) * 0.11, 0.022, Float(i % 2) * 0.07, ry: Float(i) * 0.9)
+            }
+        case "sanddollar":
+            n.add(MathShape.cylinder(0.14, 0.028, c("f6efe0"), segments: 20), 0, 0.016, 0)
+            for i in 0..<5 {
+                let a = Float(i) / 5 * 2 * .pi
+                let petal = MathShape.sphere(0.03, c("d9cdb4"), segments: 6)
+                petal.simdScale = V(0.7, 0.2, 1.5)
+                petal.simdEulerAngles.y = a
+                n.add(petal, sin(a) * 0.06, 0.032, cos(a) * 0.06)
+            }
+        case "driftwood":
+            let grey = c("b7ab9a")
+            let trunk = MathShape.cylinder(0.05, 0.5, grey, segments: 7)
+            trunk.simdEulerAngles = V(0, 0.3, .pi / 2 - 0.08)
+            n.add(trunk, 0, 0.06, 0)
+            let fork = MathShape.cylinder(0.03, 0.22, grey, segments: 6)
+            fork.simdEulerAngles = V(0.6, 0.3, 0.9)
+            n.add(fork, 0.1, 0.12, 0.05)
+        default:
+            // A pearl, in half of the oyster that made it.
+            let shell = MathShape.sphere(0.13, c("8f8a80"), segments: 12)
+            shell.simdScale = V(1, 0.3, 0.85)
+            n.add(shell, 0, 0.03, 0)
+            let lining = MathShape.sphere(0.11, c("f3ece4"), segments: 12)
+            lining.simdScale = V(1, 0.2, 0.85)
+            n.add(lining, 0, 0.055, 0)
+            n.add(MathShape.sphere(0.05, MathMat.color("fffaf2", glow: 0.5), segments: 12), 0, 0.105, 0)
+        }
+        return n
     }
 
     /// What's dropped, fallen or grown where it lies.
