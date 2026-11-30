@@ -8,8 +8,11 @@ import Observation
 // marked until every one is answered, and then each miss is gone over with
 // the words that settle it shown in the passage.
 //
-// The passages ship in the app (Reading/Bank). The ones there now are
-// placeholders written for it (`source` "placeholder"), three to a level.
+// The real passages are from bought prep books, and the app's source is
+// public, so they don't ship in it: they're downloaded from the website
+// (/tuttles/api/reading/passages, supabase/migrations/00243) and kept on the
+// device for when there's no connection. A level with none yet gets the
+// placeholders the app does ship (Reading/Bank, `source` "placeholder").
 // What's done is kept on this device only (ReadingStore); nothing goes to
 // the website yet.
 
@@ -392,9 +395,54 @@ final class ReadingStore {
 
     private var saved = Saved()
     private(set) var owner: UUID?
+    /// The passages downloaded from the website, by level. The same for everyone on this device.
+    private var downloaded: [VocabLevel: [ReadingPassage]] = ReadingStore.cachedPassages()
+    /// The demo and the tests use the placeholders only.
+    private var bankOnly = false
+
+    /// A level's passages, in the order they're given out: the downloaded
+    /// ones, or the placeholders while there are none.
+    func passages(_ level: VocabLevel) -> [ReadingPassage] {
+        if !bankOnly, let real = downloaded[level], !real.isEmpty { return real }
+        return ReadingBank.passages(level)
+    }
+
+    /// The passages as the website has them now, kept for next time. Left as
+    /// they were if it can't be reached.
+    func refreshPassages(_ store: ChatStore) async {
+        guard !store.isDemo, let token = try? await store.client.auth.session.accessToken else { return }
+        var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/reading/passages"))
+        request.timeoutInterval = 30
+        store.authorize(&request, token: token)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let levels = Self.levels(data) else { return }
+        guard levels != downloaded else { return }
+        downloaded = levels
+        let url = Self.passagesFile
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private static func levels(_ data: Data) -> [VocabLevel: [ReadingPassage]]? {
+        guard let byName = try? JSONDecoder().decode([String: [ReadingPassage]].self, from: data) else { return nil }
+        return Dictionary(uniqueKeysWithValues: byName.compactMap { name, passages in
+            VocabLevel(rawValue: name).map { ($0, passages) }
+        })
+    }
+
+    private static func cachedPassages() -> [VocabLevel: [ReadingPassage]] {
+        (try? Data(contentsOf: passagesFile)).flatMap(levels) ?? [:]
+    }
+
+    private static var passagesFile: URL {
+        URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "io.mason.tuttles")
+            .appending(path: "reading").appending(path: "passages.json")
+    }
 
     /// Open the store for whoever the app is being used as.
     func open(for owner: UUID) {
+        bankOnly = false
         guard self.owner != owner else { return }
         self.owner = owner
         saved = (try? Data(contentsOf: file(owner))).flatMap { try? Self.decoder.decode(Saved.self, from: $0) } ?? Saved()
@@ -402,6 +450,7 @@ final class ReadingStore {
 
     /// For a look at it with nothing kept: the demo, and the tests.
     func openEmpty() {
+        bankOnly = true
         owner = nil
         saved = Saved()
     }
@@ -418,7 +467,7 @@ final class ReadingStore {
 
     /// The first passage of the level not done yet, and which one it is (from 1).
     func next(_ level: VocabLevel) -> (passage: ReadingPassage, number: Int)? {
-        let all = ReadingBank.passages(level)
+        let all = passages(level)
         guard let index = all.firstIndex(where: { saved.results[$0.id] == nil }) else { return nil }
         return (all[index], index + 1)
     }

@@ -48,6 +48,8 @@ struct ReadingHomeView: View {
         .navigationTitle(attempt == nil ? "Reading" : "")
         .kidUsing(store.actingKid)
         .task { await open() }
+        // The passages as the website has them now; the list follows if they've changed.
+        .task { await reading.refreshPassages(store) }
         // A passage has the whole window: the sidebar goes, as for a Math run.
         .onChange(of: attempt == nil) { _, closed in
             menu?.locked = !closed
@@ -70,6 +72,12 @@ struct ReadingHomeView: View {
             return
         }
         if let owner = store.ownerID { reading.open(for: owner) }
+        // A parent as themselves can do either level, and starts at Lower:
+        // that's the one with the real passages from the book.
+        if store.asParent {
+            show(.lower)
+            return
+        }
         if let known = MathStore.shared.level ?? store.vocab?.overview?.level {
             show(known)
             return
@@ -82,7 +90,7 @@ struct ReadingHomeView: View {
         self.level = level
         // For trying it out: straight into the next passage, or one already marked with a miss in it.
         if CommandLine.arguments.contains("--reading-start") { start(level) }
-        if CommandLine.arguments.contains("--reading-review"), let first = ReadingBank.passages(level).first {
+        if CommandLine.arguments.contains("--reading-review"), let first = reading.passages(level).first {
             attempt = .sample(first, level: level, marked: true)
         }
     }
@@ -93,7 +101,7 @@ struct ReadingHomeView: View {
     }
 
     private func list(_ level: VocabLevel) -> some View {
-        let passages = ReadingBank.passages(level)
+        let passages = reading.passages(level)
         let next = reading.next(level)
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -104,6 +112,16 @@ struct ReadingHomeView: View {
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if store.asParent {
+                        Picker("Level", selection: Binding(get: { level }, set: { self.level = $0 })) {
+                            Text(VocabLevel.lower.name).tag(VocabLevel.lower)
+                            Text(VocabLevel.middle.name).tag(VocabLevel.middle)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: 320)
+                        .padding(.top, 8)
+                    }
                 }
                 .padding(.top, 28)
                 .padding(.bottom, 8)
