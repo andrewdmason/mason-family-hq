@@ -685,8 +685,21 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
     - The trip's own list.
   - **The forms** for a trip and a booking are native forms in a sheet, with
     each time in its own place's clock.
+- **Travel time**, as on the Mac (the Mac section below has the rules):
+  in Day, a band before and after each of the member's away events (the
+  drive there and home, or straight on from the one before), and a dotted
+  tail on the family's pins and thin blocks. Drop-offs and pick-ups, and the
+  drives fused onto an event the member's going to, are drawn the same way
+  (`iPhone/TravelStyle.swift`, shared with the Mac and the widget), not as
+  arrows. An event's card has a car row and its long-press menu Travel Time:
+  Auto, None, 15 to 60 minutes, There and Back or There Only. Schedule says
+  "Leave 3:35 PM" on the member's own away events, and the widget's grid
+  has the bands too. Settings › *Show travel time* is the member's, shared
+  with the Mac. The Mac's Tight conflicts have nowhere to go here yet: the
+  phone has no Conflicts list.
 - Settings are this phone's: who shows and in what order, pins or blocks, the
-  view it opens on, hidden events. Calendar setup stays on the website.
+  view it opens on, hidden events. Travel time's switch is the member's
+  (above). Calendar setup stays on the website.
 - Released like Tuttles: `scripts/release.sh Calendar --adhoc-only` publishes
   to family.mason.io/install/calendar and installed copies show the update
   banner. Each phone must be registered on the developer account first.
@@ -953,7 +966,7 @@ is whoever signs in.
     travel time, as it does for a drive.
   - **The switch** is Settings › Travel time, on unless switched off. It's
     the member's (`calendar_member_settings`), not this Mac's, so the iPhone
-    can follow it. The iPhone doesn't draw travel yet.
+    follows it (above).
   - `--render-week <folder>` draws this week, today and the sidebar into
     pictures and quits, opening nothing (`--no-travel` with it off).
 - **People from outside the family** (`GuestViews.swift`, rules in

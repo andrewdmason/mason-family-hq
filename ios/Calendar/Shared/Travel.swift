@@ -288,3 +288,37 @@ extension Board {
     /// The travel either side of an event, for `member`.
     func travel(_ member: String?, _ id: UUID) -> EventTravel? { travelPlan.travel(member, id) }
 }
+
+enum TravelWords {
+    /// What a band says: "18 min", "7 min from Lunch with Sam" where there's room.
+    static func label(_ leg: TravelLeg, room: CGFloat) -> String {
+        let time = Travel.length(leg.minutes)
+        guard let from = leg.from, room >= 130 else { return time }
+        return "\(time) from \(from)"
+    }
+
+    /// For VoiceOver: "Drive there, 18 minutes, leave 3:42 PM", "From Lunch
+    /// with Sam, 7 minutes", "Drive home, 18 minutes".
+    static func spoken(_ leg: TravelLeg, after: Bool, event item: EventItem) -> String {
+        let time = "\(leg.minutes) minutes"
+        if after { return "Drive home, \(time)" }
+        let leave = CalendarRules.blockStart(item.event).addingTimeInterval(-Double(leg.minutes) * 60)
+        let clock = CalendarRules.shortClock(leave, in: item.calendar())
+        return "\(leg.from.map { "From \($0)" } ?? "Drive there"), \(time), leave \(clock)"
+    }
+
+    /// The Auto choice: "Auto (18 min)", "Auto (at home)", "Auto (not worked out yet)".
+    static func auto(_ minutes: Int?, atHome: Bool) -> String {
+        if atHome { return "Auto (at home)" }
+        return minutes.map { "Auto (\(Travel.length($0)))" } ?? "Auto (not worked out yet)"
+    }
+
+    /// What an event's travel is set to, for its card: "18 min each way",
+    /// "18 min there", "No travel time", "45 min each way, set by hand".
+    static func summary(auto: Int?, set: Int?, atHome: Bool, oneWay: Bool = false) -> String {
+        let way = oneWay ? "there" : "each way"
+        if let set { return set == 0 ? "No travel time" : "\(Travel.length(set)) \(way), set by hand" }
+        if atHome { return "At home, no travel time" }
+        return auto.map { "\(Travel.length($0)) \(way)" } ?? "Travel time not worked out yet"
+    }
+}

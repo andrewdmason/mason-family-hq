@@ -293,6 +293,10 @@ private struct ColumnBlocks: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
+            // Travel first, so the cards sit over it.
+            ForEach(column.blocks) { block in
+                travel(block)
+            }
             ForEach(column.blocks) { block in
                 if wide {
                     card(block)
@@ -315,6 +319,52 @@ private struct ColumnBlocks: View {
         // A short drop-off grows upward, so its end still meets the event.
         let top = block.kind == .drive && block.item.event.driveDuty != .pickup ? y(block.end) - height : y(block.start)
         return CGRect(x: 1.5 + lane * CGFloat(block.lane), y: top, width: max(lane - 2, 4), height: height - 1.5)
+    }
+
+    // MARK: Travel
+
+    /// The travel either side of a block, for this column's member: a band
+    /// beside a card or thin block, a dotted tail on a pin.
+    @ViewBuilder
+    private func travel(_ block: DayBlock) -> some View {
+        if block.kind != .drive, let travel = store.board.travel(column.member.email, block.item.id) {
+            if wide || prefs.othersAsBlocks {
+                let rect = frame(block)
+                if let leg = travel.before {
+                    band(block, leg, after: false, top: rect.minY - y(leg.minutes), rect: rect)
+                }
+                if let leg = travel.after {
+                    band(block, leg, after: true, top: rect.maxY + 1.5, rect: rect)
+                }
+            } else if showsPin(block) {
+                LineTravel(
+                    travel: travel, from: block.start, to: block.end, color: block.item.color, x: width / 2,
+                    hidden: block.item.hidden, hourHeight: CalendarStyle.hourHeight
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func band(_ block: DayBlock, _ leg: TravelLeg, after: Bool, top: CGFloat, rect: CGRect) -> some View {
+        // Leaves the same seam under itself as a card.
+        let clipped = max(top, 0)
+        let height = y(leg.minutes) - 1.5 - (clipped - top)
+        if height >= 2 {
+            Button {
+                nav.open(block.item, in: store)
+            } label: {
+                TravelStrip(
+                    color: block.item.color, label: wide ? TravelWords.label(leg, room: rect.width) : nil,
+                    height: height, labelAtBottom: !after
+                )
+                .frame(width: rect.width, height: height)
+            }
+            .buttonStyle(.plain)
+            .opacity(block.item.hidden ? 0.5 : 1)
+            .offset(x: rect.minX, y: clipped)
+            .accessibilityLabel(TravelWords.spoken(leg, after: after, event: block.item))
+        }
     }
 
     // MARK: The wide column
@@ -378,10 +428,9 @@ private struct ColumnBlocks: View {
         } label: {
             ZStack(alignment: .top) {
                 if attending {
-                    // Their drives there and back, fainter still.
-                    Capsule()
-                        .fill(color.opacity(0.18))
-                        .frame(width: hot ? 4 : 2.5, height: height)
+                    // Their drives there and back: dotted, as all travel is.
+                    DottedTail(color: color.opacity(0.7), width: 2)
+                        .frame(width: 2, height: height)
                     Capsule()
                         .fill(color.opacity(0.45))
                         .frame(width: hot ? 4 : 2.5, height: coreHeight)
@@ -421,8 +470,7 @@ private struct ColumnBlocks: View {
         } label: {
             Group {
                 if block.kind == .drive {
-                    DriveArrow(duty: block.item.event.driveDuty ?? .dropoff, depth: 6)
-                        .fill(CalendarStyle.muted(block.item.color))
+                    TravelStrip(color: block.item.color, label: nil, height: rect.height, drive: true)
                 } else {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(CalendarStyle.wash(block.item.color, 0.42))
@@ -516,22 +564,17 @@ private struct OwnCard: View {
     }
 }
 
-/// A drive: an arrow in the kid's colour.
+/// A drive: travel (`TravelStrip`) in the kid's colour, with its title.
 private struct DriveCard: View {
     let item: EventItem
     let height: CGFloat
     let compact: Bool
 
     var body: some View {
-        Text(compact ? Self.short(item.event.title) : item.event.title)
-            .font(.system(size: 11.5, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.96))
-            .lineLimit(height < 40 ? 1 : 2)
-            .padding(.leading, item.event.driveDuty == .pickup ? 14 : 7)
-            .padding(.trailing, item.event.driveDuty == .pickup ? 5 : 14)
-            .padding(.vertical, 3)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: height < 40 ? .leading : .topLeading)
-            .background(CalendarStyle.muted(item.color), in: DriveArrow(duty: item.event.driveDuty ?? .dropoff))
+        TravelStrip(
+            color: item.color, label: compact ? Self.short(item.event.title) : item.event.title, height: height,
+            labelAtBottom: item.event.driveDuty != .pickup, drive: true
+        )
     }
 
     /// "18 min" from "Drop off Sebastian @ 4:30pm (18 min drive)".
@@ -545,7 +588,7 @@ private struct DriveCard: View {
 }
 
 /// Someone else's event the signed-in member is going to, with their drives
-/// there and back fused on as lighter ends.
+/// there and back fused on, drawn as all travel is (`TravelStrip`).
 private struct AttendingCard: View {
     let item: EventItem
     let height: CGFloat
@@ -553,41 +596,52 @@ private struct AttendingCard: View {
     let legBottom: CGFloat
     @Environment(CalendarStore.self) private var store
 
+    /// The seam between a drive and the event, as between any two cards.
+    private static let seam: CGFloat = 1.5
+
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            CalendarStyle.muted(item.color)
-            VStack(spacing: 0) {
-                Rectangle().fill(.white.opacity(0.28)).frame(height: legTop)
-                Spacer(minLength: 0)
-                Rectangle().fill(.white.opacity(0.28)).frame(height: legBottom)
-            }
-            HStack(alignment: .top, spacing: 5) {
-                Avatar(member: store.board.member(item.event.memberEmail), size: 16)
-                    .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text.starred(store.isStarred(item), item.title, size: 9)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .lineLimit(2)
-                    if height - legTop - legBottom >= 44 {
-                        HStack(spacing: 4) {
-                            Text(CalendarRules.timeRange(item.event, in: item.calendar()))
-                                .font(.system(size: 10.5))
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            if let guests = GuestMark.of(item, in: store.board) {
-                                GuestMark(mark: guests, compact: false)
-                            }
-                        }
-                        .opacity(0.85)
-                    }
-                }
-                .foregroundStyle(.white.opacity(0.96))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .offset(y: legTop)
+        VStack(spacing: Self.seam) {
+            if legTop > Self.seam + 2 { leg(legTop - Self.seam, atBottom: true) }
+            core
+            if legBottom > Self.seam + 2 { leg(legBottom - Self.seam, atBottom: false) }
         }
+    }
+
+    private func leg(_ height: CGFloat, atBottom: Bool) -> some View {
+        let minutes = Int((height + Self.seam) / CalendarStyle.hourHeight * 60 + 0.5)
+        return TravelStrip(color: item.color, label: Travel.length(minutes), height: height, labelAtBottom: atBottom, drive: true)
+            .frame(height: height)
+    }
+
+    private var core: some View {
+        let room = height - legTop - legBottom
+        return HStack(alignment: .top, spacing: 5) {
+            Avatar(member: store.board.member(item.event.memberEmail), size: 16)
+                .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 1) {
+                Text.starred(store.isStarred(item), item.title, size: 9)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(2)
+                if room >= 44 {
+                    HStack(spacing: 4) {
+                        Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                            .font(.system(size: 10.5))
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        if let guests = GuestMark.of(item, in: store.board) {
+                            GuestMark(mark: guests, compact: false)
+                        }
+                    }
+                    .opacity(0.85)
+                }
+            }
+            .foregroundStyle(.white.opacity(0.96))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(CalendarStyle.muted(item.color))
         .clipShape(.rect(cornerRadius: 7, style: .continuous))
     }
 }

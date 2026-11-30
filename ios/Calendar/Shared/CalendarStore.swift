@@ -1611,6 +1611,13 @@ final class CalendarStore {
         }
     }
 
+    /// When to leave for an event, by the signed-in member's travel time
+    /// to it; nil with none.
+    func leaveBy(_ item: EventItem) -> Date? {
+        guard let leg = board.travel(me, item.id)?.before else { return nil }
+        return CalendarRules.blockStart(item.event).addingTimeInterval(-Double(leg.minutes) * 60)
+    }
+
     /// An event's travel time: what's worked out, what's set by hand (0 is
     /// None), and whether it's only the drive there, for its menu and card.
     func travelTime(_ item: EventItem) -> (auto: Int?, set: Int?, atHome: Bool, oneWay: Bool) {

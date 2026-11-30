@@ -189,8 +189,15 @@ struct ScheduleRow: View {
                     }
                     let place = CalendarRules.whereLine(item.event)
                     let guests = GuestMark.of(item, in: store.board)
-                    if place != nil || guests != nil {
+                    let leave = isPast ? nil : store.leaveBy(item)
+                    if place != nil || guests != nil || leave != nil {
                         HStack(spacing: 6) {
+                            if let leave {
+                                // When to leave, by its travel time.
+                                Label("Leave \(CalendarRules.shortClock(leave, in: item.calendar()))", systemImage: "car.fill")
+                                    .labelStyle(.titleAndIcon)
+                                    .fixedSize()
+                            }
                             if let place {
                                 Text(place.text).lineLimit(1)
                             }

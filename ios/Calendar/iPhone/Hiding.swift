@@ -25,7 +25,8 @@ private struct HideMenu: ViewModifier {
         // A drive's star is its event's.
         let opened = board.opened(item)
         let canStar = !item.hiddenByMe && !opened.event.isDrive
-        if item.hiddenByMe || board.canHide(item) || canStar {
+        let travels = !opened.event.isDrive && store.showTravel && Travel.applies(opened.event)
+        if item.hiddenByMe || board.canHide(item) || canStar || travels {
             content
                 .contentShape(.contextMenuPreview, .rect(cornerRadius: cornerRadius, style: .continuous))
                 .contextMenu {
@@ -39,6 +40,13 @@ private struct HideMenu: ViewModifier {
                             }
                             if starred {
                                 Button("Change Icon…", systemImage: "square.grid.3x3") { nav.iconFor = .event(opened) }
+                            }
+                        }
+                        if travels {
+                            Menu {
+                                TravelChoices(item: opened) { [nav] in nav.problem = $0 }
+                            } label: {
+                                Label("Travel Time", systemImage: "car")
                             }
                         }
                         if item.hiddenByMe {

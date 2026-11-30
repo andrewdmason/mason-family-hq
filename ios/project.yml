@@ -477,6 +477,7 @@ targets:
       - Calendar/WidgetShared
       - Calendar/Shared
       - Calendar/iPhone/CalendarStyle.swift
+      - Calendar/iPhone/TravelStyle.swift
     dependencies:
       - package: MasonKit
       - package: Supabase
@@ -525,6 +526,7 @@ targets:
         buildPhase: resources
       - path: Calendar/Shared
       - path: Calendar/iPhone/CalendarStyle.swift
+      - path: Calendar/iPhone/TravelStyle.swift
     dependencies:
       - package: MasonKit
       - package: Supabase
