@@ -72,6 +72,12 @@ struct ReadingHomeView: View {
             return
         }
         if let owner = store.ownerID { reading.open(for: owner) }
+        // A parent as themselves can do either level, and starts at Lower:
+        // that's the one with the real passages from the book.
+        if store.asParent {
+            show(.lower)
+            return
+        }
         if let known = MathStore.shared.level ?? store.vocab?.overview?.level {
             show(known)
             return
@@ -106,6 +112,16 @@ struct ReadingHomeView: View {
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if store.asParent {
+                        Picker("Level", selection: Binding(get: { level }, set: { self.level = $0 })) {
+                            Text(VocabLevel.lower.name).tag(VocabLevel.lower)
+                            Text(VocabLevel.middle.name).tag(VocabLevel.middle)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: 320)
+                        .padding(.top, 8)
+                    }
                 }
                 .padding(.top, 28)
                 .padding(.bottom, 8)
