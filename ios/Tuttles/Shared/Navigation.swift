@@ -47,6 +47,20 @@ extension View {
     }
 }
 
+/// Whether the menu is out, shared with the screens that open it: the
+/// iPhone's slide-out menu (iPhone/SideMenu.swift), and on the Mac the sidebar.
+@MainActor
+@Observable
+final class SideMenuState {
+    var isOpen: Bool
+    /// In a call, or in the house: no sliding the menu open.
+    var locked = false
+    /// In a Math run: on the Mac, the run has the whole window and the sidebar goes.
+    var running = false
+
+    init(isOpen: Bool = false) { self.isOpen = isOpen }
+}
+
 enum Route: Hashable {
     /// `isNew`: a chat with nothing in it yet, whose id is made here. A new
     /// chat can be about an assignment (`start`) or begun from a class page,
@@ -69,10 +83,10 @@ enum Route: Hashable {
     case vocabList(kid: UUID?, name: String?)
     /// How a kid is doing, off their path: today, the words mastered, the ones giving trouble.
     case vocabProgress
-    /// ISEE math practice as an endless runner (iPhone/Math), for a kid.
+    /// ISEE math practice as an endless runner (Shared/Math), for a kid.
     /// iPhone only.
     case math
-    /// The house each kid builds with what Vocab and Math pay (iPhone/House),
+    /// The house each kid builds with what Vocab and Math pay (Shared/House),
     /// and for the parents the kids' houses, opened from the dashboard.
     /// iPhone only.
     case house

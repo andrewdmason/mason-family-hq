@@ -201,7 +201,7 @@ are in `src/lib/tuttles/prompt.ts`.
 
 ### Math (iPhone only)
 
-`Tuttles/iPhone/Math`: ISEE math practice as an endless runner in the manner of
+`Tuttles/Shared/Math`: ISEE math practice as an endless runner in the manner of
 Subway Surfers. The kid runs through the school, a teacher behind throwing math
 problems into the way; anything hit means a question against the clock, right
 to break free, wrong and the run is over. A miss is taught on a screen of
@@ -237,7 +237,7 @@ written by `scripts/math/teach.mts`; without one, the bank's explanation.
   `--math-lower` uses the Lower Level bank, and
   `--math-figures middle 12` shows six of that level's figures from the 13th.
 
-`Tuttles/iPhone/House`: what Vocab and Math are played for. Each kid has a
+`Tuttles/Shared/House`: what Vocab and Math are played for. Each kid has a
 house on a street the two share: rooms bought with coins (two with gems), and
 in each room fixed spots, each with its own things to choose between.
 
@@ -474,6 +474,24 @@ the clipboard) or the + beside the message box.
   menu at the foot of the sidebar, as on the phone.
 - Return sends and Shift-Return starts a new line; ⌘N is a new chat. In a
   quiz, with nothing typed, 1 to 4 pick an answer.
+- Vocab, Math and the house are the phone's own (`Shared/Math`, `Shared/House`,
+  drawn through `Shared/GamePlatform.swift`, which gives the UIKit calls they
+  were written with to AppKit on the Mac). A Math run takes the whole window,
+  the sidebar sliding away until it's over, with the menus and cards in a
+  column down the middle: the arrows or W A S D (or a sweep of two fingers on
+  the trackpad, or a drag) are the swipes, Space jumps, 1 to 4 or A to D
+  answer, Return goes on and Esc pauses. In the town a drag or two fingers
+  move it, a pinch or the mouse's wheel brings it closer, and turning two
+  fingers or a right-drag turns it; doing up a room is a panel down the
+  window's right, so the room stays in view and can still be clicked.
+- A kid plays on the phone and the Mac both, so the house is never one copy
+  over another: each device keeps what it did since it last got through
+  (`HouseOp`), and when the website's house has moved on meanwhile it does it
+  all again on top of that one (`HouseStore.sync`), each thing checked as it
+  was the first time (a key paid once, coins spent once). Math's saved
+  wallet is put together the same way (`MathStore.Wallet.merged`), and the
+  day's 20 questions count what was answered on both (the website's
+  `today`).
 - The look is Liquid Glass on a mesh of the icon's red and warm paper
   (`MacStyle.swift`): the sidebar, the message box, the student's bubbles and
   the cards are glass; the tutor's replies sit straight on the backdrop, down
@@ -488,6 +506,10 @@ the clipboard) or the + beside the message box.
   build, checks it's signed by the family account and newer, swaps it in and
   reopens. Its one-time setup (the certificate and the notarization sign-in)
   is at the top of the script.
+- For seeing the games at a Mac window's shape with someone at the Mac (debug
+  builds): `--render-run=<file.png>` and `--render-town=<file.png>`, with
+  `--render-size=1440x900` and `--render-at=<seconds>`, draw the scene
+  straight into a picture with no window and quit (`DebugRender.swift`).
 - For trying it out (debug builds): `--demo` runs on canned chats with no
   sign-in; `--open=<n>`, `--class=<id>`, `--study` and `--classes` open
   somewhere; `--dark` is the dark look; `-tuttles.viewer.demo parent` is the

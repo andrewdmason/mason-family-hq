@@ -6,17 +6,6 @@ import SwiftUI
 // closes it on what was picked (ChatsView, TuttlesApp.swift), except switching who's
 // using the phone, which leaves it open.
 
-/// Whether the menu is out, shared with the screens that open it.
-@MainActor
-@Observable
-final class SideMenuState {
-    var isOpen: Bool
-    /// In a call: no sliding the menu open.
-    var locked = false
-
-    init(isOpen: Bool = false) { self.isOpen = isOpen }
-}
-
 /// The ☰ where a back button would be, on whatever's at the bottom of the stack.
 struct MenuToolbarButton: View {
     @Environment(SideMenuState.self) private var menu: SideMenuState?

@@ -2,7 +2,7 @@ import SceneKit
 import XCTest
 @testable import Tuttles
 
-/// The house (Tuttles/iPhone/House): the catalogue, the purse and what things
+/// The house (Tuttles/Shared/House): the catalogue, the purse and what things
 /// cost, which can all be checked without looking at it.
 @MainActor
 final class HouseTests: XCTestCase {
@@ -809,7 +809,7 @@ final class HouseTests: XCTestCase {
         XCTAssertFalse(HouseCatalog.rooms.contains(outside))
         XCTAssertEqual(Set(outside.spots.map(\.id)).count, outside.spots.count)
         for spot in outside.spots {
-            XCTAssertNotNil(UIImage(systemName: spot.symbol), "outside.\(spot.id): no symbol called \(spot.symbol)")
+            XCTAssertNotNil(PlatformImage.symbol(spot.symbol, pointSize: 20, color: .black), "outside.\(spot.id): no symbol called \(spot.symbol)")
             // The roof, its shape, the walls and the door are always something; the roof and the lawn start bare.
             XCTAssertEqual(spot.starter != nil, ["roof", "shape", "walls", "door", "fence", "windows", "doors"].contains(spot.id), spot.id)
             let coins = spot.items.filter { $0.coins > 0 }.map(\.coins)
@@ -966,7 +966,7 @@ final class HouseTests: XCTestCase {
     func testEverySpotsMarkerHasAPicture() {
         for room in HouseCatalog.rooms {
             for spot in room.spots {
-                XCTAssertNotNil(UIImage(systemName: spot.symbol), "\(room.id).\(spot.id): no symbol called \(spot.symbol)")
+                XCTAssertNotNil(PlatformImage.symbol(spot.symbol, pointSize: 20, color: .black), "\(room.id).\(spot.id): no symbol called \(spot.symbol)")
             }
         }
         // What goes there, where it's one sort of thing; a plus for a corner that takes all sorts.

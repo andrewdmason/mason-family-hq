@@ -1,7 +1,7 @@
 import XCTest
 @testable import Tuttles
 
-/// Math, the ISEE runner (Tuttles/iPhone/Math): the parts that can be checked
+/// Math, the ISEE runner (Tuttles/Shared/Math): the parts that can be checked
 /// without playing it.
 @MainActor
 final class MathTests: XCTestCase {

@@ -15,7 +15,8 @@ export const runtime = "nodejs";
  *     runs      [{ id, startedAt, endedAt, score, distance, waves, depth, stars, answered, correct, bestStreak }]
  *     answers   [{ id, run, question, topic, section, difficulty, chosen, correct, ms, at }]
  *     state     { rev, json } or null: the phone's own, kept here only if it's the newest
- *   → { name, level, tz, state, today: { day, answered }, board: [...], dropped: { runs, answers, state } }
+ *   → { name, level, tz, state, today: { day, answered, correct }, board: [...], dropped: { runs, answers, state } }
+ *     today     the day's answers from every device the kid plays on (the phone and the Mac), and how many were right
  *     state     what's kept here, only when it's newer than what was sent
  *     dropped   how many of the runs and answers were malformed and left out, and whether the state was
  *
