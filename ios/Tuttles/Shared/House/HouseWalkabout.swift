@@ -1,0 +1,973 @@
+import MasonKit
+import Observation
+import SceneKit
+import SwiftUI
+
+// What there is to do about the town, for whoever's walking round it
+// (HouseWalk.swift). This is where the house, the town everyone shares
+// (HouseTownLog.swift) and the scene meet: from how things stand it works
+// out what's standing about (a present on a step, a plant in its plot, a
+// find in the grass, a sign at a building site, the neighbours, what's on
+// the museum's plinths) and what can be used from where, and it does
+// whatever using one of them means.
+//
+// Everything's worked out afresh from how things stand (`refresh`), so the
+// town's the same on every device and nothing's kept in two places. What
+// they do to their own house is kept there at once (HouseStore.perform);
+// what they do to somebody else's, or to the town, goes in the box for the
+// website (HouseStore.post), and shows here straight away.
+//
+// The rules of each thing are their own: HouseGarden, HouseFinds,
+// HouseProjects, HouseMuseum, HouseNeighbours.
+
+@MainActor
+@Observable
+final class HouseWalkabout {
+    /// A card over the bottom of the screen for something that takes choosing.
+    enum Sheet: Identifiable, Equatable {
+        /// Leaving something at somebody's door: whose house.
+        case visit(String)
+        /// Planting one of their plots.
+        case plant(String)
+        /// Putting coins towards one of the town's projects.
+        case project(String)
+        /// Their book of finds, their pockets and their tools.
+        case book
+
+        var id: String {
+            switch self {
+            case .visit(let key): "visit:\(key)"
+            case .plant(let plot): "plant:\(plot)"
+            case .project(let id): "project:\(id)"
+            case .book: "book"
+            }
+        }
+    }
+
+    /// Something said: by one of the neighbours, by a note, by a plinth's label.
+    struct Said: Identifiable, Equatable {
+        let id = UUID()
+        var who: String
+        var text: String
+        var symbol = "bubble.left.fill"
+        /// A line under it: the word they used and what it means.
+        var footnote: String? = nil
+    }
+
+    /// Somebody of the family: who they are, what they're called, the house they live in, and their own house's purse and pockets.
+    struct Person: Equatable {
+        let id: String
+        let name: String
+        let home: String
+        var state: HouseState?
+        var look: MathLook?
+        var grown = false
+    }
+
+    @ObservationIgnored let stage: HouseStage
+    @ObservationIgnored private let house = HouseStore.shared
+    @ObservationIgnored private weak var store: ChatStore?
+
+    /// Who's playing: their own id, the house they live in, and whether they're a kid, Dad ("owner") or Mom ("parent").
+    private(set) var me = ""
+    private(set) var home = ""
+    private(set) var role = "kid"
+    /// Walking about, not only looking (the parents' own view only looks).
+    private(set) var playing = false
+
+    /// What's in reach, for the button that uses it.
+    var prompt: HouseTarget?
+    var said: Said?
+    var toast: String?
+    var sheet: Sheet?
+
+    /// The day's practice, as far as it's got: it's what brings out more finds, and treats for the pets.
+    @ObservationIgnored var vocabDone = false
+    @ObservationIgnored var mathDone = false
+    /// The words they're learning in Vocab just now, for the neighbours to use.
+    @ObservationIgnored var words: [HouseNeighbours.Word] = []
+
+    /// How many things each neighbour has said today.
+    @ObservationIgnored private var turns: [String: Int] = [:]
+    /// Things that are there for a moment: water from a can.
+    @ObservationIgnored private var effects: [(prop: HouseProp, until: Date)] = []
+    @ObservationIgnored private var telling = 0
+    /// The day's finds, worked out once.
+    @ObservationIgnored private var spotsFor: (key: String, spots: [HouseFinds.Spot], fish: [HouseFinds.Spot])?
+    /// A pet that's just had a treat here, and is about to move house.
+    @ObservationIgnored private var moving: Set<String> = []
+    /// For the simulator: an odd thing that's going on whatever the clock says (`--house-odd saucer`).
+    @ObservationIgnored var forcedScene: HouseBustle.Scene? = {
+        let args = CommandLine.arguments
+        return args.firstIndex(of: "--house-odd").flatMap { args.count > $0 + 1 ? HouseBustle.Scene(rawValue: args[$0 + 1]) : nil }
+    }()
+
+    init(stage: HouseStage) {
+        self.stage = stage
+    }
+
+    // MARK: Who's who
+
+    /// Whoever the app's being used as comes out to play.
+    func begin(with store: ChatStore) {
+        self.store = store
+        begin(playing: !store.showingParentView, grown: store.playingAsSelf, mom: Session.shared.role == "parent")
+        note(store)
+    }
+
+    /// Someone comes out to play: a kid, or (`grown`) Dad, or Mom. Not `playing`, they only look.
+    func begin(playing: Bool, grown: Bool, mom: Bool = false) {
+        self.playing = playing
+        me = house.owner?.uuidString.lowercased() ?? "me"
+        role = grown ? (mom ? "parent" : "owner") : "kid"
+        home = grown ? HouseTown.parentsID : me
+        stage.inReach = { [weak self] target in self?.prompt = target }
+        if playing { stage.setPlayer(look: MathStore.shared.look, name: myName, home: home, grown: grown) }
+    }
+
+    /// What they're called in the town: their first name, or Dad or Mom.
+    var myName: String {
+        switch role {
+        case "owner": "Dad"
+        case "parent": "Mom"
+        default: house.name.split(separator: " ").first.map(String.init) ?? house.name
+        }
+    }
+
+    /// Look again at how the day's practice stands, and at the words being learned.
+    func note(_ store: ChatStore) {
+        let local = store.vocabOpenLocal()
+        vocabDone = local?.home().overview?.isDoneToday ?? false
+        mathDone = MathStore.shared.goalReachedToday
+        if CommandLine.arguments.contains("--house-practised") { (vocabDone, mathDone) = (true, true) }
+        guard let local else { return }
+        // The words still being learned, the ones seen most lately first.
+        let learning = local.progress.values.filter { $0.stage < 3 && $0.item.hasPrefix("w:") }.sorted { ($0.lastSeenOn, $0.item) > ($1.lastSeenOn, $1.item) }
+        words = learning.prefix(14).compactMap { p in
+            local.content.item(p.item).map { HouseNeighbours.Word(word: $0.title, meaning: $0.meaning, example: $0.example) }
+        }
+    }
+
+    /// The town and the family as last worked out, and what the store's stamp was then: both are asked for
+    /// many times over in one look at the town, and neither changes unless the store does.
+    @ObservationIgnored private var known: (stamp: Int, role: String, town: HouseTownState, people: [Person])?
+
+    /// The town everyone shares, with what's waiting here counted in.
+    private var town: HouseTownState { fresh().town }
+
+    /// Everyone in the family the town knows of: the kids on the street, and Mom and Dad.
+    var people: [Person] { fresh().people }
+
+    private func fresh() -> (town: HouseTownState, people: [Person]) {
+        if let known, known.stamp == house.stamp, known.role == role + me { return (known.town, known.people) }
+        let town = house.town
+        let people = family(town)
+        known = (house.stamp, role + me, town, people)
+        return (town, people)
+    }
+
+    private func family(_ town: HouseTownState) -> [Person] {
+        var out: [Person] = []
+        for kid in house.street {
+            let mine = kid.kid == me || kid.me
+            out.append(Person(id: kid.kid, name: mine ? myName : kid.name, home: kid.kid, state: mine && playing ? house.state : kid.state, look: mine ? MathStore.shared.look : kid.look))
+        }
+        let parents = town.parents
+        for parent in parents {
+            // (A parent the town knows by another id, the demo's, is still them: there's one Dad and one Mom.)
+            let mine = parent.kid == me || (role == parent.role && !parents.contains { $0.kid == me })
+            out.append(Person(id: mine ? me : parent.kid, name: parent.title, home: HouseTown.parentsID, state: mine && playing ? house.state : parent.state,
+                              look: mine ? MathStore.shared.look : parent.look, grown: true))
+        }
+        // (Whoever's playing, if the street hasn't heard of them yet: the demo, a first day with no connection.)
+        if playing, !out.contains(where: { $0.id == me }) {
+            out.append(Person(id: me, name: myName, home: home, state: house.state, look: MathStore.shared.look, grown: role != "kid"))
+        }
+        return out
+    }
+
+    func name(of id: String) -> String { id == me ? "you" : people.first { $0.id == id }?.name ?? "somebody" }
+
+    /// "Oscar's", "Mom & Dad's": whose a house is, as it's said.
+    func whose(_ key: String) -> String {
+        if key == HouseTown.parentsID { return "Mom & Dad's" }
+        return (people.first { $0.home == key }?.name ?? "their") + "'s"
+    }
+
+    /// "Oscar", "Mom & Dad": who a house is for.
+    func dwellers(_ key: String) -> String {
+        key == HouseTown.parentsID ? "Mom & Dad" : people.first { $0.home == key }?.name ?? "them"
+    }
+
+    /// Mom & Dad's house as it's shown: theirs as it comes, with each of them looking as they do in Math.
+    func parentsShown() -> HouseShown {
+        var shown = HouseTown.parents
+        for parent in people where parent.home == HouseTown.parentsID {
+            guard let look = parent.look else { continue }
+            let first = parent.name == "Dad" || (town.parents.isEmpty && role == "owner")
+            if first { shown.look = look } else { shown.partner = look }
+        }
+        return shown
+    }
+
+    /// Whether what was done to a house has been seen to by someone who lives there: a present opened, a surprise shooed.
+    private func seen(_ event: HouseTownEvent, at key: String) -> Bool {
+        people.contains { $0.home == key && $0.state?.did("got:\(event.id)") == true }
+    }
+
+    // MARK: Everything, as it stands
+
+    /// Work out everything that's standing about the town and everything that can be used, from how things are now.
+    func refresh() {
+        let today = MathStore.day()
+        if playing {
+            earn(today)
+            fold(today)
+        }
+        let town = self.town
+        var homes: [String: String] = [:]
+        for (pet, name) in [("charlie", "Charlie"), ("pippy", "Pippy")] { if let at = town.pets[pet]?.home { homes[name] = at } }
+        stage.setPets(homes)
+        var props: [HouseProp] = [], targets: [HouseTarget] = []
+        museum(&props, &targets)
+        projects(town, &props, &targets)
+        residents(&props, &targets)
+        for key in stage.standingHouses.sorted() {
+            doorstep(key, town, today, &props, &targets)
+            garden(key, town, today, &props, &targets)
+        }
+        if playing {
+            finds(town, today, &props, &targets)
+            pets(&targets)
+        }
+        // Whatever odd thing is going on just now is there to be seen, and walked up to.
+        let odd = HouseBustle.Scene.on(at: Date(), lit: stage.sky.lit)
+        stage.bustle.set(scene: forcedScene ?? odd, lit: stage.sky.lit)
+        if let scene = forcedScene ?? odd {
+            let at = SIMD3(scene.at.x, 0, scene.at.y)
+            targets.append(HouseTarget(id: "odd:\(scene.rawValue)", at: at, label: scene.label, reach: 4.5, symbol: "questionmark.bubble.fill"))
+        }
+        effects.removeAll { $0.until < Date() }
+        props += effects.map(\.prop)
+        stage.setProps(props)
+        stage.setTargets(playing ? targets : [])
+    }
+
+    /// Say something for a moment, over the top of the scene.
+    func tell(_ text: String) {
+        toast = text
+        telling += 1
+        let mine = telling
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3.6))
+            if self?.telling == mine { self?.toast = nil }
+        }
+    }
+
+    /// What's been done goes to the website, and the town's looked at again.
+    private func sent() {
+        refresh()
+        guard let store else { return }
+        Task { @MainActor [weak self] in
+            await HouseStore.shared.sync(with: store)
+            self?.refresh()
+        }
+    }
+
+    // MARK: Using what's in reach
+
+    /// Use whatever's in reach (the E key, or the button).
+    func use() {
+        guard playing, let target = stage.act() else { return }
+        let parts = target.id.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return }
+        switch parts[0] {
+        case "plot": usePlot(parts[1])
+        case "find": useFind(parts[1])
+        case "door": sheet = .visit(parts[1]); MathAudio.shared.play("tap", volume: 0.4)
+        case "open": open(parts[1])
+        case "shoo": shoo(parts[1])
+        case "sign": sheet = .project(parts[1]); MathAudio.shared.play("tap", volume: 0.4)
+        case "talk": talk(parts[1])
+        case "plinth": look(parts[1])
+        case "pet": pet(parts[1])
+        case "odd":
+            if let scene = HouseBustle.Scene(rawValue: parts[1]) {
+                said = Said(who: scene.said.who, text: scene.said.text, symbol: "questionmark.bubble.fill")
+                MathAudio.shared.play("tap", volume: 0.5)
+            }
+        default: break
+        }
+    }
+
+    // MARK: Treats and waterings
+
+    /// A treat for the pets for each of the day's goals done.
+    private func earn(_ today: String) {
+        var won = 0
+        if vocabDone, house.perform(.treat(key: "treat:vocab:\(today)")) { won += 1 }
+        if mathDone, house.perform(.treat(key: "treat:math:\(today)")) { won += 1 }
+        if won > 0 { tell(won == 1 ? "A treat for the pets, for today's practice." : "Two treats for the pets, for today's practice.") }
+    }
+
+    /// Which plots of the house they live in are theirs: all four of a kid's; at Mom & Dad's, Dad's are the first two and Mom's the others.
+    private func mine(_ n: Int) -> Bool { role == "kid" || (role == "owner") == (n < 2) }
+
+    /// Whose plot it is, in a house.
+    private func gardener(_ key: String, _ n: Int) -> Person? {
+        let living = people.filter { $0.home == key }
+        if key != HouseTown.parentsID { return living.first }
+        return living.first { ($0.name == "Dad") == (n < 2) }
+    }
+
+    /// Anything somebody else has watered in their plots goes into their own house's account of them, so it's kept.
+    private func fold(_ today: String) {
+        for event in town.events(to: home, kind: "water") {
+            guard let plot = event.data.plot, event.from != me, house.state.garden[plot] != nil else { continue }
+            house.perform(.water(plot: plot, day: event.day, by: event.from))
+        }
+    }
+
+    // MARK: The garden
+
+    /// Where a house's plots are, in the town: two either side of its front path. One with something built on it isn't there.
+    private func plots(of key: String) -> [(n: Int, at: SIMD2<Float>)] {
+        guard let door = stage.door(of: key) else { return [] }
+        var out: [(n: Int, at: SIMD2<Float>)] = []
+        for n in 0..<HouseGarden.plots {
+            // Two rows out from the door, the first two plots on one side of the path and the others on the other.
+            let along: Float = 2.5 + Float(n % 2) * 1.15
+            let across: Float = n < 2 ? -1.15 : 1.15
+            let p: SIMD2<Float> = door.at + door.out * along + door.side * across
+            if stage.open(p) { out.append((n, p)) }
+        }
+        return out
+    }
+
+    /// The days somebody else has watered a plot that its owner's house hasn't heard of yet, and who did.
+    private func waterings(_ key: String, _ plot: String, since planted: String, _ town: HouseTownState) -> (days: [String], friends: [String]) {
+        let events = town.events(to: key, kind: "water").filter { $0.data.plot == plot && $0.day >= planted }
+        return (events.map(\.day), events.map(\.from))
+    }
+
+    private func garden(_ key: String, _ town: HouseTownState, _ today: String, _ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
+        for (n, at) in plots(of: key) {
+            let plot = HouseGarden.plot(n)
+            let owner = gardener(key, n)
+            let plant = owner?.state?.garden[plot]
+            let spot = SIMD3(at.x, 0, at.y)
+            let id = "plot:\(key):\(n)"
+            guard let plant, let kind = HouseGarden.kind(plant.kind) else {
+                props.append(HouseProp(key: "\(id):bare", model: "plot", at: spot))
+                if playing, key == home, mine(n) {
+                    targets.append(HouseTarget(id: id, at: spot, label: "Plant something", reach: 1.25, symbol: "leaf.fill"))
+                }
+                continue
+            }
+            let more = waterings(key, plot, since: plant.planted, town)
+            let wet = HouseGarden.watered(plant, today: today, also: more.days)
+            let model = HouseGarden.model(plant, today: today, also: more.days, friends: more.friends)
+            let over = HouseGarden.over(plant, today: today)
+            props.append(HouseProp(key: "\(id):\(wet ? "wet" : "dry")", model: wet ? "plot:wet" : "plot", at: spot))
+            props.append(HouseProp(key: "\(id):\(model)", model: model, at: spot + SIMD3(0, HouseTownProps.plotSoil, 0), pops: true))
+            guard playing else { continue }
+            let ready = HouseGarden.stage(plant, today: today, also: more.days) >= 3
+            if key == home, mine(n) {
+                if over {
+                    targets.append(HouseTarget(id: id, at: spot, label: "Clear away the \(kind.name)", reach: 1.25, symbol: "leaf.fill"))
+                } else if ready {
+                    targets.append(HouseTarget(id: id, at: spot, label: "Pick the \(kind.name)", reach: 1.25, symbol: kind.flower ? "camera.macro" : "carrot.fill"))
+                } else if !wet {
+                    targets.append(HouseTarget(id: id, at: spot, label: "Water the \(kind.name)", reach: 1.25, symbol: "drop.fill"))
+                }
+            } else if !ready, !wet {
+                targets.append(HouseTarget(id: id, at: spot, label: "Water \(owner?.name ?? "their")'s \(kind.name)", reach: 1.25, symbol: "drop.fill"))
+            }
+        }
+    }
+
+    private func usePlot(_ rest: String) {
+        // "<house>:<n>"
+        guard let cut = rest.lastIndex(of: ":"), let n = Int(rest[rest.index(after: cut)...]) else { return }
+        let key = String(rest[..<cut]), plot = HouseGarden.plot(n), today = MathStore.day()
+        let at = plots(of: key).first { $0.n == n }?.at
+        func splash() {
+            guard let at else { return }
+            effects.append((HouseProp(key: "fx:water:\(key):\(n):\(Date().timeIntervalSince1970)", model: "watering", at: SIMD3(at.x, 0.25, at.y), pops: true), Date().addingTimeInterval(1.3)))
+            MathAudio.shared.play("slide", volume: 0.35)
+        }
+        guard key == home, mine(n) else {
+            // Somebody else's: a day's water from a friend, and it'll come up gold.
+            guard let owner = gardener(key, n), let plant = owner.state?.garden[plot], let kind = HouseGarden.kind(plant.kind) else { return }
+            house.post("water", to: key, data: .init(plot: plot))
+            splash()
+            tell("Watered. \(owner.name)'s \(kind.name) will come up gold.")
+            sent()
+            return
+        }
+        guard let plant = house.state.garden[plot], let kind = HouseGarden.kind(plant.kind) else {
+            sheet = .plant(plot)
+            MathAudio.shared.play("tap", volume: 0.4)
+            return
+        }
+        let more = waterings(key, plot, since: plant.planted, town)
+        if HouseGarden.over(plant, today: today) {
+            house.perform(.harvest(plot: plot, coins: 0, day: today))
+            MathAudio.shared.play("tap", volume: 0.5)
+            tell("Cleared. The plot's ready for something new.")
+        } else if HouseGarden.stage(plant, today: today, also: more.days) >= 3 {
+            let gold = HouseGarden.gold(plant, also: more.friends)
+            if kind.flower {
+                house.perform(.harvest(plot: plot, coins: 0, day: today))
+                house.perform(.pocket(what: "bouquet", by: 1))
+                MathAudio.shared.play("equip", volume: 0.6)
+                tell("A bunch of \(gold ? "golden " : "")\(kind.name), to leave at somebody's door.")
+            } else {
+                let coins = HouseGarden.pays(plant, also: more.friends)
+                house.perform(.harvest(plot: plot, coins: coins, day: today))
+                MathAudio.shared.play("buy", volume: 0.7)
+                tell(gold ? "A prize \(kind.name == "pumpkin" ? "pumpkin" : "crop of \(kind.name)"): \(coins) coins." : "Picked: \(coins) coins.")
+            }
+        } else {
+            house.perform(.water(plot: plot, day: today, by: nil))
+            splash()
+        }
+        sent()
+    }
+
+    /// The seeds there are to plant: what each costs, or nothing for one they're carrying.
+    func seeds() -> [(kind: HouseGarden.Kind, carried: Int)] {
+        HouseGarden.kinds.map { ($0, house.state.carrying("seed:\($0.id)")) }
+    }
+
+    /// Plant one of their plots: with a seed from their pockets if they have one, or one bought now.
+    @discardableResult
+    func plant(_ kind: HouseGarden.Kind, in plot: String) -> Bool {
+        let free = house.state.carrying("seed:\(kind.id)") > 0
+        guard house.perform(.plant(kind: kind.id, plot: plot, day: MathStore.day(), coins: free ? 0 : kind.seed)) else {
+            MathAudio.shared.play("deny", volume: 0.6)
+            return false
+        }
+        MathAudio.shared.play("equip", volume: 0.6)
+        tell("Planted. Water it tomorrow, and the day after.")
+        sheet = nil
+        sent()
+        return true
+    }
+
+    // MARK: Finds
+
+    private func spots(_ today: String) -> (spots: [HouseFinds.Spot], fish: [HouseFinds.Spot]) {
+        let key = "\(me)|\(today)"
+        if let hit = spotsFor, hit.key == key { return (hit.spots, hit.fish) }
+        let made = (HouseFinds.spots(for: me, day: today), HouseFinds.fish(for: me, day: today))
+        spotsFor = (key, made.0, made.1)
+        return made
+    }
+
+    /// The day's finds that are out and not yet picked up.
+    private func out(_ town: HouseTownState, _ today: String) -> [HouseFinds.Spot] {
+        let all = spots(today)
+        var out = Array(all.spots.filter { $0.n < HouseFinds.count(vocabDone: vocabDone, mathDone: mathDone) })
+        if (town.projects["pond"] ?? 0) >= (HouseProjects.project("pond")?.cost ?? .max) { out += all.fish }
+        return out.filter { !house.state.did($0.key(today)) }
+    }
+
+    private func finds(_ town: HouseTownState, _ today: String, _ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
+        for spot in out(town, today) {
+            let at = SIMD3(spot.at.x, 0, spot.at.y)
+            let id = "find:\(spot.n)"
+            let thing = HouseFinds.kind(spot.kind)?.name.lowercased() ?? "packet of seeds"
+            let has = spot.sort.tool.map { house.state.tools.contains($0) } ?? true
+            switch spot.sort {
+            case .ground:
+                // (A packet of seeds looks like a seed in the ground with its marker.)
+                props.append(HouseProp(key: "\(id):\(spot.kind)", model: spot.kind == HouseFinds.seeds ? "plant:sunflower:0" : "find:\(spot.kind)", at: at, glows: true))
+                targets.append(HouseTarget(id: id, at: at, label: "Pick up the \(thing)", reach: 1.5, symbol: "hand.point.up.left.fill"))
+            case .bug:
+                props.append(HouseProp(key: "\(id):\(spot.kind)", model: "find:\(spot.kind)", at: at))
+                targets.append(HouseTarget(id: id, at: at, label: has ? "Catch the \(thing)" : "A \(thing): you'd need a net", reach: 1.8, symbol: "ladybug.fill"))
+            case .dig:
+                props.append(HouseProp(key: "\(id):dig", model: "dig", at: at + SIMD3(0, 0.01, 0), glows: true))
+                targets.append(HouseTarget(id: id, at: at, label: has ? "Dig here" : "Something's buried: you'd need a shovel", reach: 1.5, symbol: "arrow.down.to.line"))
+            case .fish:
+                props.append(HouseProp(key: "\(id):ripple", model: "ripple", at: at + SIMD3(0, 0.03, 0)))
+                targets.append(HouseTarget(id: id, at: at, label: has ? "Cast a line" : "Something's rising: you'd need a rod", reach: 2.9, symbol: "fish.fill"))
+            }
+        }
+    }
+
+    private func useFind(_ rest: String) {
+        let today = MathStore.day()
+        guard let n = Int(rest), let spot = out(town, today).first(where: { $0.n == n }) else { return }
+        if let tool = spot.sort.tool, !house.state.tools.contains(tool) {
+            MathAudio.shared.play("deny", volume: 0.5)
+            let name = HouseFinds.tools.first { $0.id == tool }?.name.lowercased() ?? tool
+            tell("That takes a \(name). There's one in your book of finds.")
+            return
+        }
+        if spot.kind == HouseFinds.seeds {
+            // A packet of seeds: one of the flowers, or now and then something to eat.
+            var rng = MathRNG(seed: HouseFinds.seed(me, today + ":seeds:" + rest))
+            let kind = HouseGarden.kinds[rng.int(HouseGarden.kinds.count)]
+            guard house.perform(.mark(key: spot.key(today))) else { return }
+            house.perform(.pocket(what: "seed:\(kind.id)", by: 1))
+            MathAudio.shared.play("equip", volume: 0.6)
+            tell("A packet of seeds: \(kind.name). Plant them by your front path.")
+            sent()
+            return
+        }
+        guard let kind = HouseFinds.kind(spot.kind) else { return }
+        let first = (house.state.found[kind.id] ?? 0) == 0
+        guard house.perform(.find(kind: kind.id, key: spot.key(today))) else { return }
+        MathAudio.shared.play(first ? "goal" : "equip", volume: 0.6)
+        if first {
+            said = Said(who: "New find: \(kind.name)", text: kind.blurb, symbol: "sparkles", footnote: "It's in your book, and in your pockets to give somebody.")
+            // A prize for every few kinds found.
+            let kinds = house.state.found.count
+            if kinds % HouseFinds.prizeEvery == 0, HouseStore.shared.pay(key: "finds:\(kinds)", coins: HouseFinds.prize, gems: 0, from: "finds") {
+                tell("\(kinds) kinds of find: \(HouseFinds.prize) coins.")
+            }
+        } else {
+            tell("\(kind.name). That's \(house.state.found[kind.id] ?? 1) you've found.")
+        }
+        sent()
+    }
+
+    /// Buy one of the tools.
+    @discardableResult
+    func buy(tool id: String) -> Bool {
+        guard let tool = HouseFinds.tools.first(where: { $0.id == id }), house.perform(.tool(id, coins: tool.coins)) else {
+            MathAudio.shared.play("deny", volume: 0.6)
+            return false
+        }
+        MathAudio.shared.play("buy", volume: 0.7)
+        sent()
+        return true
+    }
+
+    // MARK: At a door
+
+    /// What can be left at a door for nothing much: what it's called, what it costs, and what stands on the step.
+    static let keepsakes: [(id: String, name: String, coins: Int, model: String, blurb: String)] = [
+        ("bouquet", "A bunch of flowers", 30, "bouquet", "Free, if you've picked one from your own garden."),
+        ("cookies", "A plate of cookies", 40, "cookies", "Still warm, somehow."),
+        ("balloons", "Balloons", 50, "balloons", "For no reason. The best reason."),
+    ]
+
+    /// What can be left on a lawn for a laugh.
+    static let surprises: [(id: String, name: String, coins: Int, shoo: String, blurb: String)] = [
+        ("flock", "A flock of flamingos", 60, "Shoo the flamingos", "Seven of them, plastic, all over the lawn."),
+        ("gnomes", "A gathering of gnomes", 60, "Send the gnomes home", "Five, in a huddle, up to something."),
+        ("ducks", "A raft of ducks", 60, "Round up the ducks", "Six rubber ducks, wherever they'll fit."),
+    ]
+
+    /// How many days something left at a door is there to be seen.
+    static let keeps = 3
+
+    private func doorstep(_ key: String, _ town: HouseTownState, _ today: String, _ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
+        guard let door = stage.door(of: key) else { return }
+        func ground(_ p: SIMD2<Float>, _ y: Float = 0) -> SIMD3<Float> { SIMD3(p.x, y, p.y) }
+        let facing = atan2(door.out.x, door.out.y)
+        let atHome = playing && key == home
+        // Presents and notes not yet opened, in a row against the wall beside the door; what's been opened and is
+        // a thing to look at, the other side, for a few days.
+        var waiting = 0, shown = 0
+        for event in town.events.filter({ $0.to == key && ($0.kind == "gift" || $0.kind == "note") }) {
+            let opened = seen(event, at: key)
+            if !opened {
+                guard waiting < 5 else { continue }
+                let along: Float = 1.05 + 0.6 * Float(waiting)
+                let at: SIMD2<Float> = door.at - door.out * Float(0.95) + door.side * along
+                waiting += 1
+                let wraps = ["parcel", "parcel:blue", "parcel:green", "parcel:gold"]
+                let model = event.kind == "note" ? "letter" : wraps[Int(HouseFinds.seed(event.id, "wrap") % UInt64(wraps.count))]
+                props.append(HouseProp(key: "open:\(event.id)", model: model, at: ground(at), yaw: facing, pops: true))
+                if atHome {
+                    let from = name(of: event.from)
+                    targets.append(HouseTarget(id: "open:\(event.id)", at: ground(at), label: event.kind == "note" ? "Read the note from \(from)" : "Open the present from \(from)",
+                                               reach: 1.5, symbol: event.kind == "note" ? "envelope.fill" : "gift.fill"))
+                }
+            } else if let item = event.data.item, item.hasPrefix("keep:"), event.age(on: today) <= Self.keeps, shown < 3,
+                      let keepsake = Self.keepsakes.first(where: { "keep:\($0.id)" == item }) {
+                let along: Float = 1.05 + 0.65 * Float(shown)
+                let at: SIMD2<Float> = door.at - door.out * Float(0.95) - door.side * along
+                shown += 1
+                props.append(HouseProp(key: "keep:\(event.id)", model: keepsake.model, at: ground(at), yaw: facing))
+            }
+        }
+        // Surprises on the lawn, until whoever lives there has seen to them.
+        for event in town.events(to: key, kind: "surprise") where event.age(on: today) <= Self.keeps && !seen(event, at: key) {
+            guard let what = event.data.what, let surprise = Self.surprises.first(where: { $0.id == what }) else { continue }
+            let sideways: Float = what == "gnomes" ? -3.7 : 3.7
+            let out: Float = what == "ducks" ? 4.6 : 2.6
+            var at: SIMD2<Float> = door.at + door.out * out + door.side * sideways
+            if !stage.open(at) { at += door.out * Float(2.5) }
+            props.append(HouseProp(key: "shoo:\(event.id)", model: what, at: ground(at, what == "ducks" ? 0.06 : 0), yaw: facing, pops: true))
+            if atHome {
+                targets.append(HouseTarget(id: "shoo:\(event.id)", at: ground(at), label: "\(surprise.shoo) (from \(name(of: event.from)))", reach: 2.4, symbol: "hand.wave.fill"))
+            }
+        }
+        // And for a visitor, the step itself: somewhere to leave something.
+        if playing, key != home {
+            targets.append(HouseTarget(id: "door:\(key)", at: ground(door.at), label: "Leave something for \(dwellers(key))", reach: 1.2, symbol: "gift.fill"))
+        }
+    }
+
+    /// Open a present or a note left at their door.
+    private func open(_ id: String) {
+        guard let event = town.events.first(where: { $0.id == id }) else { return }
+        let from = name(of: event.from).capitalizedFirst
+        let key = "got:\(id)"
+        MathAudio.shared.play("goal", volume: 0.6)
+        if event.kind == "note" {
+            house.perform(.receive(item: nil, key: key))
+            said = Said(who: "A note from \(from)", text: event.data.text ?? "It's blank. Mysterious.", symbol: "envelope.open.fill")
+        } else if let item = event.data.item {
+            let note = event.data.note.map { " \u{201C}\($0)\u{201D}" } ?? ""
+            if item.hasPrefix("keep:"), let keepsake = Self.keepsakes.first(where: { "keep:\($0.id)" == item }) {
+                house.perform(.receive(item: nil, key: key))
+                said = Said(who: "From \(from)", text: "\(keepsake.name), left at your door.\(note)", symbol: "gift.fill", footnote: "It'll stay by the door for a few days.")
+            } else if item.hasPrefix("find:"), let kind = HouseFinds.kind(String(item.dropFirst(5))) {
+                house.perform(.find(kind: kind.id, key: key))
+                said = Said(who: "From \(from)", text: "\(kind.name). \(kind.blurb)\(note)", symbol: "gift.fill", footnote: "It's in your book of finds now.")
+            } else if let thing = HouseCatalog.item(item) {
+                house.perform(.receive(item: item, key: key))
+                let room = item.split(separator: ".").first.map(String.init).flatMap(HouseCatalog.room)?.name.lowercased()
+                said = Said(who: "From \(from)", text: "\(thing.name). \(thing.blurb)\(note)", symbol: "gift.fill",
+                            footnote: "It's yours. Put it out from Decorate\(room.map { ", in the \($0)" } ?? "").")
+            } else {
+                house.perform(.receive(item: nil, key: key))
+                said = Said(who: "From \(from)", text: "Something this version of the app can't unwrap. Update it and look again.", symbol: "gift.fill")
+            }
+        }
+        sent()
+    }
+
+    /// See to a surprise on their lawn.
+    private func shoo(_ id: String) {
+        guard let event = town.events.first(where: { $0.id == id }) else { return }
+        house.perform(.receive(item: nil, key: "got:\(id)"))
+        MathAudio.shared.play("equip", volume: 0.6)
+        tell("Off they go. \(name(of: event.from).capitalizedFirst) will be pleased with that.")
+        sent()
+    }
+
+    /// The things from the catalogue that could be given to a house: for rooms it has, not what they have already, and nothing that's gems.
+    func presents(for key: String) -> [(room: HouseRoom, items: [(spot: HouseSpot, item: HouseItem)])] {
+        guard key != HouseTown.parentsID, let state = people.first(where: { $0.home == key })?.state else { return [] }
+        let given = Set(town.events(to: key, kind: "gift").compactMap(\.data.item))
+        var out: [(room: HouseRoom, items: [(spot: HouseSpot, item: HouseItem)])] = []
+        for room in HouseCatalog.everything where state.has(room: room.id) {
+            var items: [(spot: HouseSpot, item: HouseItem)] = []
+            for spot in room.spots {
+                for item in spot.items where item.coins > 0 && item.gems == 0 && !state.owns(item) && !given.contains(item.id) {
+                    items.append((spot, item))
+                }
+            }
+            if !items.isEmpty { out.append((room, items)) }
+        }
+        return out
+    }
+
+    /// The finds they're carrying, to give away.
+    var carriedFinds: [(kind: HouseFinds.Kind, count: Int)] {
+        var out: [(kind: HouseFinds.Kind, count: Int)] = []
+        for kind in HouseFinds.kinds {
+            let n = house.state.carrying("find:\(kind.id)")
+            if n > 0 { out.append((kind, n)) }
+        }
+        return out
+    }
+
+    /// Whether they've left a surprise at a house today already: one a day for each.
+    func surprised(_ key: String) -> Bool {
+        let today = MathStore.day()
+        return town.events(to: key, kind: "surprise").contains { $0.from == me && $0.day == today }
+    }
+
+    private func left(_ what: String, at key: String) {
+        MathAudio.shared.play("buy", volume: 0.7)
+        sheet = nil
+        tell("\(what) left for \(dwellers(key)).")
+        sent()
+    }
+
+    /// Leave a note at a door.
+    func leave(note text: String, at key: String) {
+        let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(110))
+        guard !text.isEmpty else { return }
+        house.post("note", to: key, data: .init(text: text))
+        left("A note", at: key)
+    }
+
+    /// Leave flowers, cookies or balloons: bought, or (flowers) a bunch from their own garden.
+    func leave(keepsake id: String, note: String = "", at key: String) {
+        guard let keepsake = Self.keepsakes.first(where: { $0.id == id }) else { return }
+        if id == "bouquet", house.state.carrying("bouquet") > 0 {
+            house.perform(.pocket(what: "bouquet", by: -1))
+        } else if !house.perform(.spend(coins: keepsake.coins)) {
+            MathAudio.shared.play("deny", volume: 0.6)
+            return
+        }
+        house.post("gift", to: key, data: .init(item: "keep:\(id)", note: Self.short(note)))
+        left(keepsake.name, at: key)
+    }
+
+    /// Leave something for their house, paid for now.
+    func leave(item: HouseItem, note: String = "", at key: String) {
+        guard house.perform(.spend(coins: item.coins)) else {
+            MathAudio.shared.play("deny", volume: 0.6)
+            return
+        }
+        house.post("gift", to: key, data: .init(item: item.id, note: Self.short(note)))
+        left("A present", at: key)
+    }
+
+    /// Leave one of the finds they're carrying.
+    func leave(find kind: HouseFinds.Kind, at key: String) {
+        guard house.state.carrying("find:\(kind.id)") > 0 else { return }
+        house.perform(.pocket(what: "find:\(kind.id)", by: -1))
+        house.post("gift", to: key, data: .init(item: "find:\(kind.id)"))
+        left("The \(kind.name.lowercased())", at: key)
+    }
+
+    /// Leave a surprise on their lawn.
+    func leave(surprise id: String, at key: String) {
+        guard let surprise = Self.surprises.first(where: { $0.id == id }), !surprised(key), house.perform(.spend(coins: surprise.coins)) else {
+            MathAudio.shared.play("deny", volume: 0.6)
+            return
+        }
+        house.post("surprise", to: key, data: .init(what: id))
+        MathAudio.shared.play("buy", volume: 0.7)
+        sheet = nil
+        tell("Done. They'll find them next time they're home.")
+        sent()
+    }
+
+    /// A few words to go with a present: none, if there aren't any.
+    private static func short(_ note: String) -> String? {
+        let text = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(110))
+        return text.isEmpty ? nil : text
+    }
+
+    // MARK: The pets
+
+    private func pets(_ targets: inout [HouseTarget]) {
+        for name in ["Charlie", "Pippy"] {
+            guard let at = stage.pet(name), !moving.contains(name) else { continue }
+            let floor = Int(((at.y + 0.25) / HousePlan.storey).rounded(.down))
+            let treat = house.state.carrying("treat") > 0
+            targets.append(HouseTarget(id: "pet:\(name)", at: at, label: treat ? "Give \(name) a treat" : "Pat \(name)", reach: 1.7,
+                                       house: floor == 0 ? nil : stage.openHouse, floor: floor, symbol: "pawprint.fill"))
+        }
+    }
+
+    private func pet(_ name: String) {
+        stage.life.delight(name)
+        MathAudio.shared.play("equip", volume: 0.5)
+        guard house.state.carrying("treat") > 0 else {
+            tell("\(name) likes that. A treat would go down better: there's one for each of the day's goals.")
+            return
+        }
+        house.perform(.pocket(what: "treat", by: -1))
+        let lives = town.pets[name.lowercased()]?.home ?? HouseTown.parentsID
+        house.post("treat", to: home, data: .init(pet: name.lowercased()))
+        if lives == home {
+            tell("\(name)'s staying right here.")
+            sent()
+        } else {
+            // Off to theirs: a moment to enjoy the treat first.
+            tell("\(name)'s coming to live at \(home == HouseTown.parentsID ? "Mom & Dad's" : "yours").")
+            moving.insert(name)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(2.6))
+                self?.moving.remove(name)
+                self?.sent()
+            }
+        }
+    }
+
+    // MARK: The town's projects
+
+    private func projects(_ town: HouseTownState, _ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
+        var built: [String] = []
+        let season = HouseSeason.now
+        for project in HouseProjects.all {
+            let have = town.projects[project.id] ?? 0
+            let at = SIMD3(project.place.at.x, 0, project.place.at.y)
+            let sign = at + SIMD3(project.place.sign.x, 0, project.place.sign.y)
+            if have >= project.cost {
+                if HouseProjects.shown(project, season: season) {
+                    props.append(HouseProp(key: "built:\(project.id)", model: project.model, at: at, pops: true))
+                    built.append(project.id)
+                } else {
+                    props.append(HouseProp(key: "sign:\(project.id):later", model: "sign|\(project.name)|Back in December", at: sign))
+                }
+            } else {
+                props.append(HouseProp(key: "site:\(project.id)", model: "site", at: at))
+                props.append(HouseProp(key: "sign:\(project.id):\(have)", model: "sign|\(project.name)|\(have.formatted()) of \(project.cost.formatted())", at: sign))
+                targets.append(HouseTarget(id: "sign:\(project.id)", at: sign, label: "Chip in to \(project.name.lowercased())", reach: 1.9, symbol: "hammer.fill"))
+            }
+        }
+        let ground = HouseProjects.ground(built: built)
+        stage.setBuilt(posts: ground.posts, bridges: ground.bridges, decks: ground.decks)
+    }
+
+    /// How a project stands: what it's had, and who's put in what lately.
+    func standing(of project: HouseProjects.Project) -> (have: Int, givers: [(name: String, coins: Int)]) {
+        let town = self.town
+        var by: [String: Int] = [:]
+        for event in town.events where event.kind == "chip" && event.data.project == project.id { by[event.from, default: 0] += event.data.coins ?? 0 }
+        let givers = by.map { (name(of: $0.key).capitalizedFirst, $0.value) }.sorted { ($0.1, $1.0) > ($1.1, $0.0) }
+        return (town.projects[project.id] ?? 0, givers)
+    }
+
+    /// Put coins towards a project: no more than it still wants.
+    func chip(_ coins: Int, into project: HouseProjects.Project) {
+        let have = town.projects[project.id] ?? 0
+        let share = min(coins, project.cost - have, house.coins)
+        guard share > 0, house.perform(.spend(coins: share)) else {
+            MathAudio.shared.play("deny", volume: 0.6)
+            return
+        }
+        house.post("chip", data: .init(project: project.id, coins: share))
+        if have + share >= project.cost {
+            MathAudio.shared.play("goal", volume: 0.8)
+            sheet = nil
+            said = Said(who: project.name, text: project.done, symbol: "party.popper.fill", footnote: "Paid for by the whole family.")
+        } else {
+            MathAudio.shared.play("buy", volume: 0.7)
+        }
+        sent()
+    }
+
+    // MARK: The neighbours
+
+    private func residents(_ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
+        for resident in HouseNeighbours.residents {
+            guard let spot = HouseNeighbours.spot(of: resident) else { continue }
+            let at = SIMD3(spot.x, HouseTown.height(at: spot) ?? 0, spot.y)
+            props.append(HouseProp(key: "res:\(resident.id)", model: "resident:\(resident.animal)", at: at, yaw: HouseStage.corner, scale: resident.tall / 0.62))
+            targets.append(HouseTarget(id: "talk:\(resident.id)", at: at, label: "Talk to \(resident.name)", reach: 1.9, symbol: "bubble.left.fill"))
+        }
+    }
+
+    /// What's going on in the town, for a neighbour to pass on.
+    private func news() -> [String] {
+        let town = self.town
+        var lines: [String] = []
+        for project in HouseProjects.all {
+            let have = town.projects[project.id] ?? 0
+            if have > 0, have < project.cost { lines.append("\(project.name) is at \(have.formatted()) of \(project.cost.formatted()). There's a sign you can chip in at.") }
+        }
+        for (pet, name) in [("charlie", "Charlie"), ("pippy", "Pippy")] {
+            let at = town.pets[pet]?.home ?? HouseTown.parentsID
+            lines.append(at == home ? "\(name)'s living at yours, I hear. Mind the treats: somebody'll tempt \(name == "Charlie" ? "him" : "her") away."
+                : "\(name)'s staying at \(whose(at)) just now. A treat would change that.")
+        }
+        let left = out(town, MathStore.day()).count
+        if left > 0 { lines.append("There \(left == 1 ? "is one thing" : "are \(left) things") lying about town today that nobody's picked up. Look for the glint.") }
+        if !vocabDone || !mathDone { lines.append("More turns up around town once the day's practice is done. Don't ask me how it knows.") }
+        return lines
+    }
+
+    private func talk(_ id: String) {
+        guard let resident = HouseNeighbours.residents.first(where: { $0.id == id }) else { return }
+        let turn = turns[id, default: 0]
+        turns[id] = turn + 1
+        let line = HouseNeighbours.line(resident, turn: turn, day: MathStore.day(), words: words, news: news())
+        said = Said(who: resident.name, text: line.text, symbol: "bubble.left.fill", footnote: line.word.map { "\($0.word): \($0.meaning)" })
+        MathAudio.shared.play("tap", volume: 0.5)
+        // They give a little hop as they say it.
+        if let body = stage.prop("res:\(id)") {
+            let hop = SCNAction.sequence([.moveBy(x: 0, y: 0.25, z: 0, duration: 0.12), .moveBy(x: 0, y: -0.25, z: 0, duration: 0.14)])
+            hop.timingMode = .easeOut
+            body.childNode(withName: "body", recursively: false)?.runAction(hop)
+        }
+    }
+
+    // MARK: The museum
+
+    /// Where the museum's plinths stand in the town, hall by hall, in the order its exhibits go on them.
+    private func plinths(_ hall: String) -> [SIMD3<Float>] {
+        let origin = HouseTown.Place.museum.at
+        return HouseTownProps.museumPlinths.filter { $0.hall == hall }.map { SIMD3(origin.x, 0, origin.y) + $0.at }
+    }
+
+    private func museum(_ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
+        let origin = HouseTown.Place.museum.at
+        props.append(HouseProp(key: "museum", model: "museum", at: SIMD3(origin.x, 0, origin.y)))
+        let family = people
+        for hall in ["words", "numbers", "finds"] {
+            let places = plinths(hall)
+            for (i, exhibit) in HouseMuseum.exhibits.filter({ $0.hall == hall }).enumerated() where i < places.count {
+                let at = places[i]
+                let won = family.contains { $0.state.map { HouseMuseum.has(exhibit, $0) } ?? false }
+                props.append(HouseProp(key: "plinth:\(exhibit.id)", model: "plinth", at: at))
+                // (A find's under glass, and made a little smaller to fit.)
+                let find = won && hall == "finds"
+                props.append(HouseProp(key: "plinth:\(exhibit.id):\(won)", model: won ? exhibit.model : "exhibit:none", at: at + SIMD3(0, HouseTownProps.plinthTop, 0),
+                                       scale: find ? 0.62 : 1, pops: won))
+                if find { props.append(HouseProp(key: "plinth:\(exhibit.id):case", model: "case", at: at + SIMD3(0, HouseTownProps.plinthTop, 0))) }
+                targets.append(HouseTarget(id: "plinth:\(exhibit.id)", at: at, label: won ? "Look at \u{201C}\(exhibit.title)\u{201D}" : "Read the card", reach: 1.15, symbol: "building.columns.fill"))
+            }
+        }
+    }
+
+    private func look(_ id: String) {
+        guard let exhibit = HouseMuseum.exhibits.first(where: { $0.id == id }) else { return }
+        let who = people.filter { $0.state.map { HouseMuseum.has(exhibit, $0) } ?? false }.map { $0.id == me ? "You" : $0.name }
+        MathAudio.shared.play("tap", volume: 0.5)
+        if who.isEmpty {
+            said = Said(who: exhibit.title, text: exhibit.need, symbol: "questionmark.circle.fill", footnote: "The first of the family to do it fills the plinth.")
+        } else {
+            let blurb = exhibit.feat.hasPrefix("find:") ? HouseFinds.kind(String(exhibit.feat.dropFirst(5)))?.blurb : nil
+            said = Said(who: exhibit.title, text: blurb ?? exhibit.need.replacingOccurrences(of: "Nobody's found one yet. ", with: ""), symbol: "building.columns.fill",
+                        footnote: exhibit.hall == "finds" ? "Found by \(HouseMuseum.names(who))." : "Done by \(HouseMuseum.names(who)).")
+        }
+    }
+
+    /// How much of the museum's filled, for the book.
+    var museumFilled: (have: Int, of: Int) {
+        let family = people
+        return (HouseMuseum.exhibits.filter { e in family.contains { $0.state.map { HouseMuseum.has(e, $0) } ?? false } }.count, HouseMuseum.exhibits.count)
+    }
+}
+
+extension HouseWalkabout {
+    /// A town with things going on in it, for the demo and the simulator: a present, a note and a surprise
+    /// from a brother, a pond part paid for, Charlie staying at the brother's, and Mom and Dad.
+    static func demoTown(me: String, brother: String) -> HouseTownState {
+        let day = MathStore.day()
+        var town = HouseTownState()
+        func event(_ n: Int, _ kind: String, from: String, to: String?, _ data: HouseTownEvent.Data) -> HouseTownEvent {
+            HouseTownEvent(id: "demo-\(n)", from: from, to: to, kind: kind, data: data, day: day, at: "\(day)T08:0\(n):00.000Z")
+        }
+        town.events = [
+            event(1, "gift", from: brother, to: me, .init(item: "keep:cookies", note: "Saved you two. OK, one.")),
+            event(2, "note", from: "dad", to: me, .init(text: "Proud of you for yesterday's boss. Dinner's at six.")),
+            event(3, "gift", from: brother, to: me, .init(item: "bedroom.rug.space")),
+            event(4, "surprise", from: brother, to: me, .init(what: "flock")),
+            event(5, "chip", from: brother, to: nil, .init(project: "pond", coins: 900)),
+            event(6, "chip", from: "dad", to: nil, .init(project: "pond", coins: 500)),
+            event(7, "treat", from: brother, to: nil, .init(pet: "charlie")),
+        ]
+        town.projects = ["pond": 1400]
+        town.pets = ["charlie": .init(home: brother, from: brother)]
+        var dads = HouseState()
+        dads.garden = ["bed.0": HousePlant(kind: "sunflower", planted: day)]
+        dads.feats = ["mathDays": 6, "streak": 4]
+        dads.found = ["butterfly": 1]
+        town.parents = [
+            .init(kid: "dad", name: "Dad", role: "owner", look: HouseTown.parents.look, state: dads),
+            .init(kid: "mom", name: "Mom", role: "parent", look: HouseTown.parents.partner, state: HouseState()),
+        ]
+        return town
+    }
+}
+
+extension String {
+    /// With a capital to start with: "you" at the start of a sentence.
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}

@@ -353,11 +353,6 @@ extension HouseCatalog {
                 ("bulb", "Bare Bulb", "Swings a little. Nothing's touching it.", 30, 0, .made("bulb")),
                 ("chandelier", "Chandelier", "Every candle lit. Nobody has matches.", 280, 0, .kit("Light_Chandelier")),
             ]),
-            spot("secret", "pet", "Pet", .pet(1.0, 3.4), [
-                ("parrot", "Parrot", "Knows one word. It's your name.", 0, 6, .pet("animal-parrot")),
-                ("fox", "Fox", "Let itself in.", 0, 6, .pet("animal-fox")),
-                ("monkey", "Monkey", "Has the key. Won't say to what.", 0, 8, .pet("animal-monkey")),
-            ]),
         ])
 
     // MARK: More of the outside

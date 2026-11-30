@@ -27,6 +27,7 @@
     "verify:tuttles": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-study.mts",
     "verify:tuttles-math": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-math.mts",
     "verify:tuttles-house": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-house.mts",
+    "verify:tuttles-town": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-town.mts",
     "verify:tuttles-dashboard": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-dashboard.mts"
   },
   "dependencies": {

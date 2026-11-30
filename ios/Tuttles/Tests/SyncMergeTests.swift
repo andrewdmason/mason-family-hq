@@ -10,7 +10,7 @@ final class SyncMergeTests: XCTestCase {
     private func base() -> HouseState {
         var state = HouseState()
         state.giveStart(day: "2026-11-29")
-        state.add(coins: 5000, gems: 3, from: "math", day: "2026-11-29")
+        state.add(coins: 5000, gems: 20, from: "math", day: "2026-11-29")
         return state
     }
 
@@ -42,7 +42,8 @@ final class SyncMergeTests: XCTestCase {
         var merged = phone
         play(&merged, macOps)
 
-        XCTAssertEqual(merged.coins, base().coins + 40 + 60 - base().price(of: room).coins - thing.coins)
+        XCTAssertEqual(merged.coins, base().coins + 40 + 60 - thing.coins)
+        XCTAssertEqual(merged.gems, base().gems - base().price(of: room).gems)
         XCTAssertTrue(merged.paid.contains("chest:phone") && merged.paid.contains("chest:mac"))
         XCTAssertTrue(merged.rooms.contains(room.id))
         XCTAssertTrue(merged.owned.contains(thing.id))
@@ -94,6 +95,35 @@ final class SyncMergeTests: XCTestCase {
         XCTAssertTrue(website.rooms.contains(rooms[1].id))
         XCTAssertEqual(website.plots[rooms[0].id], plot.kept)
         XCTAssertNotEqual(website.plots[rooms[1].id], plot.kept)
+    }
+
+    func testACopyBackFromAnOlderBuildKeepsWhatThatBuildDropped() throws {
+        // The Mac's on the new build: a carrot planted, an acorn found, a net bought.
+        var mac = base()
+        XCTAssertTrue(mac.plant("carrot", in: "bed.0", day: "2026-12-01", coins: 30))
+        XCTAssertTrue(mac.find("acorn", key: "pick:2026-12-01:0"))
+        XCTAssertTrue(mac.buy(tool: "net", coins: 150))
+        // The phone's on the old one: it reads the house, buys a thing, and writes it back without what it doesn't know of.
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(mac)) as? [String: Any])
+        for key in ["pockets", "found", "done", "tools", "garden", "walkabout"] { json[key] = nil }
+        var phone = try JSONDecoder().decode(HouseState.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(phone.walkabout, 0)
+        XCTAssertTrue(phone.garden.isEmpty)
+        phone.add(coins: 40, gems: 0, from: "vocab", day: "2026-12-01")
+        // Back on the Mac, the phone's coins are taken and nothing of the walkabout's is lost.
+        var merged = phone
+        merged.keepWalkabout(from: mac)
+        XCTAssertEqual(merged.coins, mac.coins + 40)
+        XCTAssertEqual(merged.garden, mac.garden)
+        XCTAssertEqual(merged.found, ["acorn": 1])
+        XCTAssertEqual(merged.tools, ["net"])
+        XCTAssertTrue(merged.did("pick:2026-12-01:0"))
+        // A copy from another device on the new build is taken as it is: what it says of the garden is the news.
+        var other = mac
+        XCTAssertTrue(other.harvest("bed.0", coins: 60, day: "2026-12-04"))
+        var taken = other
+        taken.keepWalkabout(from: mac)
+        XCTAssertEqual(taken, other)
     }
 
     func testTheLogReadsBackAsItWasWritten() throws {

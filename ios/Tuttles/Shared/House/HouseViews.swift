@@ -25,6 +25,13 @@ import SwiftUI
 // roof, the walls, the door, what's on the roof and the lawn, with the house
 // shut while the card's up. And the street keeps the time of day
 // (HouseSky.swift), looked at again every minute.
+//
+// And whoever's playing walks about it (HouseWalk.swift): the keys on the
+// Mac, a stick for a thumb on the phone, with the camera going along until
+// the town's dragged somewhere else. Whatever's in reach has a button over
+// the bottom of the screen (E on the Mac), what somebody says comes up in a
+// card there, and the things that take choosing have cards of their own
+// (HouseWalkViews.swift). What there is to do is HouseWalkabout's.
 
 /// Coins and gems, wherever they're shown: a pill each, or, in a bar, the
 /// two together with the bar's own glass round them.
@@ -364,7 +371,12 @@ struct HouseHomeView: View {
     /// Slid up over Vocab or Math (HouseStatusButton): how to put it away, for the X at the top.
     private let close: (() -> Void)?
     @Environment(ChatStore.self) private var store
-    @State private var stage = HouseStage()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var stage: HouseStage
+    /// What there is to do about the town, for whoever's walking round it (HouseWalkabout.swift).
+    @State private var walkabout: HouseWalkabout
+    /// Who else is about just now (HousePresence.swift).
+    @State private var presence = HousePresence()
     /// What the camera's on, as the stage has it: it changes as the town's moved.
     @State private var focus = HouseStage.Focus.street
     /// Pulled right back to the whole neighbourhood: the map button goes home from there.
@@ -405,10 +417,19 @@ struct HouseHomeView: View {
         var id: String { HouseCatalog.key(room.id, spot.id) }
     }
 
-    init(close: (() -> Void)? = nil) { self.close = close }
+    init(close: (() -> Void)? = nil) {
+        self.close = close
+        let stage = HouseStage()
+        _stage = State(initialValue: stage)
+        _walkabout = State(initialValue: HouseWalkabout(stage: stage))
+    }
 
     private var parents: Bool { store.showingParentView }
     private var me: String { house.owner?.uuidString.lowercased() ?? "me" }
+    /// A parent playing as themselves: they live at Mom & Dad's, which nobody builds, so there's no building or decorating.
+    private var grown: Bool { store.playingAsSelf }
+    /// Walking about, not only looking.
+    private var playing: Bool { !parents }
 
     var body: some View {
         GeometryReader { geo in
@@ -422,6 +443,7 @@ struct HouseHomeView: View {
             }
         }
         .gameBarClear()
+        .houseWalkKeys(stage) { use() }
         .navigationTitle("")
         // In the app's own bar, on the ☰'s line: the way out to the street, and the purse. (Slid up over a
         // game there's no bar, and they're in a row of their own with the X: `overlay`.)
@@ -437,6 +459,9 @@ struct HouseHomeView: View {
                     }
                 } else if choosing == nil {
                     // (With a card up the purse is on the card.)
+                    #if os(macOS)
+                    ToolbarItem(placement: .tuttlesTrailing) { bookButton }
+                    #endif
                     ToolbarItem(placement: .tuttlesTrailing) { HousePurse(inBar: true) }
                 }
             }
@@ -453,10 +478,31 @@ struct HouseHomeView: View {
             demo()
             // (The time of day first, so nothing's built for noon and then again for the evening.)
             stage.setSky(Self.sky())
+            walkabout.begin(with: store)
             show()
             // It opens on their own house, every time. (The parents, who have none here, see the family's end of the street.)
-            if !parents { stage.fly(to: .house(me), animated: false) }
+            if !parents { stage.fly(to: .house(walkabout.home), animated: false) }
+            walkabout.refresh()
+            // The town comes to life: people out walking, a car now and then.
+            stage.bustle.start()
             ready = true
+            HouseMusic.shared.start(hour: Self.hour())
+            // How to walk, said the first few times.
+            let hinted = UserDefaults.standard.integer(forKey: "house.walk.hinted")
+            if playing, hinted < 3 {
+                UserDefaults.standard.set(hinted + 1, forKey: "house.walk.hinted")
+                #if os(macOS)
+                walkabout.tell("Walk with W A S D or the arrow keys (Shift runs). E uses whatever's near.")
+                #else
+                walkabout.tell("Push the stick to walk. The button uses whatever's near.")
+                #endif
+            }
+            // Pets aren't bought any more: said the once, to whoever had one.
+            if let gems = house.petsReturned {
+                house.petsReturned = nil
+                walkabout.said = .init(who: "Your pets have moved out", text: "They've taken houses of their own down the street: walk over and say hello. The \(gems) gems they cost are back in your purse.",
+                                       symbol: "pawprint.fill", footnote: "Rooms are bought with gems now. Charlie and Pippy live with whoever last gave them a treat.")
+            }
             let args = CommandLine.arguments
             if args.contains("--house-sizes") {
                 // How big each kit model is at the house's scale: width, height, depth.
@@ -485,6 +531,19 @@ struct HouseHomeView: View {
                 decorate()
             }
             if let at = args.firstIndex(of: "--house-gallery"), args.count > at + 1, let page = Int(args[at + 1]) { stage.gallery(page: page) }
+            // `--house-card book` (or `visit`, `plant`, `pond`): one of the walkabout's cards, up from the start. `--house-talk`: a neighbour's said something.
+            if let at = args.firstIndex(of: "--house-card"), args.count > at + 1 {
+                switch args[at + 1] {
+                case "visit": walkabout.sheet = house.others.first.map { .visit($0.kid) }
+                case "plant": walkabout.sheet = .plant(HouseGarden.plot(0))
+                case "pond": walkabout.sheet = .project("pond")
+                default: walkabout.sheet = .book
+                }
+            }
+            if args.contains("--house-talk"), let fox = HouseNeighbours.residents.first {
+                let line = HouseNeighbours.line(fox, turn: 0, day: MathStore.day(), words: walkabout.words, news: [])
+                walkabout.said = .init(who: fox.name, text: line.text, footnote: line.word.map { "\($0.word): \($0.meaning)" })
+            }
             // `--house-at parents --house-far 60 --house-quarters 1 --house-east 4 --house-south -6`: where to look from.
             if let at = args.firstIndex(of: "--house-at"), args.count > at + 1 { go(.house(args[at + 1] == "me" ? me : args[at + 1]), animated: false) }
             func value(_ flag: String) -> Float? { args.firstIndex(of: flag).flatMap { args.count > $0 + 1 ? Float(args[$0 + 1]) : nil } }
@@ -493,6 +552,27 @@ struct HouseHomeView: View {
             }
             await house.sync(with: store)
             show()
+            walkabout.note(store)
+            walkabout.refresh()
+            // Whoever else of the family is in the town is seen walking about it. (Nobody is, in the demo.)
+            if !store.isDemo { presence.start(walkabout, client: store.client) }
+        }
+        // The town's looked at again every second or so: where the pets have got to, what's been picked up or left.
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                if ready, walkabout.sheet == nil { walkabout.refresh() }
+            }
+        }
+        // And what everyone else has been doing comes from the website every so often, while the town's on screen.
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(45))
+                guard ready, choosing == nil, placing == nil else { continue }
+                await house.sync(with: store)
+                show()
+                walkabout.refresh()
+            }
         }
         // The time of day, as the phone's clock has it, looked at again each minute.
         .task {
@@ -501,11 +581,36 @@ struct HouseHomeView: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+        // With the app put away the music stops, and nobody goes on walking; back again, it picks up.
+        .onChange(of: scenePhase) { _, phase in
+            guard ready else { return }
+            if phase == .active { HouseMusic.shared.start(hour: Self.hour()) } else {
+                HouseMusic.shared.stop()
+                stage.steer(.zero)
+            }
+        }
         // A drag moves the town, so it doesn't also slide the menu out (the ☰ still opens it).
         .onAppear { menu?.locked = true }
         .onDisappear {
             menu?.locked = false
+            stage.steer(.zero)
+            presence.stop()
+            HouseMusic.shared.stop()
             Task { await house.sync(with: store) }
+        }
+        .sheet(item: Binding(get: { walkabout.sheet }, set: { walkabout.sheet = $0 })) { sheet in
+            Group {
+                switch sheet {
+                case .visit(let key): HouseVisitSheet(walkabout: walkabout, key: key)
+                case .plant(let plot): HousePlantSheet(walkabout: walkabout, plot: plot)
+                case .project(let id):
+                    if let project = HouseProjects.project(id) { HouseProjectSheet(walkabout: walkabout, project: project) }
+                case .book: HouseBookSheet(walkabout: walkabout)
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .gameSheet()
         }
         // The card's going: the room comes back down as it does, and what was only being tried goes back.
         .onChange(of: choosing == nil) {
@@ -552,8 +657,8 @@ struct HouseHomeView: View {
     // MARK: What's on the street
 
     private func shown(trying: (Choosing, HouseItem?)? = nil) -> [HouseShown] {
-        var out: [HouseShown] = []
-        if !parents {
+        var out: [HouseShown] = [walkabout.parentsShown()]
+        if !parents, !grown {
             var state = house.state
             if let trying {
                 // Something being tried in its spot before it's paid for.
@@ -611,7 +716,8 @@ struct HouseHomeView: View {
             stage.poke(kid, roomID, spotID)
             MathAudio.shared.play("tap", volume: 0.5)
         case .person(let name):
-            stage.life.greet(name)
+            // (Their own figure waves back.)
+            if playing, name == walkabout.myName { stage.emote(0) } else { stage.life.greet(name) }
             MathAudio.shared.play("equip", volume: 0.5)
         case .room(let kid, let roomID):
             if moving, kid == me {
@@ -742,9 +848,41 @@ struct HouseHomeView: View {
         kid == me && !parents ? house.state : stage.state(of: kid)
     }
 
-    /// Home: back to their own house, open, from wherever the camera's got to.
+    /// Home: back to their own front step, from wherever they'd walked to; the camera's on their house, open.
     private func home() {
-        go(.house(me))
+        if placing != nil || moving { stopPlacing() }
+        stage.fly(to: .house(walkabout.home))
+        stage.goHome(following: false)
+        MathAudio.shared.play("tap", volume: 0.4)
+    }
+
+    /// Use whatever's in reach; or, with something just said still up, put that away first.
+    private func use() {
+        guard playing, choosing == nil, placing == nil, !moving else { return }
+        if walkabout.said != nil {
+            walkabout.said = nil
+            return
+        }
+        walkabout.use()
+    }
+
+    /// The same, as a round glass button over the scene.
+    private var bookCircle: some View {
+        Button { walkabout.sheet = .book; MathAudio.shared.play("tap", volume: 0.4) } label: {
+            Image(systemName: "backpack.fill")
+                .font(.system(.headline, design: .rounded).weight(.heavy))
+                .frame(width: 42, height: 42)
+                .foregroundStyle(Self.ink)
+        }
+        .glassEffect(.regular.tint(.white.opacity(0.6)).interactive(), in: .circle)
+        .accessibilityLabel("Your book of finds")
+        .accessibilityIdentifier("house.book")
+    }
+
+    private var bookButton: some View {
+        Button { walkabout.sheet = .book; MathAudio.shared.play("tap", volume: 0.4) } label: { Image(systemName: "backpack.fill") }
+            .accessibilityLabel("Your book of finds")
+            .accessibilityIdentifier("house.book")
     }
 
     private var homeButton: some View {
@@ -839,28 +977,66 @@ struct HouseHomeView: View {
                     .accessibilityLabel("Turn the view")
                     .accessibilityIdentifier("house.turn")
                     Spacer()
+                    #if os(macOS)
+                    if playing { bookCircle.opacity(choosing == nil ? 1 : 0) }
+                    #endif
                     HousePurse().opacity(choosing == nil ? 1 : 0)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
             }
-            if let prompt {
-                Text(prompt)
+            if let said = prompt ?? walkabout.toast {
+                Text(said)
                     .font(.system(.subheadline, design: .rounded).weight(.heavy))
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .background(.white.opacity(0.7), in: .capsule)
                     .foregroundStyle(Self.ink)
+                    .padding(.horizontal, 16)
+                    .transition(.opacity)
             }
             Spacer()
+            // Walking about: what somebody's just said, and the button for whatever's in reach.
+            if playing, !covered, placing == nil, !moving {
+                if let said = walkabout.said {
+                    HouseSaidCard(said: said) { walkabout.said = nil }
+                        .padding(.horizontal, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if let target = walkabout.prompt {
+                    HouseUseButton(target: target) { use() }
+                        .padding(.horizontal, 16)
+                        .transition(.opacity)
+                }
+                #if os(iOS)
+                // (Clear of the stick and the floors, which have the corners under it.)
+                Color.clear.frame(height: 118)
+                #endif
+            }
             // (Not under a card: it's glass, and they'd show through it.)
             if !parents { building.opacity(covered ? 0 : 1) }
         }
+        #if os(iOS)
+        // A stick for a thumb, over the bottom left, clear of the buttons.
+        .overlay(alignment: .bottomLeading) {
+            if playing, !covered, placing == nil, !moving { HouseStick(stage: stage).padding(.leading, 18).padding(.bottom, 76) }
+        }
+        #endif
+        .animation(.snappy(duration: 0.2), value: walkabout.prompt?.id)
+        .animation(.snappy(duration: 0.25), value: walkabout.said?.id)
+        .animation(.default, value: walkabout.toast)
         .padding(.bottom, 12)
         // (All the way across, whatever's in it, so the floors are at the edge.)
         .frame(maxWidth: .infinity)
         // Which floor, up the right edge over the buttons: under where a room in focus sits, so not on top of it.
         .overlay(alignment: .bottomTrailing) {
-            if floors.count > 1 { floorPicker.padding(.trailing, 16).padding(.bottom, 70).opacity(covered ? 0 : 1) }
+            VStack(alignment: .trailing, spacing: 8) {
+                #if os(iOS)
+                // Their book of finds: on the phone there's no room for it in the bar.
+                if playing, placing == nil, !moving { bookCircle }
+                #endif
+                if floors.count > 1 { floorPicker }
+            }
+            .padding(.trailing, 16).padding(.bottom, 70).opacity(covered ? 0 : 1)
         }
         .animation(.default, value: focus)
         .allowsHitTesting(true)
@@ -869,7 +1045,7 @@ struct HouseHomeView: View {
     private static let ink = Color(red: 0.35, green: 0.23, blue: 0.16)
 
     /// A card's up over the bottom of the screen.
-    private var covered: Bool { choosing != nil || adding }
+    private var covered: Bool { choosing != nil || adding || walkabout.sheet != nil }
 
     /// A floor at a time, or all of it: one short column, the top floor at the top.
     private var floorPicker: some View {
@@ -930,6 +1106,9 @@ struct HouseHomeView: View {
                     .glassEffect(.regular.tint(held?.trouble == nil ? TuttlesLook.accent : .gray.opacity(0.5)).interactive(), in: .capsule)
                     .accessibilityIdentifier("house.place.put")
                 }
+            } else if grown {
+                // (Mom & Dad's is as it comes: nothing to build. Their coins are for the town, and for presents.)
+                Spacer(minLength: 0)
             } else {
                 Button { adding = true; MathAudio.shared.play("tap", volume: 0.4) } label: {
                     Label("Build", systemImage: "hammer.fill")
@@ -970,6 +1149,14 @@ struct HouseHomeView: View {
     // MARK: For the simulator
 
     /// The time of day over the street: the phone's clock, or with `--house-hour 21.5` half past nine at night.
+    /// The hour of the day, for the music to go by: the clock's, or `--house-hour`'s.
+    private static func hour() -> Double {
+        let args = CommandLine.arguments
+        if let at = args.firstIndex(of: "--house-hour"), args.count > at + 1, let hour = Double(args[at + 1]) { return hour }
+        let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        return Double(now.hour ?? 12) + Double(now.minute ?? 0) / 60
+    }
+
     private static func sky() -> HouseSky {
         let args = CommandLine.arguments
         if let at = args.firstIndex(of: "--house-hour"), args.count > at + 1, let hour = Double(args[at + 1]) {
@@ -986,7 +1173,7 @@ struct HouseHomeView: View {
         var theirs = HouseState()
         theirs.rooms = ["bedroom", "living", "kitchen"]
         theirs.settle()
-        for id in ["bedroom.bed.bunk", "bedroom.rug.space", "bedroom.desk.screen", "bedroom.left.shark", "bedroom.pet.dog", "bedroom.walls.sky",
+        for id in ["bedroom.bed.bunk", "bedroom.rug.space", "bedroom.desk.screen", "bedroom.left.shark", "bedroom.walls.sky",
                    "living.sofa.long", "living.tv.modern", "living.rug.zigzag", "living.armchair.relax", "kitchen.fridge.large", "kitchen.table.round",
                    "kitchen.food.cake", "kitchen.floor.diner-checks", "bedroom.wood.walnut", "bedroom.fabric.navy", "living.wood.white",
                    "living.fabric.mustard", "outside.roof.slate", "outside.walls.brick", "outside.door.yellow", "outside.top.chimney",
@@ -997,7 +1184,8 @@ struct HouseHomeView: View {
         }
         let brother = HouseNeighbour(kid: "brother", name: args.contains("--math-oscar") ? "Sebastian" : "Oscar", me: false, state: theirs,
                                      look: args.contains("--math-oscar") ? .sebastian : .oscar)
-        house.demo(coins: number("--house-coins"), gems: number("--house-gems"), fill: number("--house-fill"), street: store.isDemo ? [brother] : house.street)
+        house.demo(coins: number("--house-coins"), gems: number("--house-gems"), fill: number("--house-fill"), street: store.isDemo ? [brother] : house.street,
+                   town: store.isDemo ? HouseWalkabout.demoTown(me: me, brother: brother.kid) : nil)
     }
 }
 
@@ -1077,10 +1265,6 @@ struct HouseSpotChoices: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                // A pet that's theirs can be called something.
-                if case .pet = spot.place, let pet = placed, house.state.owns(pet) {
-                    HousePetName(key: HouseCatalog.key(room.id, spot.id), kind: pet.name).id(pet.id)
-                }
                 ForEach(spot.items) { item in row(item) }
                 if spot.starter == nil, placed != nil {
                     Button("Take it out") {
@@ -1154,34 +1338,6 @@ struct HouseSpotChoices: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// What a pet's called: typed once, kept with the house, and shown over it when it's tapped.
-struct HousePetName: View {
-    let key: String
-    /// What it is ("Cat"), for before it has a name.
-    let kind: String
-    @State private var name = ""
-    @FocusState private var typing: Bool
-    private let house = HouseStore.shared
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "pawprint.fill").foregroundStyle(TuttlesLook.accent)
-            TextField("Name your \(kind.lowercased())", text: $name)
-                .font(.system(.headline, design: .rounded).weight(.heavy))
-                .capitalizesWords()
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .focused($typing)
-                .onSubmit { house.name(pet: key, name) }
-                .onChange(of: typing) { if !typing { house.name(pet: key, name) } }
-                .accessibilityIdentifier("house.pet.name")
-        }
-        .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 18))
-        .onAppear { name = house.state.names[key] ?? "" }
     }
 }
 
@@ -1307,9 +1463,9 @@ struct HouseRoomSheet: View {
             picked(room)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: room.gems > 0 ? "diamond.fill" : yard ? "leaf.fill" : "house.fill")
+                Image(systemName: yard ? "leaf.fill" : "house.fill")
                     .font(.title2)
-                    .foregroundStyle(room.gems > 0 ? Color.cyan : yard ? Color.green : TuttlesLook.accent)
+                    .foregroundStyle(yard ? Color.green : TuttlesLook.accent)
                     .frame(width: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(room.name).font(.system(.headline, design: .rounded).weight(.heavy))

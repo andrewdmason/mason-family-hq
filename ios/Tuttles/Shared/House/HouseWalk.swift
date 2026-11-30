@@ -1,0 +1,479 @@
+import SceneKit
+
+// Walking about. Whoever's playing has a figure of their own in the town:
+// the keys (or a thumb on the phone) move it, the camera goes with it, and
+// whatever's within reach can be used. It walks on the ground of the town,
+// through the front door of any house and from room to room through the
+// doorways, up and down the stairs, and out round the yard.
+//
+// What stands in the way is worked out from the houses as they're built
+// (`HouseGround`): every metre of wall with no door in it, the furniture,
+// the stairs; and from the town: the neighbours' houses, the big place, the
+// trees. A figure is a circle on the ground, pushed back out of anything
+// it's walked into, so it slides along a wall rather than stopping dead.
+//
+// Everything here is in the town's own space: x east and z south, in metres
+// (HouseTown.swift). A floor is counted from the ground: 1 upstairs, -1 the
+// basement. Indoors, and above or below ground, a figure is in one house,
+// and only that house's walls matter to it.
+
+/// What stands in the way of somebody walking.
+struct HouseGround {
+    struct Wall {
+        let a: SIMD2<Float>
+        let b: SIMD2<Float>
+    }
+
+    /// Something round: a tree's trunk, a chair.
+    struct Post {
+        let at: SIMD2<Float>
+        let radius: Float
+    }
+
+    struct Box {
+        let lo: SIMD2<Float>
+        let hi: SIMD2<Float>
+
+        func holds(_ p: SIMD2<Float>, by margin: Float = 0) -> Bool {
+            p.x > lo.x - margin && p.x < hi.x + margin && p.y > lo.y - margin && p.y < hi.y + margin
+        }
+    }
+
+    /// One floor of one house.
+    struct Storey {
+        var walls: [Wall] = []
+        var posts: [Post] = []
+        var boxes: [Box] = []
+        /// The squares with floor to stand on, in the town's own squares. Empty for the ground floor,
+        /// where the lawn's as good as a floor.
+        var floored: Set<HouseCell> = []
+    }
+
+    /// Each house's floors, and the ground each house takes up (with a little to spare).
+    var houses: [String: [Int: Storey]] = [:]
+    var bounds: [String: Box] = [:]
+    /// What's always there: the neighbours' houses, the big place, the trees.
+    var posts: [Post] = []
+    var boxes: [Box] = []
+    /// What the town's had built since (HouseProjects.swift): round things to walk round…
+    var built: [Post] = []
+    /// …and ground that can be walked on though it's inside one of those: the pond's jetty.
+    var bridges: [Box] = []
+    /// What's in the way only for now: the cars, wherever they've got to.
+    var moving: [Post] = []
+
+    /// How far out a figure reaches from its middle.
+    static let reach: Float = 0.27
+
+    /// What one house puts in the way, floor by floor.
+    static func storeys(of b: HouseBuilt) -> [Int: Storey] {
+        var out: [Int: Storey] = [:]
+        let origin = SIMD2(b.lot.x, b.lot.z)
+        for f in b.plan.numbers {
+            guard let floor = b.plan.floor(f) else { continue }
+            var storey = Storey()
+            var ways: [SIMD2<Float>] = []
+            for e in floor.walls {
+                let a = origin + SIMD2(Float(e.x), Float(e.z)), c = a + (e.across ? SIMD2(1, 0) : SIMD2(0, 1))
+                switch floor.openings[e] {
+                case .door, .arch: ways.append((a + c) / 2)
+                default: storey.walls.append(Wall(a: a, b: c))
+                }
+            }
+            if f != 0 {
+                for z in 0..<floor.depth { for x in 0..<floor.width where floor.floored(x, z) {
+                    storey.floored.insert(HouseCell(x: Int(origin.x.rounded(.down)) + x, z: Int(origin.y.rounded(.down)) + z))
+                } }
+            }
+            // What stands on the floor, as a round thing a little smaller than it is; but nothing
+            // in a doorway, whatever the catalogue put there.
+            for thing in b.things where Int((thing.at.y / HousePlan.storey).rounded()) == f {
+                guard solid(thing.item) else { continue }
+                let at = origin + SIMD2(thing.at.x, thing.at.z)
+                if ways.contains(where: { simd_distance($0, at) < 0.95 }) { continue }
+                storey.posts.append(Post(at: at, radius: min(max(HouseThings.depth(thing.item) * 0.4, 0.2), 0.5)))
+            }
+            out[f] = storey
+        }
+        // The stairs, on the ground floor: a block along the hall's wall.
+        if let flight = b.flightPath, b.all[HouseLayout.landing] != nil {
+            let foot = origin + SIMD2(flight.foot.x, flight.foot.z), head = origin + SIMD2(flight.head.x, flight.head.z)
+            let along: SIMD2<Float> = simd_normalize(foot - head)
+            let across: SIMD2<Float> = SIMD2(-along.y, along.x) * Float(0.46)
+            let top: SIMD2<Float> = head + along * Float(0.2), bottom: SIMD2<Float> = foot - along * Float(0.45)
+            let corners: [SIMD2<Float>] = [top + across, top - across, bottom + across, bottom - across]
+            let lo = corners.reduce(corners[0]) { simd_min($0, $1) }, hi = corners.reduce(corners[0]) { simd_max($0, $1) }
+            out[0, default: Storey()].boxes.append(Box(lo: lo, hi: hi))
+        }
+        return out
+    }
+
+    /// Whether a thing is something to walk round. (Not a rug, a float in the pool, the pool itself.)
+    private static func solid(_ item: HouseItem) -> Bool {
+        switch item.look {
+        case .rug, .art, .window, .food: return false
+        case .made(let key):
+            let flat = ["deck", "pool", "pool-lagoon", "pool-hot", "diamond", "court", "trampoline", "trampoline-net", "vegpatch", "vegpatch-pumpkins",
+                        "vegpatch-flowers", "pond", "float-ring", "float-duck", "float-flamingo", "flowers", "treehouse", "treehouse-pirate", "treehouse-rocket"]
+            return !flat.contains(key) && !key.hasPrefix("slab:")
+        default: return true
+        }
+    }
+
+    /// Where somebody who wants to be at `to` ends up, having been at `from`: as near to it as what's
+    /// in the way lets them. `house` and `floor` say where they are: indoors, or above or below
+    /// ground, only that house matters.
+    func settle(_ to: SIMD2<Float>, from: SIMD2<Float>, house: String?, floor: Int) -> SIMD2<Float> {
+        let r = Self.reach
+        var p = to
+        var walls: [Wall] = [], posts: [Post] = [], boxes: [Box] = []
+        if floor == 0 {
+            posts = self.posts + built + moving
+            boxes = self.boxes
+            for (kid, storeys) in houses {
+                guard let box = bounds[kid], box.holds(p, by: 2), let storey = storeys[0] else { continue }
+                walls += storey.walls
+                posts += storey.posts
+                boxes += storey.boxes
+            }
+        } else if let house, let storey = houses[house]?[floor] {
+            walls = storey.walls
+            posts = storey.posts
+            boxes = storey.boxes
+            // Nothing to stand on there: as far as they'd got, or along whichever way there's floor.
+            func on(_ q: SIMD2<Float>) -> Bool { storey.floored.contains(HouseCell(x: Int(q.x.rounded(.down)), z: Int(q.y.rounded(.down)))) }
+            if !on(p) {
+                if on(SIMD2(p.x, from.y)) { p = SIMD2(p.x, from.y) } else if on(SIMD2(from.x, p.y)) { p = SIMD2(from.x, p.y) } else { return from }
+            }
+        }
+        let onBridge = bridges.contains { $0.holds(p) }
+        // Pushed back out of whatever they're in, a few times over: out of one thing may be into the next.
+        for _ in 0..<3 {
+            for wall in walls {
+                let ab = wall.b - wall.a
+                let t = min(max(simd_dot(p - wall.a, ab) / simd_length_squared(ab), 0), 1)
+                let near = wall.a + ab * t, gap = p - near, far = simd_length(gap)
+                guard far < r else { continue }
+                if far > 0.0001 { p = near + gap / far * r } else {
+                    // Right on it: back the way they came.
+                    let back = from - near
+                    p = near + (simd_length(back) > 0.0001 ? simd_normalize(back) : SIMD2(0, 1)) * r
+                }
+            }
+            for post in posts {
+                if onBridge, built.contains(where: { $0.at == post.at }) { continue }
+                let gap = p - post.at, far = simd_length(gap), least = post.radius + r
+                guard far < least else { continue }
+                p = post.at + (far > 0.0001 ? gap / far : SIMD2(0, 1)) * least
+            }
+            for box in boxes where box.holds(p, by: r) {
+                // Out by the nearest side.
+                let sides: [(Float, SIMD2<Float>)] = [(p.x - (box.lo.x - r), SIMD2(box.lo.x - r, p.y)), ((box.hi.x + r) - p.x, SIMD2(box.hi.x + r, p.y)),
+                                                      (p.y - (box.lo.y - r), SIMD2(p.x, box.lo.y - r)), ((box.hi.y + r) - p.y, SIMD2(p.x, box.hi.y + r))]
+                if let nearest = sides.min(by: { $0.0 < $1.0 }) { p = nearest.1 }
+            }
+        }
+        // The hill's sides are too steep to stand on, and nobody steps up or down more than a kerb: the way
+        // up to the big place is its drive.
+        if floor == 0 {
+            func fine(_ q: SIMD2<Float>) -> Bool {
+                guard let high = HouseTown.height(at: q) else { return false }
+                return abs(high - (HouseTown.height(at: from) ?? high)) < 0.7
+            }
+            if !fine(p) {
+                if fine(SIMD2(p.x, from.y)) { p = SIMD2(p.x, from.y) } else if fine(SIMD2(from.x, p.y)) { p = SIMD2(from.x, p.y) } else { return from }
+            }
+        }
+        // And never off the edge of the town.
+        let pad: Float = 9
+        return SIMD2(min(max(p.x, HouseTown.west - pad), HouseTown.east + pad), min(max(p.y, HouseTown.north - pad), HouseTown.south + pad))
+    }
+}
+
+/// Something within reach that can be used: where it is, and what using it's called.
+struct HouseTarget: Equatable {
+    /// What it is, for whoever's told it's been used: "perch:den.sofa", "stairs:up", "find:4".
+    let id: String
+    /// Where it is, in the town.
+    let at: SIMD3<Float>
+    /// What the button says: "Sit down", "Water the tulips".
+    let label: String
+    /// How near they have to be.
+    var reach: Float = 1.4
+    /// The house it's in, and the floor: nil and 0 for anything out of doors.
+    var house: String? = nil
+    var floor = 0
+    /// A picture for the button.
+    var symbol = "hand.point.up.left.fill"
+}
+
+/// Something the walkabout stands in the town: a present on a step, a plant in its plot, a find in the
+/// grass, a sign at a building site, one of the neighbours.
+struct HouseProp: Equatable {
+    /// All there is to say about it: two with the same key are the same thing, the same way.
+    let key: String
+    /// What it is: one of HouseTownProps's ("parcel", "plant:tulip:2"), a sign ("sign|Line|Line") or a neighbour ("resident:animal-fox").
+    let model: String
+    /// Where it stands in the town, and which way it's turned.
+    let at: SIMD3<Float>
+    var yaw: Float = 0
+    var scale: Float = 1
+    /// It arrives with a little bounce.
+    var pops = false
+    /// A glint hangs over it.
+    var glows = false
+}
+
+/// Somebody's figure in the town: whoever's playing here, or someone playing somewhere else.
+final class HouseWalker {
+    /// What they're doing when they're not walking.
+    enum Doing: Equatable {
+        case standing
+        case sitting
+        case using
+        case bouncing(Float)
+        case swimming
+    }
+
+    let node = SCNNode()
+    private var figure: MathCharacter
+    private(set) var look: MathLook
+    let height: Float
+
+    /// Where they are in the town, which way they face (0: south), which house they're in and on which floor.
+    private(set) var at = SIMD3<Float>(0, 0, 0)
+    private(set) var yaw: Float = 0
+    var house: String?
+    var floor = 0
+    private(set) var doing = Doing.standing
+    /// Where they were standing before they sat down, to get up to.
+    private var stoodAt: SIMD3<Float>?
+    /// Going somewhere of their own accord for a moment: up the stairs.
+    private var route: [SIMD3<Float>] = []
+    private var after: (() -> Void)?
+    private var clock: Float = 0
+    private var moving = false
+
+    static let walk: Float = 3.3, run: Float = 5.6
+
+    init(look: MathLook, height: Float = 1.25, name: String) {
+        self.look = look
+        self.height = height
+        figure = MathCharacter(look: look, height: height)
+        figure.play("idle")
+        HouseLook.physical(figure.node)
+        // (A figure faces away as it's made: turned, so that turning its holder to 0 faces it south.)
+        figure.node.simdEulerAngles.y = .pi
+        node.addChildNode(figure.node)
+        node.name = "who:\(name)"
+    }
+
+    func setLook(_ new: MathLook) {
+        guard new != look else { return }
+        look = new
+        figure.setLook(new)
+        HouseLook.physical(figure.node)
+    }
+
+    /// Put them somewhere, standing.
+    func place(at: SIMD3<Float>, yaw: Float? = nil, house: String?, floor: Int) {
+        self.at = at
+        if let yaw { self.yaw = yaw }
+        self.house = house
+        self.floor = floor
+        doing = .standing
+        stoodAt = nil
+        route = []
+        after = nil
+        moving = false
+        figure.play("idle")
+        apply()
+    }
+
+    /// Whether they're free to be steered: not part-way up the stairs.
+    var free: Bool { route.isEmpty }
+
+    /// Walk them along a way of their own (the stairs), then do something.
+    func follow(_ way: [SIMD3<Float>], then: (() -> Void)? = nil) {
+        stand()
+        route = way
+        after = then
+        figure.play("walk", speed: 1.2)
+        moving = true
+    }
+
+    /// Sit down on something, or stand at it and use it, or get in it.
+    func settle(at spot: SIMD3<Float>, yaw: Float, doing: Doing) {
+        guard route.isEmpty else { return }
+        if stoodAt == nil { stoodAt = at }
+        at = spot
+        self.yaw = yaw
+        self.doing = doing
+        clock = 0
+        moving = false
+        switch doing {
+        case .sitting: figure.play("sit")
+        case .using: figure.play(figure.has("interact-right") ? "interact-right" : "idle")
+        case .bouncing: figure.play("jump", speed: 1.2)
+        case .swimming, .standing: figure.play("idle")
+        }
+        apply()
+    }
+
+    /// Up again, back where they were standing.
+    func stand() {
+        guard doing != .standing else { return }
+        doing = .standing
+        if let stoodAt { at = stoodAt }
+        stoodAt = nil
+        figure.play("idle")
+        apply()
+    }
+
+    /// Do something on the spot for a moment: a wave, a hop.
+    func emote(_ clip: String) {
+        guard doing == .standing, route.isEmpty, !moving else { return }
+        if figure.has(clip) { figure.play(clip, restart: true) }
+        let hop = SCNAction.sequence([.moveBy(x: 0, y: 0.3, z: 0, duration: 0.13), .moveBy(x: 0, y: -0.3, z: 0, duration: 0.15)])
+        hop.timingMode = .easeOut
+        figure.node.runAction(hop)
+    }
+
+    /// A moment of their walking: `steer` is where the keys point, across and up the screen; `facing`,
+    /// where the camera looks from. `surface` says how high the ground is where they stand, and what's there
+    /// (a pool to swim in). True if they've moved.
+    @discardableResult
+    func step(_ dt: Float, steer: SIMD2<Float>, running: Bool, facing: Float, ground: HouseGround,
+              surface: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
+        figure.update(dt)
+        clock += dt
+        // On a way of their own.
+        if !route.isEmpty {
+            var left = Self.walk * dt
+            while left > 0, let next = route.first {
+                let gap = next - at, far = simd_length(gap)
+                if far <= left { at = next; left -= far; route.removeFirst() } else {
+                    at += gap / far * left
+                    if simd_length(SIMD2(gap.x, gap.z)) > 0.01 { yaw = turned(yaw, toward: atan2(gap.x, gap.z), by: dt * 12) }
+                    left = 0
+                }
+            }
+            if route.isEmpty {
+                moving = false
+                figure.play("idle")
+                let done = after
+                after = nil
+                done?()
+            }
+            apply()
+            return true
+        }
+        let push = simd_length(steer)
+        guard push > 0.05 else {
+            if moving { moving = false; figure.play("idle") }
+            // Up and down on a trampoline; bobbing in the water.
+            switch doing {
+            case .bouncing(let high):
+                let t = (clock * 1.25).truncatingRemainder(dividingBy: 1)
+                figure.node.simdPosition.y = high * 4 * t * (1 - t)
+            case .swimming:
+                figure.node.simdPosition.y = sin(clock * 2.2) * 0.04
+            default:
+                if !figure.node.hasActions { figure.node.simdPosition.y = 0 }
+            }
+            return false
+        }
+        // Any push on the keys and they're up and off.
+        if doing != .standing { stand() }
+        figure.node.simdPosition.y = 0
+        // Up the screen is away from the camera, across it is to the camera's right.
+        let away = SIMD2(-sin(facing), -cos(facing)), right = SIMD2(cos(facing), -sin(facing))
+        let heading = simd_normalize(right * steer.x + away * steer.y)
+        let wet = surface(SIMD2(at.x, at.z), house, floor).wet
+        let speed = (running ? Self.run : Self.walk) * min(push, 1) * (wet ? 0.5 : 1)
+        // A little at a time, so nothing thin is stepped clean through.
+        var here = SIMD2(at.x, at.z)
+        var left = speed * dt
+        while left > 0 {
+            let stride = min(left, 0.1)
+            here = ground.settle(here + heading * stride, from: here, house: house, floor: floor)
+            left -= stride
+        }
+        let was = at
+        let under = surface(here, house, floor)
+        at = SIMD3(here.x, under.y, here.y)
+        yaw = turned(yaw, toward: atan2(heading.x, heading.y), by: dt * 12)
+        let clip = under.wet ? "idle" : running ? "sprint" : "walk"
+        if !moving || figure.playing != clip { figure.play(clip, speed: running ? 1.0 : 1.25) }
+        moving = true
+        apply()
+        return simd_distance(was, at) > 0.0005
+    }
+
+    private func apply() {
+        node.simdPosition = at
+        node.simdEulerAngles.y = yaw
+    }
+
+    private func turned(_ from: Float, toward: Float, by: Float) -> Float {
+        var d = (toward - from).truncatingRemainder(dividingBy: 2 * .pi)
+        if d > .pi { d -= 2 * .pi }
+        if d < -.pi { d += 2 * .pi }
+        return from + d * min(1, by)
+    }
+
+    // MARK: Someone playing somewhere else
+
+    /// Where they were last heard to be, and when: they're walked there, not jumped.
+    private var heard: (at: SIMD3<Float>, yaw: Float)?
+
+    /// Word's come of where they are now.
+    func hear(at: SIMD3<Float>, yaw: Float, house: String?, floor: Int, doing: Doing) {
+        // A long way from where they were shown (or on another floor): they're just there.
+        if simd_distance(at, self.at) > 6 || floor != self.floor || house != self.house {
+            place(at: at, yaw: yaw, house: house, floor: floor)
+        }
+        self.house = house
+        self.floor = floor
+        heard = (at, yaw)
+        if doing != self.doing {
+            self.doing = doing
+            clock = 0
+            switch doing {
+            case .sitting: figure.play("sit")
+            case .using: figure.play(figure.has("interact-right") ? "interact-right" : "idle")
+            case .bouncing: figure.play("jump", speed: 1.2)
+            case .swimming, .standing: figure.play("idle")
+            }
+        }
+    }
+
+    /// A moment of someone else's walking: towards where they were last heard to be.
+    func drift(_ dt: Float) {
+        figure.update(dt)
+        clock += dt
+        guard let heard else { return }
+        let gap = heard.at - at, far = simd_length(gap)
+        if far > 0.03 {
+            // Fast enough to keep up with a run, however rarely word comes.
+            let stride = min(far, max(far * 6, Self.walk) * dt)
+            at += gap / far * stride
+            if doing == .standing {
+                if simd_length(SIMD2(gap.x, gap.z)) > 0.02 { yaw = turned(yaw, toward: atan2(gap.x, gap.z), by: dt * 12) }
+                if !moving { moving = true; figure.play("walk", speed: 1.25) }
+            }
+        } else {
+            at = heard.at
+            yaw = turned(yaw, toward: heard.yaw, by: dt * 10)
+            if moving { moving = false; if doing == .standing { figure.play("idle") } }
+        }
+        switch doing {
+        case .bouncing(let high):
+            let t = (clock * 1.25).truncatingRemainder(dividingBy: 1)
+            figure.node.simdPosition.y = high * 4 * t * (1 - t)
+        case .swimming: figure.node.simdPosition.y = sin(clock * 2.2) * 0.04
+        default: if !figure.node.hasActions { figure.node.simdPosition.y = 0 }
+        }
+        apply()
+    }
+}

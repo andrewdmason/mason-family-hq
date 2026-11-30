@@ -291,7 +291,6 @@ enum HouseThings {
             node = HouseProps.kit(name, folder: "city", scale: 1)
             let s = (name == "tree-large" ? 3.2 : 2.2) / max(0.01, HouseProps.size(name, folder: "city", scale: 1).y)
             node.scale = SCNVector3(s, s, s)
-        case .pet(let name): node = HouseProps.pet(name)
         case .rug(let p, let a, let b): node = HouseProps.rug(p, a, b)
         case .art(let key, let a, let b): node = HouseProps.art(key, a, b)
         case .window(let kind): node = HouseProps.window(kind, sky.outlook)

@@ -3,7 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { houseForPhone, street, type HouseState, type HouseSyncInput, type Neighbour } from "@/lib/tuttles/house";
 import type { MathState } from "@/lib/tuttles/math";
-import { loadStudents, type Admin } from "@/lib/words/session";
+import type { Admin } from "@/lib/words/session";
 
 // The house in the Tuttles app, kept: taking in what the phone sends and
 // reading back the street. What's allowed in is src/lib/tuttles/house.ts; the
@@ -46,14 +46,24 @@ export async function loadHouses(admin: Admin, userIds: string[]): Promise<Map<s
   return loadStates(admin, "tuttles_house_state", userIds);
 }
 
+/** What Math keeps for some people, which is where how they look is: the parents' in the town (src/lib/tuttles/town-db.ts). */
+export async function loadMaths(admin: Admin, userIds: string[]): Promise<Map<string, MathState>> {
+  return loadStates(admin, "tuttles_math_state", userIds);
+}
+
 /**
  * What the phone is told after a sync: the street, and its own house back
  * when the one kept here is newer than the one it holds. `me` is the kid the
- * phone is being used as; null for the parents, who are only looking.
+ * phone is being used as; null for the parents, who are only looking. `kids`
+ * is the kids on the street (`loadStudents`), which the caller has already
+ * for the town.
  */
-export async function loadHouseSync(me: string | null, input: Pick<HouseSyncInput, "phoneRev" | "dropped">): Promise<HouseSync> {
+export async function loadHouseSync(
+  me: string | null,
+  input: Pick<HouseSyncInput, "phoneRev" | "dropped">,
+  kids: { userId: string; name: string }[],
+): Promise<HouseSync> {
   const admin = createAdminClient();
-  const kids = await loadStudents();
   // (Someone with a house who isn't one of the kids on the street still gets their own back.)
   const ids = [...new Set([...kids.map((k) => k.userId), ...(me ? [me] : [])])];
   const [houses, maths] = await Promise.all([loadStates(admin, "tuttles_house_state", ids), loadStates(admin, "tuttles_math_state", ids)]);

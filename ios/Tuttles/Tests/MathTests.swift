@@ -140,7 +140,8 @@ final class MathTests: XCTestCase {
     }
 
     func testEverySoundTheGameAsksForIsThere() {
-        let folder = Bundle.main.bundleURL.appending(path: "MathAssets/audio")
+        // (Where the app keeps them: beside the app on the phone, in its Resources on the Mac.)
+        let folder = MathAssets.folder.appending(path: "audio")
         let have = Set(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).map { ($0 as NSString).deletingPathExtension })
         let wanted = ["star-1", "star-2", "star-3", "jump", "land", "slide", "lane", "step-1", "step-2", "step-3", "step-4", "throw", "thud", "warn",
                       "crash", "caught", "power", "magnet", "jetpack", "spring", "board", "shield-break", "correct", "wrong", "tick", "tick-urgent",

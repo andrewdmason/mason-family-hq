@@ -34,6 +34,14 @@ struct HouseShown: Equatable {
     var look: MathLook
     /// Someone else who lives there too (Mom & Dad's has two).
     var partner: MathLook? = nil
+    /// What whoever lives there is called, `look`'s first: nobody named, and it's the house's own name.
+    var people: [String] = []
+
+    /// The names of whoever lives there, in the order of `look` and `partner`.
+    var dwellers: [String] {
+        if !people.isEmpty { return people }
+        return [name.split(separator: " ").first.map(String.init) ?? name]
+    }
 }
 
 final class HouseStage: NSObject, SCNSceneRendererDelegate {
@@ -77,6 +85,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     private let lock = NSLock()
     /// The family, each about in their own house when it's open (HouseLife.swift).
     let life = HouseLife()
+    /// Everyone else: people out walking, the odd car, and the odd thing going on (HouseBustle.swift).
+    let bustle = HouseBustle()
     /// The floor of the open house that's shown, for the renderer's thread.
     private var lifeFloor: Int?
 
@@ -127,6 +137,42 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// What things were last worked out for on the renderer's thread, so it's only done again when they change.
     private var sent: HouseVantage?
 
+    // Walking about (HouseWalk.swift). Whoever's playing has a figure in the town; the rest are
+    // for the renderer's thread, under the lock.
+    /// Their figure. Nil until `setPlayer`: the parents looking in have none, nor the tests.
+    private(set) var walker: HouseWalker?
+    /// The house that's theirs to come home to, and what they're called there.
+    private var playerHome: String?
+    private var playerName: String?
+    /// The camera's going with them. A drag lets go of it; any step takes it back.
+    private(set) var following = false
+    private var steer = SIMD2<Float>(0, 0)
+    private var running = false
+    private var ground = HouseGround()
+    /// The houses as they stand, for the renderer's thread to ask what's underfoot.
+    private var standing: [(kid: String, built: HouseBuilt)] = []
+    /// What can be used: what the houses have of their own (stairs, things to sit on), and what whoever's
+    /// running the walkabout adds (HouseWalkabout.swift).
+    private var fixtures: [String: [HouseTarget]] = [:]
+    private var extras: [HouseTarget] = []
+    private var targets: [HouseTarget] = []
+    /// The one in reach.
+    private var reached: HouseTarget?
+    /// Told (on the main thread) when what's in reach changes.
+    var inReach: ((HouseTarget?) -> Void)?
+    /// Where they were when the houses were last asked to show themselves for it.
+    private var settledAt = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
+    /// The house that's open and the floor shown, for the renderer's thread.
+    private var openNow: String?
+    /// Whoever else is about, playing somewhere else (HousePresence.swift), by who they are.
+    private var visitors: [String: HouseWalker] = [:]
+    /// Who lives where and is out: not shown on their step or pottering indoors.
+    private var outNames: Set<String> = []
+    /// Where the pets live: "Charlie" and "Pippy" to the house each is at.
+    private var petHomes: [String: String] = [:]
+    /// How far off the camera goes with them from.
+    static let strolling: Float = 25
+
     /// The corner the town's first seen from: the south-east, a little round to the south.
     static let corner: Float = 0.68
     /// How far up the camera looks down from.
@@ -167,6 +213,9 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         cameraNode.camera = c
         scene.rootNode.addChildNode(cameraNode)
         light()
+        ground.posts = HouseTown.ground.posts
+        ground.boxes = HouseTown.ground.boxes
+        scene.rootNode.addChildNode(bustle.node)
         // (Nothing's built until there's a street to show: `show`.)
         frame()
     }
@@ -221,6 +270,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     private func tidy() {
         let under = opened.flatMap { built[$0]?.showing }.map { $0 < 0 } ?? false
         land.isHidden = under
+        propHolder.isHidden = under
+        bustle.node.isHidden = under
         // (Nothing else is down there: no street, and nobody else's house.)
         for (kid, b) in built { b.node.isHidden = under && kid != opened }
         scene.background.contents = under ? HouseLook.color("3b2f26") : sky.picture
@@ -237,13 +288,20 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// once and the others one at a time over the next moments, so the street's
     /// there without waiting for all of it.
     func show(_ houses: [HouseShown], staged: Bool = false) {
-        let next = houses.filter { $0.kid != HouseTown.parentsID } + [HouseTown.parents]
+        // (Mom & Dad's as it's given, with their own looks; or as it comes.)
+        let next = houses.filter { $0.kid != HouseTown.parentsID } + [houses.first { $0.kid == HouseTown.parentsID } ?? HouseTown.parents]
         let nextLots = HouseTown.lots(for: next.map { ($0.kid, $0.name) })
         let was = Dictionary(uniqueKeysWithValues: self.houses.map { ($0.kid, $0) })
         // Whoever's gone, or is on another lot now, comes down.
         for kid in Array(built.keys) where !next.contains(where: { $0.kid == kid }) || nextLots[kid] != lots[kid] {
             built[kid]?.node.removeFromParentNode()
             built[kid] = nil
+            fixtures[kid] = nil
+            lock.lock()
+            ground.houses[kid] = nil
+            ground.bounds[kid] = nil
+            standing = built.map { ($0.key, $0.value) }
+            lock.unlock()
         }
         // Their own first, Mom & Dad's (the biggest) last.
         let changed = next.filter { built[$0.kid] == nil || was[$0.kid] != $0 }
@@ -257,13 +315,18 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         // Mom & Dad's, with a parent looking).
         let parents = HouseTown.parentsID
         var family: [(who: HouseLife.Who, home: String)] = []
-        for house in next where house.kid != parents {
-            family.append((.person(house.look, name: house.name.split(separator: " ").first.map(String.init) ?? house.name, height: 1.25), house.kid))
+        for house in next {
+            let grown = house.kid == parents
+            for (i, look) in ([house.look] + (house.partner.map { [$0] } ?? [])).enumerated() {
+                let name = house.dwellers.indices.contains(i) ? house.dwellers[i] : house.name
+                family.append((.person(look, name: name, height: grown ? (i == 0 ? 1.5 : 1.45) : 1.25), house.kid))
+            }
         }
-        family.append((.person(HouseTown.parents.look, name: "Dad", height: 1.5), parents))
-        if let mom = HouseTown.parents.partner { family.append((.person(mom, name: "Mom", height: 1.45), parents)) }
-        let pets = next.first(where: \.mine)?.kid ?? parents
-        family += [(.dog(name: "Charlie"), pets), (.cat(name: "Pippy"), pets)]
+        // The pets live with whoever last gave each a treat (HouseTownLog.swift): at Mom & Dad's, until anyone has.
+        for (pet, who) in [("Charlie", HouseLife.Who.dog(name: "Charlie")), ("Pippy", HouseLife.Who.cat(name: "Pippy"))] {
+            let home = petHomes[pet].flatMap { key in next.contains { $0.kid == key } ? key : nil } ?? parents
+            family.append((who, home))
+        }
         frame()
         guard staged else {
             life.gather(family)
@@ -324,7 +387,25 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         let made = HouseBuilt(house, on: lot, sky: sky, marked: marks)
         built[kid] = made
         scene.rootNode.addChildNode(made.node)
-        lock.lock(); actors = built.values.flatMap(\.people); lock.unlock()
+        made.setOut(outNames)
+        // What's in the way of anyone walking there, and what there is to use.
+        let storeys = HouseGround.storeys(of: made)
+        let reach = HouseBuilt.reach(of: made.all)
+        let box = HouseGround.Box(lo: SIMD2(lot.x, lot.z) + reach.lo - SIMD2(repeating: 1), hi: SIMD2(lot.x, lot.z) + reach.hi + SIMD2(repeating: 1))
+        fixtures[kid] = Self.fixtures(of: made)
+        lock.lock()
+        actors = built.values.flatMap(\.people)
+        ground.houses[kid] = storeys
+        ground.bounds[kid] = box
+        standing = built.map { ($0.key, $0.value) }
+        lock.unlock()
+        retarget()
+        if let walker, kid == playerHome, !arrived { goHome(following: false) }
+        // Built again with them upstairs in it, and no floor under them any more: out to their own step.
+        if let walker, arrived, walker.house == kid, walker.floor != 0,
+           storeys[walker.floor]?.floored.contains(HouseCell(x: Int(walker.at.x.rounded(.down)), z: Int(walker.at.z.rounded(.down)))) != true {
+            goHome(following: following)
+        }
     }
 
     func state(of kid: String) -> HouseState? { houses.first { $0.kid == kid }?.state }
@@ -382,7 +463,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         }
         let home = open.flatMap { built[$0] }
         life.move(into: home)
-        lock.lock(); lifeFloor = home?.showing; lock.unlock()
+        lock.lock(); lifeFloor = home?.showing; openNow = open; lock.unlock()
         tidy()
     }
 
@@ -449,6 +530,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// A finger's dragged this far across the view, which is this high: the town goes with it.
     func drag(by d: CGPoint, height: CGFloat) {
         lock.lock()
+        // (And the camera lets go of whoever it was following, until they next take a step.)
+        following = false
         let width = Float(max(height, 1)) * aspect
         let perPoint = 2 * goal.distance * tan(fov * .pi / 360) / width
         let right = SIMD3(cos(goal.yaw), 0, -sin(goal.yaw)), away = SIMD3(-sin(goal.yaw), 0, -cos(goal.yaw))
@@ -552,6 +635,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// Fly to the street, a house or a room. From wherever it lands, it can be dragged and pinched away.
     func fly(to: Focus, animated: Bool = true) {
         lock.lock()
+        following = false
         switch to {
         case .street:
             // As it's first shown, from the corner it's first seen from.
@@ -585,6 +669,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// Pull right back, to the whole neighbourhood.
     func flyToTown(animated: Bool = true) {
         lock.lock()
+        following = false
         let m = HouseTown.middle
         goal = Eye(target: SIMD3(m.x, 0.8, m.z), yaw: goal.yaw, distance: fit(HouseTown.reach))
         if !animated { eye = goal }
@@ -608,6 +693,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     func lift(_ kid: String, _ room: String, spot: String) {
         guard let b = built[kid] else { return }
         lock.lock()
+        // (The camera's the card's now, not whoever was walking's.)
+        following = false
         if beforeLift == nil { beforeLift = goal }
         var to = goal
         // How much ground the top half of the screen takes in: what's looked at goes to the middle of that.
@@ -685,15 +772,25 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
         let dt = Float(min(max(time - last, 0), 0.1))
         last = time
+        tick(dt)
+    }
+
+    /// A moment of the town, this long: the camera on its way to where it's going, everyone's walking, the
+    /// family's day. (What the renderer does each frame; the tests do it by hand.)
+    func tick(_ dt: Float) {
         lock.lock()
         let ease = 1 - exp(-dt * 8)
         eye.target += (goal.target - eye.target) * ease
         eye.yaw += (goal.yaw - eye.yaw) * ease
         eye.distance += (goal.distance - eye.distance) * ease
-        let e = eye
+        var e = eye
         let people = actors
         let shown = lifeFloor
         lock.unlock()
+        if stroll(dt, facing: e.yaw) {
+            // The camera's gone with them this frame: looked through from where it's got to.
+            lock.lock(); e = eye; lock.unlock()
+        }
         place(e)
         life.step(dt, showing: shown, facing: e.yaw)
         for who in people {
@@ -712,6 +809,527 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         }
     }
 
+    // MARK: Walking about
+
+    /// Whoever's playing: how they look, what they're called, and the house that's theirs to come home
+    /// to (a kid's own; Mom & Dad's, for a parent). Their figure's put on its front step the first time.
+    func setPlayer(look: MathLook, name: String, home: String, grown: Bool = false) {
+        if let walker, playerName == name {
+            walker.setLook(look)
+        } else {
+            walker?.node.removeFromParentNode()
+            // (Not in the scene until they've somewhere to stand, `arrive`. And never hidden from here:
+            // whether a figure's seen is the renderer's thread's to say, every frame, and a word from this
+            // thread can land after its and leave them unseen for good.)
+            let made = HouseWalker(look: look, height: grown ? 1.5 : 1.25, name: name)
+            lock.lock(); walker = made; lock.unlock()
+            arrived = false
+        }
+        playerHome = home
+        playerName = name
+        noteOut()
+        if !arrived, built[home] != nil { goHome(following: false) }
+    }
+
+    /// They've been put somewhere yet.
+    private var arrived = false
+
+    /// They've somewhere to stand: their figure goes into the scene, the first time.
+    private func arrive(_ walker: HouseWalker) {
+        if walker.node.parent == nil { scene.rootNode.addChildNode(walker.node) }
+        arrived = true
+    }
+    /// Whoever else is out, by name: someone playing somewhere else, walking about.
+    private var abroad: Set<String> = []
+
+    /// Who isn't to be seen at home: whoever's playing here, and anyone else out walking.
+    private func noteOut() {
+        var names = abroad
+        if let playerName { names.insert(playerName) }
+        guard names != outNames else { return }
+        outNames = names
+        life.setOut(names)
+        for b in built.values { b.setOut(names) }
+        present(animated: false)
+    }
+
+    /// Where the pets live now: "Charlie" and "Pippy", to the house each is at. Mom & Dad's, for one that's not said.
+    func setPets(_ homes: [String: String]) {
+        guard homes != petHomes else { return }
+        petHomes = homes
+        // (Who lives where is worked out when the street's shown: `show`.)
+        if !houses.isEmpty { show(houses) }
+    }
+
+    /// Where the keys point: across the screen and up it, each from -1 to 1. Nothing, with a card up
+    /// or a room in hand.
+    func steer(_ way: SIMD2<Float>, running: Bool = false) {
+        lock.lock()
+        steer = lifted || held != nil || picking ? .zero : way
+        self.running = running
+        lock.unlock()
+    }
+
+    /// Back to their own front step, from wherever they'd got to.
+    func goHome(following follow: Bool = true) {
+        guard let walker, let home = playerHome, let b = built[home], let step = b.step else { return }
+        let origin = SIMD3(b.lot.x, 0, b.lot.z)
+        let out = step.outside - step.inside
+        walker.place(at: origin + SIMD3(step.outside.x, 0, step.outside.z), yaw: atan2(out.x, out.z), house: nil, floor: 0)
+        arrive(walker)
+        lock.lock()
+        following = follow
+        if follow {
+            goal.target = walker.at + SIMD3(0, 0.8, 0)
+            goal.distance = Self.strolling
+        }
+        settledAt = SIMD3(repeating: .greatestFiniteMagnitude)
+        lock.unlock()
+        if follow {
+            floor = nil
+            wide = false
+            moved = true
+            settle()
+            changed?()
+        }
+    }
+
+    /// For the simulator and the tests: put them down somewhere in the town, out of doors, with the camera on them.
+    func warp(to p: SIMD2<Float>, yaw: Float = 0) {
+        guard let walker else { return }
+        walker.place(at: SIMD3(p.x, 0, p.y), yaw: yaw, house: nil, floor: 0)
+        arrive(walker)
+        lock.lock()
+        following = true
+        goal.target = walker.at + SIMD3(0, 0.8, 0)
+        goal.distance = Self.strolling
+        eye = goal
+        settledAt = SIMD3(repeating: .greatestFiniteMagnitude)
+        lock.unlock()
+        floor = nil
+        wide = false
+        moved = true
+        settle()
+        changed?()
+    }
+
+    /// Where they are and what they're at, for telling whoever else is about (HousePresence.swift).
+    var whereabouts: (at: SIMD3<Float>, yaw: Float, house: String?, floor: Int, doing: HouseWalker.Doing)? {
+        guard let walker, arrived else { return nil }
+        return (walker.at, walker.yaw, walker.house, walker.floor, walker.doing)
+    }
+
+    /// What the town's had built that's in the way, or can be stood on (HouseProjects.swift).
+    func setBuilt(posts: [HouseGround.Post], bridges: [HouseGround.Box], decks: [(at: SIMD2<Float>, radius: Float, high: Float)]) {
+        lock.lock()
+        ground.built = posts
+        ground.bridges = bridges
+        self.decks = decks
+        // (A bridge is a jetty: boards a little over the water.)
+        platforms = HouseTown.platforms + bridges.map { ($0, HouseTownProps.pondJettyEnd.y) }
+        lock.unlock()
+    }
+
+    /// Round places raised off the ground (the bandstand's deck), and square ones (the museum's floor, a jetty).
+    private var decks: [(at: SIMD2<Float>, radius: Float, high: Float)] = []
+    private var platforms: [(box: HouseGround.Box, high: Float)] = HouseTown.platforms
+
+    /// A moment of everyone's walking, on the renderer's thread. True if the camera's going with whoever's playing.
+    private func stroll(_ dt: Float, facing: Float) -> Bool {
+        lock.lock()
+        let steer = self.steer, running = self.running, houses = standing, decks = self.decks, platforms = self.platforms
+        var ground = self.ground
+        let others = Array(visitors.values), walker = self.walker
+        let open = openNow, shown = lifeFloor
+        var follow = following
+        let all = targets
+        lock.unlock()
+        /// Indoors (or upstairs, or down) they're seen when that house is open on that floor; out of doors, always.
+        func hidden(_ who: HouseWalker) -> Bool {
+            if let house = who.house { return open != house || shown != who.floor }
+            if who.floor != 0 { return true }
+            return (shown ?? 0) < 0
+        }
+        for other in others {
+            other.drift(dt)
+            other.node.isHidden = hidden(other)
+        }
+        // The town goes about its business, whoever's watching; and nobody walks through a car.
+        bustle.step(dt, player: walker.flatMap { arrived && $0.floor == 0 ? $0.at : nil })
+        ground.moving = bustle.inTheRoad
+        guard let walker, arrived else { return false }
+        let moved = walker.step(dt, steer: steer, running: running, facing: facing, ground: ground) { p, _, floor in
+            let under = Self.surface(p, floor, houses, decks, platforms)
+            return (under.y, under.wet)
+        }
+        if moved, walker.floor == 0 {
+            walker.house = Self.surface(SIMD2(walker.at.x, walker.at.z), 0, houses, decks, platforms).house
+        }
+        walker.node.isHidden = hidden(walker)
+        // Doors open for whoever comes up to them and shut behind them, and whoever's playing hears their own.
+        var opened = 0, shut = 0
+        for (kid, b) in houses {
+            let origin = SIMD2(b.lot.x, b.lot.z)
+            func here(_ who: HouseWalker) -> (at: SIMD2<Float>, floor: Int)? {
+                guard who.floor == 0 || who.house == kid else { return nil }
+                return (SIMD2(who.at.x, who.at.z) - origin, who.floor)
+            }
+            var about = others.compactMap(here)
+            if kid == open { about += life.abouts() }
+            let swung = b.swing(dt, player: here(walker), others: about)
+            opened += swung.opened
+            shut += swung.shut
+        }
+        if opened > 0 { MathAudio.shared.play("door", volume: 0.4) } else if shut > 0 { MathAudio.shared.play("door", volume: 0.18) }
+        // In the museum, what's overhead comes off so they can be seen; out again, it goes back.
+        let indoors = walker.floor == 0 && HouseTown.platforms[0].box.holds(SIMD2(walker.at.x, walker.at.z))
+        if indoors != inMuseum {
+            inMuseum = indoors
+            DispatchQueue.main.async { [weak self] in self?.openMuseum(indoors) }
+        }
+        var began = false
+        if simd_length(steer) > 0.05, !follow {
+            follow = true
+            began = true
+        }
+        if follow {
+            lock.lock()
+            following = true
+            goal.target = walker.at + SIMD3(0, 0.8, 0)
+            // From far off (the whole street, the map) the camera comes in to walking distance.
+            if began, goal.distance > Self.strolling + 12 { goal.distance = Self.strolling }
+            lock.unlock()
+        }
+        // The houses open and shut for where they've got to: asked for every half metre, not every frame.
+        if follow, began || simd_distance(walker.at, settledAt) > 0.5 {
+            settledAt = walker.at
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if began {
+                    self.moved = true
+                    self.wide = false
+                    self.beforeLift = nil
+                }
+                self.settle()
+                if began { self.changed?() }
+            }
+        }
+        // What's in reach: the nearest thing that can be used, on the floor they're on.
+        var best: (target: HouseTarget, gap: Float)?
+        if walker.free {
+            for target in all where target.floor == walker.floor && (walker.floor == 0 || target.house == walker.house) {
+                let gap = simd_distance(SIMD2(target.at.x, target.at.z), SIMD2(walker.at.x, walker.at.z))
+                if gap <= target.reach, best == nil || gap < best!.gap { best = (target, gap) }
+            }
+        }
+        lock.lock()
+        let was = reached
+        reached = best?.target
+        lock.unlock()
+        if was != best?.target {
+            let now = best?.target
+            DispatchQueue.main.async { [weak self] in self?.inReach?(now) }
+        }
+        return follow
+    }
+
+    /// How high the ground is at a point of the town, whether it's water, and which house it's indoors of.
+    private static func surface(_ p: SIMD2<Float>, _ floor: Int, _ houses: [(kid: String, built: HouseBuilt)],
+                                _ decks: [(at: SIMD2<Float>, radius: Float, high: Float)],
+                                _ platforms: [(box: HouseGround.Box, high: Float)]) -> (y: Float, wet: Bool, house: String?) {
+        guard floor == 0 else { return (Float(floor) * HousePlan.storey, false, nil) }
+        for (kid, b) in houses {
+            guard let room = b.room(under: p, floor: 0) else { continue }
+            let shape = HouseLayout.shape(room)
+            if room == "pool" {
+                // (In from its edge: the paving round it is dry.)
+                let dry = [SIMD2<Float>(0.7, 0), SIMD2(-0.7, 0), SIMD2(0, 0.7), SIMD2(0, -0.7)].contains { b.room(under: p + $0, floor: 0) != "pool" }
+                return dry ? (0, false, nil) : (-0.55, true, nil)
+            }
+            if shape.yard { return (shape.lift, false, nil) }
+            return (0, false, shape.outdoor ? nil : kid)
+        }
+        for deck in decks where simd_distance(p, deck.at) < deck.radius { return (deck.high, false, nil) }
+        for platform in platforms where platform.box.holds(p) { return (platform.high, false, nil) }
+        // (Up on the big place's hill, or part way up its drive.)
+        return (HouseTown.height(at: p) ?? 0, false, nil)
+    }
+
+    /// Where each thing that can be sat on or used is, by its target's id.
+    private var seats: [String: (at: SIMD3<Float>, yaw: Float, doing: HouseWalker.Doing)] = [:]
+    /// The ways up and down each house's stairs, by the target's id.
+    private var flights: [String: (kid: String, way: [SIMD3<Float>], to: Int)] = [:]
+
+    /// What a house has of its own to use: the stairs, and everything that can be sat on or used.
+    private static func fixtures(of b: HouseBuilt) -> [HouseTarget] {
+        var out: [HouseTarget] = []
+        let kid = b.shown.kid, origin = SIMD3(b.lot.x, 0, b.lot.z)
+        if let flight = b.flightPath {
+            let foot = origin + flight.foot, head = origin + flight.head
+            if b.all[HouseLayout.landing] != nil {
+                out.append(HouseTarget(id: "stairs:\(kid):up", at: foot, label: "Go upstairs", reach: 1.1, house: kid, floor: 0, symbol: "arrow.up.right"))
+                out.append(HouseTarget(id: "stairs:\(kid):down", at: head, label: "Go downstairs", reach: 1.1, house: kid, floor: 1, symbol: "arrow.down.right"))
+            }
+            if b.all[HouseLayout.basement] != nil {
+                // Down from behind the flight up, to the middle of the basement and back.
+                let top = SIMD3(head.x, 0, head.z), below = origin + b.stand(in: HouseLayout.basement)
+                out.append(HouseTarget(id: "stairs:\(kid):cellar", at: top, label: "Go down to the basement", reach: 1.0, house: kid, floor: 0, symbol: "arrow.down.right"))
+                out.append(HouseTarget(id: "stairs:\(kid):back", at: below, label: "Go back up", reach: 1.2, house: kid, floor: -1, symbol: "arrow.up.right"))
+            }
+        }
+        for perch in HouseLife.perches(in: b) {
+            guard let p = b.all[perch.place] else { continue }
+            let thing = perch.name.lowercased()
+            let label: String, symbol: String
+            switch perch.doing {
+            case .sit: (label, symbol) = ("Sit on the \(thing)", "chair.fill")
+            case .jump: (label, symbol) = (perch.place == "trampoline" ? "Bounce on the trampoline" : "Shoot some hoops", "figure.jumprope")
+            case .swim: (label, symbol) = ("Go for a swim", "figure.pool.swim")
+            case .wave: (label, symbol) = ("Climb up", "arrow.up")
+            default: (label, symbol) = (perch.place == "diamond" ? "Step up to the plate" : "Use the \(thing)", "hand.tap.fill")
+            }
+            out.append(HouseTarget(id: "perch:\(kid):\(perch.key)", at: origin + perch.at, label: label, reach: perch.doing == .swim ? 2.4 : 1.5,
+                                   house: HouseLayout.yard(perch.place) ? nil : kid, floor: p.floor, symbol: symbol))
+        }
+        return out
+    }
+
+    /// Everything that can be used, as it now stands: what the houses have, and what's been added.
+    private func retarget() {
+        seats = [:]
+        flights = [:]
+        for (kid, b) in built {
+            let origin = SIMD3(b.lot.x, 0, b.lot.z)
+            for perch in HouseLife.perches(in: b) {
+                let doing: HouseWalker.Doing
+                switch perch.doing {
+                case .sit: doing = .sitting
+                case .jump: doing = .bouncing(perch.place == "trampoline" ? 1.5 : 0.5)
+                case .swim: doing = .swimming
+                default: doing = .using
+                }
+                seats["perch:\(kid):\(perch.key)"] = (origin + perch.at, perch.yaw, doing)
+            }
+            guard let flight = b.flightPath else { continue }
+            let foot = origin + flight.foot, head = origin + flight.head
+            flights["stairs:\(kid):up"] = (kid, [foot, head], 1)
+            flights["stairs:\(kid):down"] = (kid, [head, foot], 0)
+            flights["stairs:\(kid):cellar"] = (kid, [origin + b.stand(in: HouseLayout.basement)], -1)
+            flights["stairs:\(kid):back"] = (kid, [SIMD3(head.x, 0, head.z)], 0)
+        }
+        let all = fixtures.values.flatMap { $0 } + extras
+        lock.lock(); targets = all; lock.unlock()
+    }
+
+    /// What else there is to use about the town, from whoever's running the walkabout (HouseWalkabout.swift).
+    func setTargets(_ more: [HouseTarget]) {
+        guard more != extras else { return }
+        extras = more
+        let all = fixtures.values.flatMap { $0 } + extras
+        lock.lock(); targets = all; lock.unlock()
+    }
+
+    /// Everything there is to use, anywhere: for the tests.
+    var usable: [HouseTarget] { lock.lock(); defer { lock.unlock() }; return targets }
+
+    /// The thing in reach, if there is one.
+    var within: HouseTarget? { lock.lock(); defer { lock.unlock() }; return reached }
+
+    /// Use whatever's in reach. The stairs and anything to sit on are seen to here; anything else is
+    /// handed back, for whoever knows what it is.
+    func act() -> HouseTarget? {
+        guard let walker, let target = within else { return nil }
+        if let seat = seats[target.id] {
+            walker.settle(at: seat.at, yaw: seat.yaw, doing: seat.doing)
+            return nil
+        }
+        if let flight = flights[target.id] {
+            let to = flight.to
+            if flight.way.count == 2 {
+                // Up or down the flight, a step at a time. Going down, the floor below is shown first, so they're seen coming.
+                if to == 0 { walker.floor = 0; setFloor(nil) }
+                walker.house = flight.kid
+                walker.follow(flight.way) { [weak self, weak walker] in
+                    walker?.floor = to
+                    DispatchQueue.main.async { self?.setFloor(to == 0 ? nil : to) }
+                }
+            } else if let at = flight.way.first {
+                walker.place(at: at, house: flight.kid, floor: to)
+                setFloor(to == 0 ? nil : to)
+            }
+            lock.lock(); settledAt = SIMD3(repeating: .greatestFiniteMagnitude); lock.unlock()
+            return nil
+        }
+        return target
+    }
+
+    /// A wave, a shake of the head, a hop.
+    func emote(_ which: Int) {
+        walker?.emote(["emote-yes", "emote-no", "jump"][min(max(which, 0), 2)])
+    }
+
+    /// Someone playing somewhere else is here (HousePresence.swift): their figure, walked to where they are.
+    func hear(_ id: String, name: String, look: MathLook, grown: Bool, at: SIMD3<Float>, yaw: Float, house: String?, floor: Int, doing: HouseWalker.Doing) {
+        lock.lock(); var who = visitors[id]; lock.unlock()
+        if who == nil {
+            let made = HouseWalker(look: look, height: grown ? 1.5 : 1.25, name: name)
+            made.place(at: at, yaw: yaw, house: house, floor: floor)
+            // Their name over them, always: so it's plain it's really them.
+            let sign = HouseProps.sign([name])
+            sign.enumerateHierarchy { node, _ in node.geometry?.materials.forEach { $0.lightingModel = .constant } }
+            sign.simdScale = SIMD3(repeating: 0.36)
+            let over: Float = (grown ? 1.5 : 1.25) + 0.55
+            sign.simdPosition = SIMD3(0, over, 0)
+            sign.constraints = [SCNBillboardConstraint()]
+            sign.castsShadow = false
+            sign.renderingOrder = 90
+            made.node.addChildNode(sign)
+            // (Whether they're seen is the renderer's thread's to say: see `setPlayer`.)
+            scene.rootNode.addChildNode(made.node)
+            lock.lock(); visitors[id] = made; lock.unlock()
+            who = made
+            abroad.insert(name)
+            noteOut()
+        }
+        who?.setLook(look)
+        who?.hear(at: at, yaw: yaw, house: house, floor: floor, doing: doing)
+    }
+
+    /// They've gone: home again, as far as the town shows.
+    func gone(_ id: String, name: String) {
+        lock.lock(); let who = visitors.removeValue(forKey: id); lock.unlock()
+        // (Faded and then taken out by the renderer itself: nothing leaves the scene under it.)
+        who?.node.runAction(.sequence([.fadeOut(duration: 0.15), .removeFromParentNode()]))
+        abroad.remove(name)
+        noteOut()
+    }
+
+    /// Who's here from somewhere else, for the tests.
+    var visiting: [String] { lock.lock(); defer { lock.unlock() }; return visitors.keys.sorted() }
+
+    // MARK: What the walkabout puts in the town
+
+    /// Just outside a house's front door, in the town: where, which way is out, and which way is along the front of the house.
+    func door(of kid: String) -> (at: SIMD2<Float>, out: SIMD2<Float>, side: SIMD2<Float>)? {
+        guard let b = built[kid], let step = b.step else { return nil }
+        let origin = SIMD2(b.lot.x, b.lot.z)
+        let a = SIMD2(step.inside.x, step.inside.z), c = SIMD2(step.outside.x, step.outside.z)
+        let out = simd_normalize(c - a)
+        return (origin + c, out, SIMD2(out.y, -out.x))
+    }
+
+    /// Whether a point of the town is open ground: no room of anybody's house on it, and nothing of anybody's yard.
+    func open(_ p: SIMD2<Float>) -> Bool {
+        !built.values.contains { $0.room(under: p, floor: 0) != nil }
+    }
+
+    /// The house that's open, if one is.
+    var openHouse: String? { opened }
+
+    /// The houses that are standing: whose each is.
+    var standingHouses: [String] { Array(built.keys) }
+
+    /// Where one of the pets is just now, in the town: nil unless the house it lives at is the one that's open.
+    func pet(_ name: String) -> SIMD3<Float>? {
+        guard let kid = opened, let b = built[kid], let at = life.pet(name) else { return nil }
+        return SIMD3(b.lot.x, 0, b.lot.z) + at
+    }
+
+    private let propHolder = SCNNode()
+    private var propNodes: [String: SCNNode] = [:]
+    /// Whoever's playing is inside the museum: as the renderer's thread last saw, and as the museum's been shown.
+    private var inMuseum = false
+    private(set) var museumOpen = false
+
+    /// Take the museum's beams and pediment away (somebody's inside, and couldn't be seen for them), or put them back.
+    private func openMuseum(_ open: Bool) {
+        museumOpen = open
+        guard let roof = propNodes["museum"]?.childNode(withName: HouseTownProps.museumRoof, recursively: false) else { return }
+        roof.removeAllActions()
+        if open {
+            // (Hidden once it's faded, not taken out: nothing leaves the scene under the renderer.)
+            roof.runAction(.sequence([.fadeOut(duration: 0.25), .hide()]))
+        } else {
+            roof.isHidden = false
+            roof.runAction(.fadeIn(duration: 0.25))
+        }
+    }
+
+    /// Everything the walkabout has standing about the town, as it should be now. A thing's key says all
+    /// there is to say about it: one that's still wanted stays as it is, one that isn't goes, a new one's made.
+    func setProps(_ props: [HouseProp]) {
+        if propHolder.parent == nil {
+            propHolder.name = "walkabout"
+            scene.rootNode.addChildNode(propHolder)
+        }
+        let wanted = Set(props.map(\.key))
+        for (key, node) in propNodes where !wanted.contains(key) {
+            // (Hidden first, taken out a moment later: nothing leaves the scene under the renderer.)
+            node.isHidden = true
+            node.runAction(.sequence([.wait(duration: 0.05), .removeFromParentNode()]))
+            propNodes[key] = nil
+        }
+        for prop in props where propNodes[prop.key] == nil {
+            guard let node = Self.make(prop) else { continue }
+            node.name = "prop:\(prop.key)"
+            node.simdPosition = prop.at
+            node.simdEulerAngles.y = prop.yaw
+            if prop.scale != 1 { node.simdScale = SIMD3(repeating: prop.scale) }
+            propHolder.addChildNode(node)
+            propNodes[prop.key] = node
+            // (The museum, arriving with somebody already inside it.)
+            if prop.key == "museum", museumOpen { node.childNode(withName: HouseTownProps.museumRoof, recursively: false)?.isHidden = true }
+            if prop.pops {
+                let full = node.simdScale
+                node.simdScale = full * 0.6
+                node.runAction(.customAction(duration: 0.3) { n, t in
+                    let k = Float(t / 0.3)
+                    n.simdScale = full * (0.6 + 0.4 * (1 - pow(1 - k, 3)) + 0.1 * sin(k * .pi))
+                })
+            }
+        }
+    }
+
+    /// One of the walkabout's things, by its key, for making something of it (a hop when it's spoken to).
+    func prop(_ key: String) -> SCNNode? { propNodes[key] }
+
+    private static func make(_ prop: HouseProp) -> SCNNode? {
+        let node: SCNNode
+        if prop.model.hasPrefix("sign|") {
+            // A board on two posts, with a few words on it, facing whoever's looking.
+            let lines = prop.model.dropFirst(5).split(separator: "|").map(String.init)
+            node = SCNNode()
+            let board = HouseProps.sign(lines, width: 3.0)
+            board.simdPosition = SIMD3(0, 1.55, 0)
+            board.simdScale = SIMD3(repeating: 0.62)
+            board.constraints = [SCNBillboardConstraint()]
+            board.castsShadow = false
+            node.addChildNode(board)
+            node.add(MathShape.box(0.1, 1.3, 0.1, MathMat.color("8a5a3a")), 0, 0.65, 0)
+        } else if prop.model.hasPrefix("resident:") {
+            // One of the neighbours: an animal from the pets' pack, grown to somebody's size.
+            node = SCNNode()
+            let animal = HouseProps.pet(String(prop.model.dropFirst(9)))
+            animal.name = "body"
+            node.addChildNode(animal)
+        } else if let made = HouseTownProps.made(prop.model) {
+            node = made
+        } else {
+            return nil
+        }
+        HouseLook.physical(node)
+        if prop.glows {
+            // A glint over it, so it's seen from across the street.
+            if let glint = HouseTownProps.made("glint") {
+                glint.simdPosition = SIMD3(0, 0.8, 0)
+                glint.castsShadow = false
+                glint.enumerateHierarchy { n, _ in n.geometry?.materials.forEach { $0.lightingModel = .constant } }
+                node.addChildNode(glint)
+            }
+        }
+        return node
+    }
+
     // MARK: A room in hand
 
     private var mine: HouseShown? { houses.first(where: \.mine) }
@@ -727,6 +1345,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         floor = p.floor
         weigh()
         lock.lock()
+        following = false
         goal.target = b.middle + SIMD3(0, 0.8 + Float(p.floor) * HousePlan.storey, 0)
         goal.distance = min(max(goal.distance, 40), opens - 6)
         lock.unlock()
@@ -837,7 +1456,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
 
     // MARK: Taps
 
-    /// A thing's been tapped: it jumps, and whoever's nearest comes over to it. A pet says its name.
+    /// A thing's been tapped: it jumps, and whoever's nearest comes over to it.
     func poke(_ kid: String, _ room: String, _ spot: String) {
         let key = HouseCatalog.key(room, spot)
         guard let b = built[kid], let thing = b.node.childNode(withName: "thing:\(key)", recursively: true), thing.action(forKey: "poke") == nil else { return }
@@ -845,11 +1464,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         hop.timingMode = .easeOut
         let wiggle = SCNAction.sequence([.rotateBy(x: 0, y: 0.18, z: 0, duration: 0.08), .rotateBy(x: 0, y: -0.36, z: 0, duration: 0.12), .rotateBy(x: 0, y: 0.18, z: 0, duration: 0.08)])
         thing.runAction(.group([hop, wiggle]), forKey: "poke")
-        if let found = HouseCatalog.room(room), let at = found.spot(spot), let item = b.shown.state.item(in: at, of: room), case .pet = item.look {
-            life.tag(b.shown.state.names[key] ?? item.name, over: thing, high: 1.1)
-        } else {
-            life.call(to: room, spot: spot)
-        }
+        life.call(to: room, spot: spot)
     }
 
     /// Where on a level of the town a point of the screen is.

@@ -21,9 +21,11 @@ export type VocabCaller =
   /**
    * A kid, or a parent's phone being used as one (the app's account picker).
    * Like a chat, the practice is then the kid's own: it's their level, their
-   * session and their progress, whoever is holding the phone.
+   * session and their progress, whoever is holding the phone. `parentSelf`:
+   * a parent as themselves, whose house in the town is Mom & Dad's
+   * (src/lib/tuttles/town.ts).
    */
-  | { parentView: false; userId: string; name: string; profile: Profile | null };
+  | { parentView: false; userId: string; name: string; profile: Profile | null; parentSelf: boolean };
 
 export async function vocabCaller(request: Request): Promise<VocabCaller | { error: string; status: number }> {
   const caller = await tuttlesCaller(request);
@@ -34,7 +36,7 @@ export async function vocabCaller(request: Request): Promise<VocabCaller | { err
   // their own, so their answers, sessions, runs and house are kept apart from
   // the kids'. (One set up on /words already is kept as it is.)
   const profile = (await getProfile(student.ownerId)) ?? (student.parentSelf ? await setProfile(student.ownerId, PARENT_LEVEL) : null);
-  return { parentView: false, userId: student.ownerId, name: student.name, profile };
+  return { parentView: false, userId: student.ownerId, name: student.name, profile, parentSelf: student.parentSelf === true };
 }
 
 /** The kid whose session this is, or the response that says why there isn't one. */

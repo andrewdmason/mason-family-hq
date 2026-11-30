@@ -4,12 +4,40 @@ import MasonKit
 import Supabase
 
 // The purse and the house, for one kid, kept on the phone. Coins and gems are
-// won in Vocab and Math (Shared/HousePay.swift) and spent here on rooms and
-// what goes in them (HouseCatalog.swift). None of it waits on the network.
+// won in Vocab and Math (Shared/HousePay.swift) and spent here: gems on
+// rooms, coins on what goes in them (HouseCatalog.swift) and on what's done
+// about the town (HouseWalkabout.swift: presents, seeds, tools, the town's
+// projects). With them is what they carry and what they've planted. None of
+// it waits on the network.
 // When there is one, the whole of it goes up (/tuttles/api/house/sync,
 // src/lib/tuttles/house.ts), so a new phone gets it back and so the other
 // house on the street can be seen; the brothers' houses come back, and are
 // kept, so the street is there with no connection too.
+
+/// Something growing in a plot of the garden (HouseGarden.swift).
+struct HousePlant: Codable, Equatable {
+    /// What it is ("tulip", "carrot").
+    var kind: String
+    /// The day it went in.
+    var planted: String
+    /// The days it's been watered, by anyone. It grows a stage for each.
+    var watered: [String] = []
+    /// Whoever else has watered it (their house, as the town knows it): once anyone has, it comes up gold.
+    var friends: [String] = []
+
+    init(kind: String, planted: String, watered: [String] = [], friends: [String] = []) {
+        (self.kind, self.planted, self.watered, self.friends) = (kind, planted, watered, friends)
+    }
+
+    // (Never watered, it's kept with nothing said of water: that still reads.)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        planted = try c.decode(String.self, forKey: .planted)
+        watered = (try? c.decode([String].self, forKey: .watered)) ?? []
+        friends = (try? c.decode([String].self, forKey: .friends)) ?? []
+    }
+}
 
 /// A house and its purse: what goes to the website.
 struct HouseState: Codable, Equatable {
@@ -52,18 +80,39 @@ struct HouseState: Codable, Equatable {
     /// house can have. (Before there was a back field it was from the lot's own
     /// corner, `HouseLayout.back` metres further south; a house kept that way has no `grid`.)
     var grid = HouseState.grid
-    /// What they've called their pets, by the pet's spot ("bedroom.pet").
+    /// What they'd called the pets they'd bought, while pets were bought. Nothing reads it now.
     var names: [String: String] = [:]
     /// What they've done in the games, for the shelf that shows it (HouseEarned.swift): "words" known by
     /// heart in Vocab, "mathDays" the goal's been reached in Math, "streak" the days in a row.
     var feats: [String: Int] = [:]
-    /// The one-off gifts they've had ("start": the coins to build with on the first day), kept apart from
-    /// `paid`, which forgets its oldest keys, so nothing here is ever given twice.
+    /// The one-off gifts they've had ("start": the coins to build with on the first day; "gems": the gems
+    /// to build with; "pets": the gems back for pets that were bought), kept apart from `paid`, which
+    /// forgets its oldest keys, so nothing here is ever given twice.
     var gifts: [String] = []
+    /// What they're carrying, by what it is and how many: "find:acorn", "seed:tulip", "treat".
+    var pockets: [String: Int] = [:]
+    /// Every kind of thing they've ever picked up about the town, and how many of each (HouseFinds.swift).
+    var found: [String: Int] = [:]
+    /// What's been done that's only done once: a find picked up ("pick:2026-11-30:4"), a present opened
+    /// ("got:<its id>"), a day's treat taken ("treat:vocab:2026-11-30"). Newest last; the oldest are forgotten.
+    var done: [String] = []
+    /// The tools they've bought: "net", "shovel", "rod".
+    var tools: [String] = []
+    /// What's growing in each plot of theirs ("bed.0", "veg.2").
+    var garden: [String: HousePlant] = [:]
+    /// Which build wrote it: 1 since there's been walking about. A copy with none was written by a build
+    /// that knows nothing of pockets, finds, tools or the garden, and has dropped them (`keepWalkabout`).
+    var walkabout = HouseState.walkabout
 
-    /// The coins every house starts with, so there's something to build straight away (Andrew, 2026-11-27):
-    /// the second room and the deck, say, or the bedroom done up.
+    /// The coins every house starts with, so there's something to do straight away (Andrew, 2026-11-27):
+    /// the bedroom done up and the deck, say.
     static let startingCoins = 1500
+    /// And the gems, since rooms are bought with them now: enough for the second room. Every house has
+    /// them once, the ones from before too.
+    static let startingGems = 3
+    /// How many one-off keys `done` remembers.
+    static let remembered = 400
+    static let walkabout = 1
 
     /// The economy of 2026-11-26: coins about a tenth of what they were, no back pay.
     static let economy = 2
@@ -89,6 +138,12 @@ struct HouseState: Codable, Equatable {
         names = (try? c.decode([String: String].self, forKey: .names)) ?? [:]
         feats = (try? c.decode([String: Int].self, forKey: .feats)) ?? [:]
         gifts = (try? c.decode([String].self, forKey: .gifts)) ?? []
+        pockets = (try? c.decode([String: Int].self, forKey: .pockets)) ?? [:]
+        found = (try? c.decode([String: Int].self, forKey: .found)) ?? [:]
+        done = (try? c.decode([String].self, forKey: .done)) ?? []
+        tools = (try? c.decode([String].self, forKey: .tools)) ?? []
+        garden = (try? c.decode([String: HousePlant].self, forKey: .garden)) ?? [:]
+        walkabout = (try? c.decode(Int.self, forKey: .walkabout)) ?? 0
         var kept = (try? c.decode([String: [Int]].self, forKey: .plots)) ?? [:]
         // A house from before the back field: everything's that much further south on the land now.
         if ((try? c.decode(Int.self, forKey: .grid)) ?? 1) < HouseState.grid {
@@ -192,12 +247,12 @@ struct HouseState: Codable, Equatable {
         return (have, of)
     }
 
-    /// Rooms bought with coins at the going rate, the first included. (Not what has a price of its own: the yard's things.)
-    var coinRooms: Int { rooms.filter { HouseCatalog.room($0).map { $0.gems == 0 && $0.coins == 0 } ?? false }.count }
+    /// Rooms had at the going rate, the first included. (Not what has a price of its own: the three odd rooms, the yard's things.)
+    var ladderRooms: Int { rooms.filter { HouseCatalog.room($0).map { $0.gems == 0 && $0.coins == 0 } ?? false }.count }
 
-    /// What a room costs: its gems, or its own price in coins, or what the next room costs now.
+    /// What a room costs: gems, its own number of them or what the next room costs now. A thing for the yard is coins.
     func price(of room: HouseRoom) -> (coins: Int, gems: Int) {
-        room.gems > 0 ? (0, room.gems) : room.coins > 0 ? (room.coins, 0) : (HouseCatalog.roomPrice(owned: coinRooms), 0)
+        room.gems > 0 ? (0, room.gems) : room.coins > 0 ? (room.coins, 0) : (0, HouseCatalog.roomPrice(owned: ladderRooms))
     }
 
     func canAfford(coins: Int, gems: Int) -> Bool { self.coins >= coins && self.gems >= gems }
@@ -221,6 +276,31 @@ struct HouseState: Codable, Equatable {
         gifts.append("start")
         add(coins: HouseState.startingCoins, gems: 0, from: "start", day: day)
         return true
+    }
+
+    /// Give the gems to start with, if they've not had them. True if they were given now.
+    @discardableResult
+    mutating func giveGems(day: String) -> Bool {
+        guard !gifts.contains("gems") else { return false }
+        gifts.append("gems")
+        add(coins: 0, gems: HouseState.startingGems, from: "start", day: day)
+        return true
+    }
+
+    /// Pets aren't bought any more (Andrew, 2026-11-29): any they'd bought are gone from their rooms, and
+    /// the gems each cost are back in the purse. How many gems came back; nil if it's been done already.
+    @discardableResult
+    mutating func returnPets() -> Int? {
+        guard !gifts.contains("pets") else { return nil }
+        gifts.append("pets")
+        var back = 0
+        for id in owned { back += HouseCatalog.retiredPets[id] ?? 0 }
+        owned.removeAll { HouseCatalog.retiredPets[$0] != nil }
+        for key in Array(placed.keys) where key.hasSuffix(".pet") { placed[key] = nil }
+        names = [:]
+        // (Given back, not won: it isn't counted as earned.)
+        gems += back
+        return back
     }
 
     /// Pay something in that has no key: Math's answers and stars, as they're won.
@@ -299,6 +379,111 @@ struct HouseState: Codable, Equatable {
         }
         placed[HouseCatalog.key(room, spot.id)] = ""
     }
+
+    // MARK: About the town
+
+    /// Whether something that's only done once has been.
+    func did(_ key: String) -> Bool { done.contains(key) }
+
+    /// A copy that's come back from a device on an older build (a phone not yet updated, while the Mac is)
+    /// has lost what that build doesn't know to keep: taken again from the copy here, which still has it.
+    mutating func keepWalkabout(from mine: HouseState) {
+        guard walkabout < HouseState.walkabout else { return }
+        (pockets, found, done, tools, garden) = (mine.pockets, mine.found, mine.done, mine.tools, mine.garden)
+        walkabout = HouseState.walkabout
+    }
+
+    /// Note something that's only done once. False if it had been.
+    @discardableResult
+    mutating func mark(_ key: String) -> Bool {
+        guard !done.contains(key) else { return false }
+        done.append(key)
+        if done.count > HouseState.remembered { done.removeFirst(done.count - HouseState.remembered) }
+        return true
+    }
+
+    /// How many of something they're carrying.
+    func carrying(_ what: String) -> Int { pockets[what] ?? 0 }
+
+    /// Put something in their pockets, or (a negative number) take it out. Never fewer than none.
+    mutating func pocket(_ what: String, by n: Int) {
+        let now = max(0, carrying(what) + n)
+        pockets[what] = now == 0 ? nil : now
+    }
+
+    /// Spend coins on something that isn't kept in the house: a present, a share of a town project. False with too few.
+    @discardableResult
+    mutating func spend(coins n: Int) -> Bool {
+        guard n >= 0, coins >= n else { return false }
+        coins -= n
+        return true
+    }
+
+    /// Pick something up about the town, once for each key: into their pockets, and counted. False if it had been.
+    @discardableResult
+    mutating func find(_ kind: String, key: String) -> Bool {
+        guard mark(key) else { return false }
+        pocket("find:\(kind)", by: 1)
+        found[kind, default: 0] += 1
+        return true
+    }
+
+    /// Buy a tool, the once. True if it's theirs now.
+    @discardableResult
+    mutating func buy(tool: String, coins n: Int) -> Bool {
+        if tools.contains(tool) { return true }
+        guard spend(coins: n) else { return false }
+        tools.append(tool)
+        return true
+    }
+
+    /// Put something in an empty plot: a seed from their pockets (`coins` 0), or one bought now. True if it's in.
+    @discardableResult
+    mutating func plant(_ kind: String, in plot: String, day: String, coins n: Int) -> Bool {
+        guard garden[plot] == nil else { return false }
+        if n > 0 { guard spend(coins: n) else { return false } } else {
+            guard carrying("seed:\(kind)") > 0 else { return false }
+            pocket("seed:\(kind)", by: -1)
+        }
+        garden[plot] = HousePlant(kind: kind, planted: day)
+        return true
+    }
+
+    /// Water what's in a plot, for a day: by them, or by someone visiting (`by`, their house). True if there was anything new in it.
+    @discardableResult
+    mutating func water(_ plot: String, day: String, by friend: String? = nil) -> Bool {
+        guard var plant = garden[plot], day >= plant.planted else { return false }
+        let was = plant
+        if !plant.watered.contains(day) { plant.watered.append(day) }
+        if let friend, !plant.friends.contains(friend) { plant.friends.append(friend) }
+        garden[plot] = plant
+        return plant != was
+    }
+
+    /// Take what's grown out of a plot, for whatever it pays (nothing, for a flower that's over).
+    @discardableResult
+    mutating func harvest(_ plot: String, coins n: Int, day: String) -> Bool {
+        guard garden[plot] != nil else { return false }
+        garden[plot] = nil
+        add(coins: n, gems: 0, from: "garden", day: day)
+        return true
+    }
+
+    /// Take in something given: a thing for the house is theirs from now. Once for each key.
+    @discardableResult
+    mutating func receive(item: String?, key: String) -> Bool {
+        guard mark(key) else { return false }
+        if let item, HouseCatalog.item(item) != nil, !owned.contains(item) { owned.append(item) }
+        return true
+    }
+
+    /// A treat for the pets, earned by a day's practice: once for each key.
+    @discardableResult
+    mutating func earnTreat(key: String) -> Bool {
+        guard mark(key) else { return false }
+        pocket("treat", by: 1)
+        return true
+    }
 }
 
 /// Something done to the house on this device, kept until the website has it.
@@ -320,6 +505,18 @@ enum HouseOp: Codable, Equatable {
     case clear(spot: String, room: String)
     case name(pet: String, name: String)
     case feats([String: Int])
+    case gems(day: String)
+    case petsBack
+    case spend(coins: Int)
+    case pocket(what: String, by: Int)
+    case mark(key: String)
+    case find(kind: String, key: String)
+    case tool(String, coins: Int)
+    case plant(kind: String, plot: String, day: String, coins: Int)
+    case water(plot: String, day: String, by: String?)
+    case harvest(plot: String, coins: Int, day: String)
+    case receive(item: String?, key: String)
+    case treat(key: String)
 }
 
 extension HouseState {
@@ -346,11 +543,24 @@ extension HouseState {
             if let r = room(id), let s = r.spots.first(where: { $0.id == spot }), let i = HouseCatalog.item(item) { place(i, in: s, of: id) }
         case .clear(let spot, let id):
             if let r = room(id), let s = r.spots.first(where: { $0.id == spot }) { clear(s, of: id) }
-        case .name(let pet, let name):
-            names[pet] = name.isEmpty ? nil : name
+        case .name:
+            // (Pets had names while there were pets to buy. A phone that hasn't caught up may still send one.)
+            break
         case .feats(let mine):
             // What's been done in the games only ever goes up.
             feats.merge(mine) { max($0, $1) }
+        case .gems(let day): giveGems(day: day)
+        case .petsBack: returnPets()
+        case .spend(let coins): spend(coins: coins)
+        case .pocket(let what, let by): pocket(what, by: by)
+        case .mark(let key): mark(key)
+        case .find(let kind, let key): find(kind, key: key)
+        case .tool(let tool, let coins): buy(tool: tool, coins: coins)
+        case .plant(let kind, let plot, let day, let coins): plant(kind, in: plot, day: day, coins: coins)
+        case .water(let plot, let day, let by): water(plot, day: day, by: by)
+        case .harvest(let plot, let coins, let day): harvest(plot, coins: coins, day: day)
+        case .receive(let item, let key): receive(item: item, key: key)
+        case .treat(let key): earnTreat(key: key)
         }
     }
 }
@@ -381,10 +591,13 @@ final class HouseStore {
         /// The rev of the website's house that `pending` was done on top of.
         /// Nil: kept by a build from before there was a log.
         var base: Int? = 0
+        /// The town as the website last had it, and what's been done here that it hasn't had yet (HouseTownLog.swift).
+        var town = HouseTownState()
+        var outbox: [HouseTownEvent] = []
 
         init() {}
 
-        enum CodingKeys: String, CodingKey { case rev, state, name, street, pending, base }
+        enum CodingKeys: String, CodingKey { case rev, state, name, street, pending, base, town, outbox }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -394,6 +607,8 @@ final class HouseStore {
             street = try c.decodeIfPresent([HouseNeighbour].self, forKey: .street) ?? []
             pending = (try? c.decodeIfPresent([HouseOp].self, forKey: .pending)) ?? []
             base = c.contains(.base) ? try c.decodeIfPresent(Int.self, forKey: .base) : nil
+            town = (try? c.decodeIfPresent(HouseTownState.self, forKey: .town)) ?? HouseTownState()
+            outbox = (try? c.decodeIfPresent([HouseTownEvent].self, forKey: .outbox)) ?? []
         }
     }
 
@@ -402,16 +617,20 @@ final class HouseStore {
     @ObservationIgnored private var syncing = false
     /// The last thing paid in, for whatever's on screen to make something of.
     private(set) var lastPaid: (coins: Int, gems: Int, at: Date)?
+    /// Gems just given back for pets that had been bought, for the house to say so the once.
+    var petsReturned: Int?
 
     // MARK: Whose
 
     func open(for owner: UUID, name: String?) {
+        stamp += 1
         if self.owner != owner {
             self.owner = owner
             saved = (try? Data(contentsOf: file(owner))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
             lastPaid = nil
             startAgainIfOld()
             giveStart()
+            changeOver()
         }
         if let name, !name.isEmpty { saved.name = name }
     }
@@ -431,7 +650,11 @@ final class HouseStore {
         save(changed: changed)
     }
 
+    /// Goes up whenever anything kept here changes: for whoever works things out from it to know theirs is stale.
+    @ObservationIgnored private(set) var stamp = 0
+
     private func save(changed: Bool = true) {
+        stamp += 1
         if changed { saved.rev += 1 }
         guard let owner, let data = try? JSONEncoder().encode(saved) else { return }
         let url = file(owner)
@@ -449,6 +672,19 @@ final class HouseStore {
     var others: [HouseNeighbour] { saved.street.filter { !$0.me } }
     /// Everyone's, theirs first, for the parents.
     var street: [HouseNeighbour] { saved.street }
+    /// The town everyone shares, with whatever's been done here and not yet sent counted in.
+    var town: HouseTownState { saved.town.with(saved.outbox) }
+
+    /// Something done to somebody else's house, or to the town: kept until the website has it.
+    /// `to` is the house it was done to; for a treat, the house of whoever gave it.
+    @discardableResult
+    func post(_ kind: String, to: String? = nil, data: HouseTownEvent.Data) -> HouseTownEvent? {
+        guard let owner else { return nil }
+        let event = HouseTownEvent(id: UUID().uuidString.lowercased(), from: owner.uuidString.lowercased(), to: to, kind: kind, data: data, day: MathStore.day())
+        saved.outbox.append(event)
+        save(changed: false)
+        return event
+    }
 
     // MARK: Paying in
 
@@ -487,6 +723,31 @@ final class HouseStore {
         guard owner != nil, saved.state.giveStart(day: day) else { return }
         lastPaid = (HouseState.startingCoins, 0, Date())
         did(.start(day: day), changed: saved.rev > 0)
+    }
+
+    /// Rooms are bought with gems now, and pets aren't bought at all (Andrew, 2026-11-29). Every house
+    /// gets a few gems to build with, the once, and the gems back for any pets it had. Like the coins to
+    /// start with, on a phone that's never had anything neither is a change of its own.
+    private func changeOver() {
+        guard owner != nil else { return }
+        let day = MathStore.day()
+        if saved.state.giveGems(day: day) { did(.gems(day: day), changed: saved.rev > 0) }
+        if let back = saved.state.returnPets() {
+            did(.petsBack, changed: saved.rev > 0)
+            if back > 0 { petsReturned = back }
+        }
+    }
+
+    /// Do something to the house that's one of `HouseOp`'s, and keep it for the website if it changed anything.
+    @discardableResult
+    func perform(_ op: HouseOp) -> Bool {
+        guard owner != nil else { return false }
+        var next = saved.state
+        next.apply(op)
+        guard next != saved.state else { return false }
+        saved.state = next
+        did(op)
+        return true
     }
 
     /// Take what Vocab has won, once today's ten minutes are done. Until then
@@ -555,13 +816,6 @@ final class HouseStore {
         did(.feats(feats))
     }
 
-    /// Call a pet something ("" takes its name away).
-    func name(pet key: String, _ name: String) {
-        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(16))
-        saved.state.names[key] = name.isEmpty ? nil : name
-        did(.name(pet: key, name: name))
-    }
-
     @discardableResult
     func place(_ item: HouseItem, in spot: HouseSpot, of room: String) -> Bool {
         guard saved.state.place(item, in: spot, of: room) else { return false }
@@ -583,12 +837,15 @@ final class HouseStore {
         }
         let state: Kept?
         let street: [HouseNeighbour]
+        /// Nil from a website that doesn't keep one yet.
+        let town: HouseTownState?
 
-        enum Keys: String, CodingKey { case state, street }
+        enum Keys: String, CodingKey { case state, street, town }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Keys.self)
             state = try? c.decode(Kept.self, forKey: .state)
+            town = try? c.decode(HouseTownState.self, forKey: .town)
             // A house this build can't read is left out rather than losing the street.
             struct Loose: Decodable {
                 let value: HouseNeighbour?
@@ -613,12 +870,21 @@ final class HouseStore {
         syncing = true
         defer { syncing = false }
         let owner = owner
-        guard let first = await post(nil, with: store), self.owner == owner else { return }
+        // What's been done about the town goes up with the first call, and is taken out of the box once
+        // the website's said it has the town: it keeps each by its id, so one sent twice is kept once.
+        let sending = parents ? [] : saved.outbox
+        guard let first = await post(nil, town: sending, with: store), self.owner == owner else { return }
         saved.street = first.street
+        if let town = first.town {
+            saved.town = town
+            let sent = Set(sending.map(\.id))
+            saved.outbox.removeAll { sent.contains($0.id) }
+        }
         if !parents, let sending = rebased(on: first.state) {
             let sentOps = saved.pending.count
             if let second = await post(sending, with: store), self.owner == owner {
                 saved.street = second.street
+                if let town = second.town { saved.town = town }
                 if let newer = second.state, newer.rev > sending.rev {
                     // Another device got there in between: next time, this is done again on top of that.
                 } else {
@@ -631,6 +897,7 @@ final class HouseStore {
         save(changed: false)
         startAgainIfOld()
         giveStart()
+        changeOver()
     }
 
     /// What to send, given the website's house: nil when there's nothing to.
@@ -653,8 +920,10 @@ final class HouseStore {
             saved.rev = max(saved.rev, theirs.rev + 1)
             return .init(rev: saved.rev, json: saved.state)
         }
-        // Another device got further: theirs, with what was done here done again on it.
+        // Another device got further: theirs, with what was done here done again on it. (From a device on a
+        // build from before the walkabout, theirs has lost its pockets and its garden: those are kept from here.)
         var merged = theirs.json
+        merged.keepWalkabout(from: saved.state)
         for op in saved.pending { merged.apply(op) }
         saved.state = merged
         if merged == theirs.json {
@@ -668,12 +937,16 @@ final class HouseStore {
         return .init(rev: saved.rev, json: merged)
     }
 
-    /// One call to the website: a house to keep (or none, just to ask), and what it has back.
-    private func post(_ state: Reply.Kept?, with store: ChatStore) async -> Reply? {
+    /// One call to the website: a house to keep (or none, just to ask), anything done about the town, and what it has back.
+    private func post(_ state: Reply.Kept?, town: [HouseTownEvent] = [], with store: ChatStore) async -> Reply? {
         struct Body: Encodable {
+            struct Town: Encodable {
+                let post: [HouseTownEvent]
+            }
             let state: Reply.Kept?
+            let town: Town?
         }
-        guard let data = try? JSONEncoder().encode(Body(state: store.showingParentView ? nil : state)),
+        guard let data = try? JSONEncoder().encode(Body(state: store.showingParentView ? nil : state, town: town.isEmpty ? nil : .init(post: town))),
               let token = try? await store.client.auth.session.accessToken else { return nil }
         var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/house/sync"))
         request.httpMethod = "POST"
@@ -690,7 +963,9 @@ final class HouseStore {
 
     /// `--house-coins 50000 --house-gems 40`: a full purse, to try the shop.
     /// `--house-fill 0`: every room, with each spot's first thing in it (1: its second, and so on).
-    func demo(coins: Int?, gems: Int?, fill: Int? = nil, street: [HouseNeighbour]) {
+    func demo(coins: Int?, gems: Int?, fill: Int? = nil, street: [HouseNeighbour], town: HouseTownState? = nil) {
+        stamp += 1
+        if let town { saved.town = town }
         if let coins { saved.state.coins = coins }
         if let gems { saved.state.gems = gems }
         if let fill {
@@ -729,6 +1004,8 @@ extension ChatStore {
         // What the shelf in their bedroom shows: nothing's taken off it if Vocab can't be read just now.
         var feats = house.state.feats
         feats["mathDays"] = math.goalDays
+        // (For the museum: every boss's prize that's been paid in. `paid` forgets its oldest, so it only ever goes up.)
+        feats["bosses"] = max(feats["bosses"] ?? 0, house.state.paid.filter { $0.hasPrefix("boss:") }.count)
         if let overview = local?.home().overview {
             feats["words"] = max(feats["words"] ?? 0, overview.parts.mastered)
             feats["streak"] = max(overview.streak, math.streak)

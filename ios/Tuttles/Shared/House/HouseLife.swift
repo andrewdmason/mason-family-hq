@@ -45,6 +45,8 @@ final class HouseLife {
         /// Which way they face there (0: south).
         let yaw: Float
         let doing: Doing
+        /// What it is, as it's called: "Long Sofa", "Trampoline".
+        var name = ""
     }
 
     private final class Actor {
@@ -110,6 +112,15 @@ final class HouseLife {
     private var outdoors: Set<String> = []
     private var rng = MathRNG(seed: UInt64(Date().timeIntervalSince1970))
     private static let outside = "outside"
+    /// Whoever's out: walking about the town themselves (HouseWalk.swift), so not to be seen pottering at home.
+    private var out: Set<String> = []
+
+    /// Say who's out and about. They're not shown at home, and nobody at home goes looking for them.
+    func setOut(_ names: Set<String>) {
+        lock.lock()
+        out = names
+        lock.unlock()
+    }
 
     /// Who the family is, and which house each lives in. The same people come back as the same figures.
     func gather(_ family: [(who: Who, home: String)]) {
@@ -218,34 +229,41 @@ final class HouseLife {
             }
         }
         // What there is to do: a perch for everything that can be sat on or used.
+        for perch in Self.perches(in: b) where hubs[perch.place] != nil { perches[perch.place, default: []].append(perch) }
+    }
+
+    /// Everything in a house that can be sat on or used, and what the yard's big things are for: each
+    /// where it is on the lot (its floor's height included).
+    static func perches(in b: HouseBuilt) -> [Perch] {
+        var out: [Perch] = []
         for thing in b.things {
-            guard let doing = Self.doing(thing.item), hubs[thing.room] != nil else { continue }
+            guard let doing = Self.doing(thing.item) else { continue }
             let front = SIMD3(sin(thing.facing), 0, cos(thing.facing))
             let key = HouseCatalog.key(thing.room, thing.spot)
             switch doing {
             case .sit(let high):
-                perches[thing.room, default: []].append(Perch(place: thing.room, key: key, at: thing.at + SIMD3(0, high, 0) + front * 0.1, yaw: thing.facing, doing: doing))
+                out.append(Perch(place: thing.room, key: key, at: thing.at + SIMD3(0, high, 0) + front * 0.1, yaw: thing.facing, doing: doing, name: thing.item.name))
             default:
                 let off = HouseThings.depth(thing.item) / 2 + 0.45
-                perches[thing.room, default: []].append(Perch(place: thing.room, key: key, at: thing.at + front * off, yaw: thing.facing + .pi, doing: doing))
+                out.append(Perch(place: thing.room, key: key, at: thing.at + front * off, yaw: thing.facing + .pi, doing: doing, name: thing.item.name))
             }
         }
-        // And what the yard's big things are for.
-        for (room, p) in all where HouseLayout.yard(room) {
-            let y: Float = 0
-            func at(_ x: Float, _ z: Float, _ up: Float = 0) -> SIMD3<Float> { let q = b.point(room, x, z); return SIMD3(q.x, y + up, q.y) }
+        for (room, p) in b.all where HouseLayout.yard(room) {
+            func at(_ x: Float, _ z: Float, _ up: Float = 0) -> SIMD3<Float> { let q = b.point(room, x, z); return SIMD3(q.x, up, q.y) }
             let turn = -Float(p.turn) * .pi / 2
+            let name = HouseLayout.name(room)
             switch room {
-            case "trampoline": perches[room, default: []].append(Perch(place: room, key: room, at: at(1.5, 1.5, 0.72), yaw: turn, doing: .jump))
+            case "trampoline": out.append(Perch(place: room, key: room, at: at(1.5, 1.5, 0.72), yaw: turn, doing: .jump, name: name))
             case "pool":
-                perches[room, default: []].append(Perch(place: room, key: "pool.a", at: at(3.6, 2.6, -0.62), yaw: turn + 0.6, doing: .swim))
-                perches[room, default: []].append(Perch(place: room, key: "pool.b", at: at(6.6, 3.7, -0.62), yaw: turn - 2.2, doing: .swim))
-            case "diamond": perches[room, default: []].append(Perch(place: room, key: "diamond.plate", at: at(4.6, 9.1), yaw: turn + .pi / 2, doing: .use))
-            case "court": perches[room, default: []].append(Perch(place: room, key: "court.shot", at: at(2.5, 3.4), yaw: turn + .pi, doing: .jump))
-            case "treehouse": perches[room, default: []].append(Perch(place: room, key: "treehouse.up", at: at(2.0, 2.5, 2.52), yaw: turn, doing: .wave))
+                out.append(Perch(place: room, key: "pool.a", at: at(3.6, 2.6, -0.62), yaw: turn + 0.6, doing: .swim, name: name))
+                out.append(Perch(place: room, key: "pool.b", at: at(6.6, 3.7, -0.62), yaw: turn - 2.2, doing: .swim, name: name))
+            case "diamond": out.append(Perch(place: room, key: "diamond.plate", at: at(4.6, 9.1), yaw: turn + .pi / 2, doing: .use, name: name))
+            case "court": out.append(Perch(place: room, key: "court.shot", at: at(2.5, 3.4), yaw: turn + .pi, doing: .jump, name: name))
+            case "treehouse": out.append(Perch(place: room, key: "treehouse.up", at: at(2.0, 2.5, 2.52), yaw: turn, doing: .wave, name: name))
             default: break
             }
         }
+        return out
     }
 
     /// What someone does at a thing: sit on it, use it, or nothing (it's only to look at).
@@ -278,7 +296,7 @@ final class HouseLife {
             if name == "tree-log" || name == "bench" { return .sit(0.3) }
             if ["cone", "bucket", "barrel", "signpost", "skateboard", "bedroll", "rail-low", "rail-high"].contains(name) { return nil }
             return folder == "skate" && name == "half-pipe" ? nil : .use
-        case .tree, .food, .pet, .rug, .art, .window: return nil
+        case .tree, .food, .rug, .art, .window: return nil
         default: return nil
         }
     }
@@ -336,7 +354,7 @@ final class HouseLife {
 
     // MARK: What they do
 
-    private func taken(_ key: String, by: Actor) -> Bool { home.contains { $0 !== by && $0.perch?.key == key } }
+    private func taken(_ key: String, by: Actor) -> Bool { home.contains { $0 !== by && $0.perch?.key == key && !out.contains($0.name) } }
 
     /// Decide where to go next. Mostly somewhere that can be seen: the floor that's shown, or the yard.
     private func choose(_ a: Actor, showing: Int?) {
@@ -355,7 +373,7 @@ final class HouseLife {
             weighted.append((place, w))
         }
         // A dog goes where somebody is, more often than not.
-        if case .dog = a.who, rng.unit() < 0.6, let friend = home.filter({ !$0.isPet }).randomElement(using: &rng), route(from: a.place, to: friend.place) != nil {
+        if case .dog = a.who, rng.unit() < 0.6, let friend = home.filter({ !$0.isPet && !out.contains($0.name) }).randomElement(using: &rng), route(from: a.place, to: friend.place) != nil {
             weighted = [(friend.place, 1)]
         }
         var roll = rng.unit() * weighted.map(\.1).reduce(0, +)
@@ -422,6 +440,8 @@ final class HouseLife {
         defer { lock.unlock() }
         guard house != nil else { return }
         for a in home {
+            // (Out walking about the town: there's a figure of theirs out there instead.)
+            if out.contains(a.name) { a.node.isHidden = true; continue }
             a.clock += dt
             a.person?.update(dt)
             if !a.path.isEmpty {
@@ -518,7 +538,7 @@ final class HouseLife {
     func greet(_ name: String) {
         lock.lock()
         defer { lock.unlock() }
-        guard let a = home.first(where: { $0.name == name }) else { return }
+        guard let a = home.first(where: { $0.name == name && !out.contains($0.name) }) else { return }
         let hop = SCNAction.sequence([.moveBy(x: 0, y: 0.35, z: 0, duration: 0.14), .moveBy(x: 0, y: -0.35, z: 0, duration: 0.16)])
         hop.timingMode = .easeOut
         (a.person?.node ?? a.pet)?.runAction(.sequence([hop, hop]))
@@ -550,7 +570,7 @@ final class HouseLife {
         defer { lock.unlock() }
         let key = HouseCatalog.key(room, spot)
         guard let perch = perches[room]?.first(where: { $0.key == key }), !home.contains(where: { $0.perch?.key == key }) else { return }
-        let free = home.filter { !$0.isPet && route(from: $0.place, to: room) != nil }
+        let free = home.filter { !$0.isPet && !out.contains($0.name) && route(from: $0.place, to: room) != nil }
         guard let nearest = free.min(by: { simd_distance($0.node.simdPosition, perch.at) < simd_distance($1.node.simdPosition, perch.at) }) else { return }
         go(nearest, to: room, perch: perch)
     }
@@ -559,6 +579,41 @@ final class HouseLife {
     var whereabouts: [(name: String, place: String, perch: String?, moving: Bool)] {
         lock.lock()
         defer { lock.unlock() }
-        return home.map { ($0.name, $0.place, $0.perch?.key, !$0.path.isEmpty) }
+        return home.filter { !out.contains($0.name) }.map { ($0.name, $0.place, $0.perch?.key, !$0.path.isEmpty) }
+    }
+
+    /// Where everyone at home is just now, on the lot, and on which floor: for the doors to open for them.
+    func abouts() -> [(at: SIMD2<Float>, floor: Int)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return home.filter { !out.contains($0.name) }.map { a in
+            (SIMD2(a.node.simdPosition.x, a.node.simdPosition.z), Int(((a.node.simdPosition.y + 0.25) / HousePlan.storey).rounded(.down)))
+        }
+    }
+
+    /// Where one of the pets is just now, in the house that's open, on its lot: nil if it isn't there.
+    func pet(_ name: String) -> SIMD3<Float>? {
+        lock.lock()
+        defer { lock.unlock() }
+        return home.first { $0.isPet && $0.name == name }.map { $0.node.simdPosition }
+    }
+
+    /// A pet's had a treat: it jumps for joy, and hearts go up from it.
+    func delight(_ name: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let a = home.first(where: { $0.isPet && $0.name == name }) else { return }
+        let hop = SCNAction.sequence([.moveBy(x: 0, y: 0.3, z: 0, duration: 0.12), .moveBy(x: 0, y: -0.3, z: 0, duration: 0.14)])
+        hop.timingMode = .easeOut
+        a.pet?.runAction(.sequence([hop, hop, hop]))
+        a.wait = max(a.wait, 3)
+        a.path = []
+        if let hearts = HouseTownProps.made("hearts") {
+            hearts.name = "hearts"
+            hearts.simdPosition = SIMD3(0, 0.6, 0)
+            hearts.constraints = [SCNBillboardConstraint()]
+            a.node.addChildNode(hearts)
+            hearts.runAction(.sequence([.group([.moveBy(x: 0, y: 0.9, z: 0, duration: 1.4), .sequence([.wait(duration: 0.9), .fadeOut(duration: 0.5)])]), .hide()]))
+        }
     }
 }
