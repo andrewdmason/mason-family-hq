@@ -59,7 +59,7 @@ struct SchoolMark: View {
 
 /// One school day: drop-off and pick-up, each a time and a driver for both
 /// kids, or one for each after Split. Changes go at once (a time after a
-/// pause). Also: no school this day, and the way to School settings.
+/// pause). Also: no school this day.
 struct SchoolDayCard: View {
     let day: Day
     /// The drive picked out, when it was opened from a drive block.
@@ -74,7 +74,6 @@ struct SchoolDayCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let school = store.schoolDay(day) {
-                header(school)
                 if school.off {
                     offView(school)
                 } else {
@@ -82,19 +81,14 @@ struct SchoolDayCard: View {
                         dutySection(duty, school)
                     }
                     Divider()
-                    HStack {
-                        Button("No School This Day", systemImage: "graduationcap") {
-                            store.setSchoolDay(SchoolDayChange(off: true), on: school, report: report)
-                        }
-                        Spacer()
-                        settingsLink
+                    Button("No School This Day", systemImage: "graduationcap") {
+                        store.setSchoolDay(SchoolDayChange(off: true), on: school, report: report)
                     }
                     .buttonStyle(.borderless)
                     .font(.callout)
                 }
             } else {
                 Text("No school this day.").foregroundStyle(.secondary)
-                settingsLink.buttonStyle(.borderless)
             }
         }
         .padding(16)
@@ -104,20 +98,6 @@ struct SchoolDayCard: View {
             settled = true
             split = Set(DutyKind.allCases.filter { !school.joined($0) })
         }
-    }
-
-    private func header(_ school: SchoolDay) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(day.at(minutes: 12 * 60).formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                .font(.headline)
-            Text(subtitle(school)).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-        }
-    }
-
-    private func subtitle(_ school: SchoolDay) -> String {
-        let kids = school.school.kids.compactMap { store.board.member($0)?.firstName }
-        let names = ListFormatter.localizedString(byJoining: kids)
-        return [school.school.name, names.isEmpty ? nil : names].compactMap { $0 }.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -130,21 +110,9 @@ struct SchoolDayCard: View {
                 Text("\(run.first.at(minutes: 12 * 60).formatted(.dateTime.month(.abbreviated).day())) – \(run.last.at(minutes: 12 * 60).formatted(.dateTime.month(.abbreviated).day()))")
                     .font(.callout).foregroundStyle(.tertiary)
             }
-            HStack {
-                Button("School After All") {
-                    store.setSchoolDay(SchoolDayChange(off: false), on: school, report: report)
-                }
-                Spacer()
-                settingsLink.buttonStyle(.borderless)
+            Button("School After All") {
+                store.setSchoolDay(SchoolDayChange(off: false), on: school, report: report)
             }
-        }
-    }
-
-    private var settingsLink: some View {
-        Button("School Settings…") {
-            model.window.schoolDay = nil
-            UserDefaults.standard.set("school", forKey: SettingsTab.key)
-            model.showSettings()
         }
     }
 
@@ -301,7 +269,7 @@ struct SchoolDayCard: View {
     }
 }
 
-/// Which Settings tab is showing, kept so "School Settings…" can open it.
+/// Which Settings tab is showing, kept between openings.
 enum SettingsTab {
     static let key = "settingsTab"
 }
