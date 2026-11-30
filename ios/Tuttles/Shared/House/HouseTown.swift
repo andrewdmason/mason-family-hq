@@ -125,8 +125,6 @@ enum HouseTown {
         for id in state.rooms {
             guard let room = HouseCatalog.room(id) else { continue }
             for spot in room.spots where spot.starter == nil {
-                // (No pets: those are for gems.)
-                if case .pet = spot.place { continue }
                 // The plainest thing there is for each spot: furnished, and nothing a kid couldn't have in their first week.
                 guard var item = spot.items.filter({ $0.gems == 0 && $0.coins > 0 }).min(by: { $0.coins < $1.coins }) else { continue }
                 // (But a big bed: there are two of them.)

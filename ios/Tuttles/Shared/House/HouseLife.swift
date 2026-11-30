@@ -278,7 +278,7 @@ final class HouseLife {
             if name == "tree-log" || name == "bench" { return .sit(0.3) }
             if ["cone", "bucket", "barrel", "signpost", "skateboard", "bedroll", "rail-low", "rail-high"].contains(name) { return nil }
             return folder == "skate" && name == "half-pipe" ? nil : .use
-        case .tree, .food, .pet, .rug, .art, .window: return nil
+        case .tree, .food, .rug, .art, .window: return nil
         default: return nil
         }
     }

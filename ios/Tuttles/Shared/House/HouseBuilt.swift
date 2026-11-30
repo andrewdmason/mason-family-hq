@@ -364,7 +364,6 @@ final class HouseBuilt {
                     onWall = HouseWall(side: .north, at: min(shape.width - 1, Int(along * sx)))
                 }
             case .ceiling(let x, let z): (at, bubble) = (SIMD3(x * sx, H - 0.02, z * sz), SIMD3(x * sx, H - 0.9, z * sz))
-            case .pet(let x, let z): (at, ry, bubble) = (SIMD3(x * sx, 0, z * sz), .pi / 4, SIMD3(x * sx, 0.9, z * sz))
             case .against(let left, let along):
                 // Its back to the wall, however deep it is.
                 let out = (item.map(HouseThings.depth) ?? 0.6) / 2 + 0.04 + wall

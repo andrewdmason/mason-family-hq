@@ -7,11 +7,17 @@ import Foundation
 // theirs for good, and changing what's in a spot costs nothing.
 //
 // Prices are against what a day pays (Shared/HousePay.swift): about 300
-// coins for both games' goals done well. An ordinary thing is a few dozen to
-// a couple of hundred, so there's something to buy every day; a room is a few
-// days to a week, each dearer than the last; and the best things in a room
-// are a couple of days on their own. A few things, the pets and two of the
-// rooms, are gems only.
+// coins and a gem or two for both games' goals done well. Coins furnish: an
+// ordinary thing is a few dozen to a couple of hundred, so there's something
+// to buy every day, and the best things in a room are a couple of days on
+// their own. Gems build: every room is bought with gems (Andrew, 2026-11-29),
+// a few days to a week of them, each room dearer than the last. A few odd
+// things are gems too.
+//
+// There are no pets to buy. Charlie and Pippy are the family's, and live with
+// whoever last gave them a treat (HouseTownLog.swift); the animals that used
+// to be sold for a room live down the street now (HouseNeighbours.swift), and
+// whatever was paid for one has been given back (`retiredPets`).
 //
 // The house is a nice place first. What's odd about it is at the edges: the
 // things that cost gems, and what's said about the rest.
@@ -32,7 +38,6 @@ struct HouseItem: Identifiable, Hashable {
         /// Something from Math's cafeteria, on a table.
         case food(String)
         case tree(String)
-        case pet(String)
         /// A rug drawn in code: its pattern and two colours.
         case rug(String, String, String)
         /// A picture for the wall, drawn in code: what of, and two colours.
@@ -91,7 +96,6 @@ struct HouseSpot: Identifiable, Hashable {
         case ceiling(Float, Float)
         case walls
         case flooring
-        case pet(Float, Float)
         /// Not a place: the wood, or the cloth, of everything in the room.
         case wood
         case fabric
@@ -114,7 +118,7 @@ struct HouseRoom: Identifiable, Hashable {
     let blurb: String
     /// Where it goes if they've not said (a house from before they could): across, floor, back. See HouseLayout.swift.
     let cell: [Int]
-    /// Gems to unlock; 0 for a room bought with coins.
+    /// Gems to unlock, for a room with a price of its own; 0 for one that costs what the next room costs.
     let gems: Int
     /// Where whoever lives there stands: a bit of floor nothing is put on.
     let stand: [Float]
@@ -133,13 +137,29 @@ enum HouseCatalog {
     /// The room everyone starts with.
     static let first = "bedroom"
 
-    /// What the next room bought with coins costs, by how many they have: the
-    /// first five rooms are what the weeks to the test are for, and the dream
-    /// rooms after them go on getting dearer, to as much as the pool.
+    /// What the next room costs in gems, by how many they have. A day's
+    /// practice done well is a gem or two (a strong day in Math, a golden day
+    /// or a boss in Vocab), so the second room is a couple of days, the next
+    /// few about a week each, and six rooms about thirty-six gems: the weeks to
+    /// the test. The dream rooms after them go on getting dearer.
     static func roomPrice(owned: Int) -> Int {
-        let prices = [0, 800, 1200, 1600, 2000, 2500, 3000, 3500, 4000]
+        let prices = [0, 3, 5, 7, 9, 12, 15, 18, 20, 22, 24, 25]
         return prices[min(max(owned, 0), prices.count - 1)]
     }
+
+    /// The pets that were sold for a room until 2026-11-29, and the gems each
+    /// cost: given back to whoever had bought one (`HouseState.returnPets`).
+    static let retiredPets: [String: Int] = [
+        "bedroom.pet.cat": 5, "bedroom.pet.dog": 5, "bedroom.pet.bunny": 4,
+        "living.pet.fox": 6, "living.pet.parrot": 6, "living.pet.monkey": 7,
+        "kitchen.pet.chick": 4, "kitchen.pet.pig": 6, "kitchen.pet.cow": 8,
+        "bathroom.pet.penguin": 6, "bathroom.pet.crab": 5, "bathroom.pet.beaver": 6,
+        "den.pet.koala": 7, "den.pet.panda": 8, "den.pet.tiger": 10,
+        "garden.pet.deer": 8, "garden.pet.bee": 4, "garden.pet.hog": 5,
+        "basement.pet.fish": 6, "basement.pet.caterpillar": 5,
+        "observatory.pet.polar": 10, "observatory.pet.giraffe": 10, "observatory.pet.lion": 12, "observatory.pet.elephant": 12,
+        "secret.pet.parrot": 6, "secret.pet.fox": 6, "secret.pet.monkey": 8,
+    ]
 
     static func room(_ id: String) -> HouseRoom? { byID[id] }
 
@@ -314,11 +334,6 @@ enum HouseCatalog {
             spot("bedroom", "earned", "Your shelf", .wall(left: false, 3.0, 2.3), [
                 ("shelf", "Your Shelf", "Fills up as you practise: a book for every 15 words you know by heart, a cup for every 5 days you reach your goal in Math.", 0, 0, .made("earned-shelf")),
             ]),
-            spot("bedroom", "pet", "Pet", .pet(2.9, 3.4), [
-                ("cat", "Cat", "Sits where you were about to.", 0, 5, .pet("animal-cat")),
-                ("dog", "Dog", "Pleased to see you. Every time. Even this time.", 0, 5, .pet("animal-dog")),
-                ("bunny", "Bunny", "Thinking about something. Don't ask.", 0, 4, .pet("animal-bunny")),
-            ]),
         ])
 
     private static let living = HouseRoom(
@@ -387,11 +402,6 @@ enum HouseCatalog {
             spot("living", "ceiling", "Ceiling", .ceiling(2.0, 2.0), [
                 ("lamp", "Ceiling Light", "On.", 40, 0, .kit("lampSquareCeiling")),
                 ("fan", "Ceiling Fan", "Turns slowly, the same way as your thoughts.", 110, 0, .kit("ceilingFan")),
-            ]),
-            spot("living", "pet", "Pet", .pet(2.7, 3.5), [
-                ("fox", "Fox", "Let itself in. Has a key now.", 0, 6, .pet("animal-fox")),
-                ("parrot", "Parrot", "Repeats things nobody has said yet.", 0, 6, .pet("animal-parrot")),
-                ("monkey", "Monkey", "Knows where the remote is. Won't tell.", 0, 7, .pet("animal-monkey")),
             ]),
         ])
 
@@ -462,11 +472,6 @@ enum HouseCatalog {
                 ("fish", "Painting of a Fish", "Caught by nobody in this house.", 55, 0, .art("fish", "bfe0f2", "e07a3c")),
                 ("hum", "Framed Humming", "A picture of the noise the fridge makes.", 0, 2, .art("hum", "101320", "7dff3a")),
             ]),
-            spot("kitchen", "pet", "Pet", .pet(2.3, 3.65), [
-                ("chick", "Chick", "Follows the nearest ankle.", 0, 4, .pet("animal-chick")),
-                ("pig", "Pig", "Clean. Tidy, even. Judges the kitchen.", 0, 6, .pet("animal-pig")),
-                ("cow", "Small Cow", "Indoors, and happier for it.", 0, 8, .pet("animal-cow")),
-            ]),
         ])
 
     private static let bathroom = HouseRoom(
@@ -516,11 +521,6 @@ enum HouseCatalog {
             spot("bathroom", "right", "Right wall", .wall(left: false, 0.7, 2.2), [
                 ("window", "Frosted Window", "Shapes go past it.", 50, 0, .window("frosted")),
                 ("port", "Porthole", "The sea is right there. It shouldn't be.", 0, 4, .window("sea")),
-            ]),
-            spot("bathroom", "pet", "Pet", .pet(1.9, 3.4), [
-                ("penguin", "Penguin", "Lives in the bath. Pays no rent.", 0, 6, .pet("animal-penguin")),
-                ("crab", "Crab", "Sideways everywhere. Never late.", 0, 5, .pet("animal-crab")),
-                ("beaver", "Beaver", "Has plans for the plumbing.", 0, 6, .pet("animal-beaver")),
             ]),
         ])
 
@@ -580,11 +580,6 @@ enum HouseCatalog {
                 ("pennant", "Pennants", "For a team that plays at night.", 40, 0, .art("pennants", "d6263a", "f5c542")),
                 ("neon", "Neon Sign", "It says OPEN. It's never said anything else.", 180, 0, .art("neon", "101320", "ff3fa4")),
             ]),
-            spot("den", "pet", "Pet", .pet(2.6, 3.65), [
-                ("koala", "Koala", "Asleep. Beat that.", 0, 7, .pet("animal-koala")),
-                ("panda", "Panda", "Came for the snacks, stayed for the snacks.", 0, 8, .pet("animal-panda")),
-                ("tiger", "Tiger", "A small one. He knows.", 0, 10, .pet("animal-tiger")),
-            ]),
         ])
 
     private static let garden = HouseRoom(
@@ -634,11 +629,6 @@ enum HouseCatalog {
                 ("lights", "String Lights", "Evening, on a wire.", 70, 0, .art("lights", "000000", "ffd27a")),
                 ("bunting", "Bunting", "For a party that's about to happen.", 50, 0, .art("pennants", "d6263a", "f5c542")),
             ]),
-            spot("garden", "pet", "Pet", .pet(1.9, 1.7), [
-                ("deer", "Deer", "Comes when it's quiet. Stays when it's not.", 0, 8, .pet("animal-deer")),
-                ("bee", "Large Bee", "Very large. Friendly. Busy.", 0, 4, .pet("animal-bee")),
-                ("hog", "Hedgehog", "Sharp on one side only.", 0, 5, .pet("animal-hog")),
-            ]),
         ])
 
     private static let basement = HouseRoom(
@@ -675,10 +665,6 @@ enum HouseCatalog {
             spot("basement", "corner", "Corner", .floor(3.5, 0.6, 0), [
                 ("tv", "Television, On", "Static, and a shape in the static.", 150, 0, .stack("cardboardBoxClosed", "televisionVintage")),
                 ("radio", "Radio", "Numbers, read slowly.", 90, 0, .stack("cardboardBoxClosed", "radio")),
-            ]),
-            spot("basement", "pet", "Pet", .pet(1.2, 3.4), [
-                ("fish", "Fish", "No water. Doesn't mind.", 0, 6, .pet("animal-fish")),
-                ("caterpillar", "Caterpillar", "Has been about to change for a long time.", 0, 5, .pet("animal-caterpillar")),
             ]),
         ])
 
@@ -718,12 +704,6 @@ enum HouseCatalog {
             spot("observatory", "corner", "Corner", .floor(0.5, 0.5, 0), [
                 ("globe", "Globe of Somewhere Else", "Seas where they shouldn't be.", 0, 4, .made("globe")),
                 ("books", "Star Atlases", "Stacked. The bottom one is warm.", 90, 0, .kit("bookcaseOpenLow")),
-            ]),
-            spot("observatory", "pet", "Pet", .pet(1.4, 3.5), [
-                ("polar", "Polar Bear", "Likes the cold up here.", 0, 10, .pet("animal-polar")),
-                ("giraffe", "Giraffe", "Nearest to the stars of anyone.", 0, 10, .pet("animal-giraffe")),
-                ("lion", "Lion", "Small, for now.", 0, 12, .pet("animal-lion")),
-                ("elephant", "Elephant", "Remembers what's behind the basement door.", 0, 12, .pet("animal-elephant")),
             ]),
         ])
 

@@ -1021,7 +1021,6 @@ extension HouseSpot {
         switch place {
         case .walls: return "paintbrush.fill"
         case .flooring: return "square.grid.2x2.fill"
-        case .pet: return "pawprint.fill"
         case .ceiling: return "lamp.ceiling.fill"
         case .rug: return id == "pond" ? "drop.fill" : "square.dashed"
         case .wall: return "photo.fill"

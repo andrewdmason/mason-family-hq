@@ -986,7 +986,7 @@ struct HouseHomeView: View {
         var theirs = HouseState()
         theirs.rooms = ["bedroom", "living", "kitchen"]
         theirs.settle()
-        for id in ["bedroom.bed.bunk", "bedroom.rug.space", "bedroom.desk.screen", "bedroom.left.shark", "bedroom.pet.dog", "bedroom.walls.sky",
+        for id in ["bedroom.bed.bunk", "bedroom.rug.space", "bedroom.desk.screen", "bedroom.left.shark", "bedroom.walls.sky",
                    "living.sofa.long", "living.tv.modern", "living.rug.zigzag", "living.armchair.relax", "kitchen.fridge.large", "kitchen.table.round",
                    "kitchen.food.cake", "kitchen.floor.diner-checks", "bedroom.wood.walnut", "bedroom.fabric.navy", "living.wood.white",
                    "living.fabric.mustard", "outside.roof.slate", "outside.walls.brick", "outside.door.yellow", "outside.top.chimney",
@@ -1077,10 +1077,6 @@ struct HouseSpotChoices: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                // A pet that's theirs can be called something.
-                if case .pet = spot.place, let pet = placed, house.state.owns(pet) {
-                    HousePetName(key: HouseCatalog.key(room.id, spot.id), kind: pet.name).id(pet.id)
-                }
                 ForEach(spot.items) { item in row(item) }
                 if spot.starter == nil, placed != nil {
                     Button("Take it out") {
@@ -1154,34 +1150,6 @@ struct HouseSpotChoices: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// What a pet's called: typed once, kept with the house, and shown over it when it's tapped.
-struct HousePetName: View {
-    let key: String
-    /// What it is ("Cat"), for before it has a name.
-    let kind: String
-    @State private var name = ""
-    @FocusState private var typing: Bool
-    private let house = HouseStore.shared
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "pawprint.fill").foregroundStyle(TuttlesLook.accent)
-            TextField("Name your \(kind.lowercased())", text: $name)
-                .font(.system(.headline, design: .rounded).weight(.heavy))
-                .capitalizesWords()
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .focused($typing)
-                .onSubmit { house.name(pet: key, name) }
-                .onChange(of: typing) { if !typing { house.name(pet: key, name) } }
-                .accessibilityIdentifier("house.pet.name")
-        }
-        .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 18))
-        .onAppear { name = house.state.names[key] ?? "" }
     }
 }
 
@@ -1307,9 +1275,9 @@ struct HouseRoomSheet: View {
             picked(room)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: room.gems > 0 ? "diamond.fill" : yard ? "leaf.fill" : "house.fill")
+                Image(systemName: yard ? "leaf.fill" : "house.fill")
                     .font(.title2)
-                    .foregroundStyle(room.gems > 0 ? Color.cyan : yard ? Color.green : TuttlesLook.accent)
+                    .foregroundStyle(yard ? Color.green : TuttlesLook.accent)
                     .frame(width: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(room.name).font(.system(.headline, design: .rounded).weight(.heavy))

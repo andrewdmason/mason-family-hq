@@ -13,7 +13,7 @@ final class HouseTests: XCTestCase {
         var ids = Set<String>()
         for room in rooms {
             XCTAssertEqual(Set(room.spots.map(\.id)).count, room.spots.count, room.id)
-            XCTAssertGreaterThanOrEqual(room.spots.count, 9, room.id)
+            XCTAssertGreaterThanOrEqual(room.spots.count, 8, room.id)
             // Walls and a floor always have something on them.
             XCTAssertNotNil(room.spot("walls")?.starter, room.id)
             XCTAssertNotNil(room.spot("floor")?.starter, room.id)
@@ -25,7 +25,8 @@ final class HouseTests: XCTestCase {
                     // Coins or gems, never both.
                     XCTAssertFalse(item.coins > 0 && item.gems > 0, item.id)
                     XCTAssertEqual(HouseCatalog.item(item.id), item)
-                    if case .pet = item.look { XCTAssertGreaterThan(item.gems, 0, "pets are for gems: \(item.id)") }
+                    // (No pets to buy: Charlie and Pippy are the family's.)
+                    XCTAssertFalse(item.id.contains(".pet."), item.id)
                 }
             }
         }
@@ -49,7 +50,6 @@ final class HouseTests: XCTestCase {
             case .model(let folder, let name, _): wanted.insert("\(folder)/\(name)")
             case .food(let name): wanted.insert("food/\(name)")
             case .tree(let name): wanted.insert("city/\(name)")
-            case .pet(let name): wanted.insert("pets/\(name)")
             default: break
             }
         } } }
@@ -105,10 +105,10 @@ final class HouseTests: XCTestCase {
         XCTAssertFalse(state.place(living.spots[2].items[0], in: living.spots[2], of: living.id))
 
         // A gem thing takes gems, not coins.
-        let pet = try XCTUnwrap(room.spot("pet")), cat = pet.items[0]
-        XCTAssertFalse(state.place(cat, in: pet, of: room.id))
-        state.add(coins: 0, gems: cat.gems, from: "vocab", day: "d")
-        XCTAssertTrue(state.place(cat, in: pet, of: room.id))
+        let wall = try XCTUnwrap(room.spot("right")), night = try XCTUnwrap(wall.items.first { $0.gems > 0 })
+        XCTAssertFalse(state.place(night, in: wall, of: room.id))
+        state.add(coins: 0, gems: night.gems, from: "vocab", day: "d")
+        XCTAssertTrue(state.place(night, in: wall, of: room.id))
         XCTAssertEqual(state.gems, 0)
         XCTAssertEqual(state.coins, left)
 
@@ -125,41 +125,85 @@ final class HouseTests: XCTestCase {
         var state = HouseState()
         let living = try XCTUnwrap(HouseCatalog.room("living")), kitchen = try XCTUnwrap(HouseCatalog.room("kitchen"))
         let basement = try XCTUnwrap(HouseCatalog.room("basement"))
-        XCTAssertEqual(state.price(of: living).coins, 800)
+        // Rooms are bought with gems, and no number of coins will do.
+        XCTAssertEqual(state.price(of: living).gems, 3)
+        XCTAssertEqual(state.price(of: living).coins, 0)
+        state.add(coins: 50_000, gems: 0, from: "math", day: "d")
         XCTAssertFalse(state.unlock(living))
-        state.add(coins: 2000, gems: 8, from: "math", day: "d")
+        state.add(coins: 0, gems: 16, from: "math", day: "d")
         XCTAssertTrue(state.unlock(living))
-        XCTAssertEqual(state.coins, 1200)
+        XCTAssertEqual(state.gems, 13)
+        XCTAssertEqual(state.coins, 50_000)
         // Whichever they choose next is the second room's price.
-        XCTAssertEqual(state.price(of: kitchen).coins, 1200)
-        // A gem room is gems, and doesn't make the coin rooms dearer.
+        XCTAssertEqual(state.price(of: kitchen).gems, 5)
+        // A room with a price of its own doesn't make the others dearer.
         XCTAssertEqual(state.price(of: basement).gems, 8)
         XCTAssertTrue(state.unlock(basement))
-        XCTAssertEqual(state.gems, 0)
-        XCTAssertEqual(state.price(of: kitchen).coins, 1200)
+        XCTAssertEqual(state.gems, 5)
+        XCTAssertEqual(state.price(of: kitchen).gems, 5)
         XCTAssertTrue(state.unlock(kitchen))
-        XCTAssertEqual(state.coins, 0)
+        XCTAssertEqual(state.gems, 0)
         XCTAssertEqual(state.rooms, ["bedroom", "living", "basement", "kitchen"])
         XCTAssertTrue(state.unlock(kitchen), "already theirs")
-        XCTAssertEqual(state.coins, 0)
+        XCTAssertEqual(state.gems, 0)
+        // A thing for the yard is still coins.
+        let deck = try XCTUnwrap(HouseCatalog.room("deck"))
+        XCTAssertEqual(state.price(of: deck).gems, 0)
+        XCTAssertGreaterThan(state.price(of: deck).coins, 0)
     }
 
-    /// The prices against what a day pays: about 300 coins for both games'
-    /// goals done well, and the test six and a half weeks off (2026-11-26).
+    func testPetsThatWereBoughtAreGivenBackInGems() throws {
+        // A house from before: a cat in the bedroom and a fox in the living room, both named.
+        var state = HouseState()
+        state.rooms = ["bedroom", "living"]
+        state.settle()
+        state.gems = 2
+        state.gemsEarned = 13
+        state.owned = ["bedroom.pet.cat", "living.pet.fox", "bedroom.rug.space"]
+        state.placed = ["bedroom.pet": "bedroom.pet.cat", "living.pet": "living.pet.fox", "bedroom.rug": "bedroom.rug.space"]
+        state.names = ["bedroom.pet": "Biscuit"]
+        XCTAssertEqual(state.returnPets(), 11)
+        XCTAssertEqual(state.gems, 13)
+        XCTAssertEqual(state.gemsEarned, 13, "given back, not won again")
+        XCTAssertEqual(state.owned, ["bedroom.rug.space"])
+        XCTAssertEqual(state.placed, ["bedroom.rug": "bedroom.rug.space"])
+        // Only the once, however often it's asked: on this device, or done again on top of another's.
+        XCTAssertNil(state.returnPets())
+        state.apply(.petsBack)
+        XCTAssertEqual(state.gems, 13)
+        // And the gems to build with: once for every house, the ones from before too.
+        XCTAssertTrue(state.giveGems(day: "d"))
+        XCTAssertFalse(state.giveGems(day: "d"))
+        XCTAssertEqual(state.gems, 13 + HouseState.startingGems)
+        // Nothing in the catalogue is a pet, and nothing kept in a house points at one.
+        for room in HouseCatalog.everything { XCTAssertNil(room.spot("pet"), room.id) }
+        let back = try JSONDecoder().decode(HouseState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(back, state)
+    }
+
+    /// The prices against what a day pays: about 300 coins and a gem or two
+    /// for both games' goals done well, and the test six weeks off (2026-11-29).
     func testThePricesSuitWhatADayPays() {
         let day = 300
-        let coinRooms = HouseCatalog.rooms.filter { $0.gems == 0 }
-        // A room is about a week, each dearer than the last.
-        let prices = (1..<coinRooms.count).map { HouseCatalog.roomPrice(owned: $0) }
+        let ladder = HouseCatalog.rooms.filter { $0.gems == 0 }
+        // A room is gems: a few days for the second, about a week each after, each dearer than the last.
+        let prices = (1..<ladder.count).map { HouseCatalog.roomPrice(owned: $0) }
         XCTAssertEqual(prices, prices.sorted())
-        XCTAssertTrue(prices.prefix(5).allSatisfy { (day * 2...day * 9).contains($0) }, "\(prices)")
-        // The dream rooms after them go on getting dearer, but never past the dearest thing in the yard.
+        XCTAssertEqual(Set(prices).count, prices.count, "no two the same: \(prices)")
+        XCTAssertTrue(prices.prefix(5).allSatisfy { (2...14).contains($0) }, "\(prices)")
         XCTAssertLessThan(prices[4], prices[5], "the sixth room costs more than the fifth")
-        XCTAssertLessThanOrEqual(prices.max() ?? 0, HouseCatalog.yard.map(\.coins).max() ?? 0)
-        // Something to buy every day, in every room. (The days are counted over the first six rooms, which
-        // are what the weeks to the test are for; the rooms after them and the yard are for after it.)
+        // A good day is a gem (Math's strong day) and now and then another (a boss, a golden day): about
+        // nine a week. Six rooms is most of the weeks to the test, for a kid who misses few days.
+        let rooms = prices.prefix(5).reduce(0, +)
+        XCTAssertTrue((30...42).contains(rooms), "\(rooms) gems for six rooms")
+        // The three odd rooms are dearer than the room most would be buying when they can first afford one.
+        XCTAssertTrue(HouseCatalog.rooms.filter { $0.gems > 0 }.allSatisfy { $0.gems >= prices[2] })
+        // The gems every house starts with are the second room's.
+        XCTAssertEqual(HouseState.startingGems, prices[0])
+        // Coins furnish. Something to buy every day, in every room. (The days are counted over the first
+        // six rooms, which are what the weeks to the test are for; the rest and the yard are for after it.)
         var cheapest = 0, best = 0
-        for (n, room) in coinRooms.enumerated() {
+        for (n, room) in ladder.enumerated() {
             for spot in room.spots {
                 let coins = spot.items.filter { $0.coins > 0 }.map(\.coins)
                 guard let low = coins.min(), let high = coins.max() else { continue }
@@ -167,12 +211,12 @@ final class HouseTests: XCTestCase {
                 if n < 6 { cheapest += low; best += high }
             }
         }
-        // Six rooms with something in every spot is most of the days to the
-        // test, for a kid who never misses one; the best of everything is
-        // more than there are, so there's always something out of reach.
-        let rooms = prices.prefix(5).reduce(0, +)
-        XCTAssertTrue((34...46).contains((rooms + cheapest) / day), "\((rooms + cheapest) / day) days")
-        XCTAssertTrue((50...66).contains((rooms + best) / day), "\((rooms + best) / day) days")
+        // Six rooms with something in every spot is a week or two of coins; the best of everything in
+        // them is most of the days to the test, and the yard (the pool, the ball field) is more again,
+        // so there's always something out of reach.
+        XCTAssertTrue((6...20).contains(cheapest / day), "\(cheapest / day) days")
+        XCTAssertTrue((22...40).contains(best / day), "\(best / day) days")
+        XCTAssertGreaterThan(HouseCatalog.yard.map(\.coins).reduce(0, +) / day, 40)
 
         // Vocab's ten minutes (four chests, mostly silver and gold) against Math's day: rough parity.
         let vocab = 2 * VocabPay.bonus(.silver) + 2 * VocabPay.bonus(.gold)
@@ -298,6 +342,7 @@ final class HouseTests: XCTestCase {
     func testPuttingRoomsWhereTheyLike() throws {
         var state = HouseState()
         state.coins = 5_000
+        state.gems = 60
         // A new house: the hall, and the bedroom off it. The hall's theirs without being one of their rooms.
         XCTAssertEqual(state.rooms, ["bedroom"])
         XCTAssertEqual(Set(state.layout.keys), ["hall", "bedroom"])
@@ -310,10 +355,11 @@ final class HouseTests: XCTestCase {
         XCTAssertNil(state.problem(putting: "living", at: first))
         XCTAssertNotNil(state.problem(putting: "living", at: state.plot(of: "bedroom")!))
         XCTAssertFalse(state.unlock(living, at: state.plot(of: "bedroom")!))
-        XCTAssertEqual(state.coins, 5_000, "nothing's paid for a room that couldn't go there")
+        XCTAssertEqual(state.gems, 60, "nothing's paid for a room that couldn't go there")
         XCTAssertTrue(state.unlock(living, at: first))
         XCTAssertEqual(state.plot(of: "living"), first)
-        XCTAssertEqual(state.coins, 5_000 - 800)
+        XCTAssertEqual(state.gems, 60 - 3)
+        XCTAssertEqual(state.coins, 5_000)
         // Moved, free, to where it still has a door; not to where it wouldn't.
         XCTAssertFalse(state.move("living", to: HousePlot(0, 10)))
         XCTAssertEqual(state.plot(of: "living"), first)
@@ -322,7 +368,7 @@ final class HouseTests: XCTestCase {
             XCTAssertTrue(state.move("living", to: turned))
             XCTAssertEqual(state.plot(of: "living"), turned)
         }
-        XCTAssertEqual(state.coins, 5_000 - 800)
+        XCTAssertEqual(state.gems, 60 - 3)
         // A room upstairs brings the landing with it, over the hall.
         let den = try XCTUnwrap(HouseCatalog.room("den"))
         XCTAssertTrue(state.move("living", to: HouseLayout.home["living"]!))
@@ -577,6 +623,7 @@ final class HouseTests: XCTestCase {
     func testARoomInHandGoesWhereItCanAndSaysWhyItCant() throws {
         var state = HouseState()
         state.coins = 5_000
+        state.gems = 60
         let stage = HouseStage()
         stage.setAspect(0.46)
         stage.setDecorating(true)
@@ -680,10 +727,9 @@ final class HouseTests: XCTestCase {
         XCTAssertTrue(state.rooms.allSatisfy { !HouseLayout.yard($0) && HouseCatalog.room($0)?.gems == 0 })
         XCTAssertNil(HouseLayout.problem(state.layout, field: state.field))
         for room in state.rooms { XCTAssertEqual(state.plot(of: room), HouseLayout.home[room], room) }
-        // Furnished: something in every spot but the pet's. And plainly: the cheapest there is for each,
+        // Furnished: something in every spot. And plainly: the cheapest there is for each,
         // nothing for gems, nothing built in code to be shown off, but for the big bed.
         for id in state.rooms { for spot in HouseCatalog.room(id)?.spots ?? [] {
-            if case .pet = spot.place { XCTAssertNil(state.item(in: spot, of: id), "\(id) has a pet"); continue }
             let item = state.item(in: spot, of: id)
             XCTAssertNotNil(item, "nothing in \(id).\(spot.id)")
             guard let item, !item.free, item.id != "bedroom.bed.double" else { continue }

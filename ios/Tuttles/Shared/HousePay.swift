@@ -1,7 +1,8 @@
 import Foundation
 
 // What the games pay. Coins and gems are spent on the house (Shared/House):
-// one purse for Vocab and Math. Coins are for things done well, never for time
+// one purse for Vocab and Math. Gems buy its rooms and coins what goes in
+// them (Andrew, 2026-11-29; HouseCatalog.roomPrice). Coins are for things done well, never for time
 // spent, and the numbers are small (Andrew, 2026-11-26: "divide everything by
 // 10"). A good day of both games is about 300 coins: Vocab's ten minutes are
 // about four chests, 120 or so; Math's day of runs about 1,700 stars, 170 coins.

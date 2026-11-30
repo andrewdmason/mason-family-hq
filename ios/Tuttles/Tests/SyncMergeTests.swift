@@ -10,7 +10,7 @@ final class SyncMergeTests: XCTestCase {
     private func base() -> HouseState {
         var state = HouseState()
         state.giveStart(day: "2026-11-29")
-        state.add(coins: 5000, gems: 3, from: "math", day: "2026-11-29")
+        state.add(coins: 5000, gems: 20, from: "math", day: "2026-11-29")
         return state
     }
 
@@ -42,7 +42,8 @@ final class SyncMergeTests: XCTestCase {
         var merged = phone
         play(&merged, macOps)
 
-        XCTAssertEqual(merged.coins, base().coins + 40 + 60 - base().price(of: room).coins - thing.coins)
+        XCTAssertEqual(merged.coins, base().coins + 40 + 60 - thing.coins)
+        XCTAssertEqual(merged.gems, base().gems - base().price(of: room).gems)
         XCTAssertTrue(merged.paid.contains("chest:phone") && merged.paid.contains("chest:mac"))
         XCTAssertTrue(merged.rooms.contains(room.id))
         XCTAssertTrue(merged.owned.contains(thing.id))

@@ -502,7 +502,7 @@ enum HouseLayout {
                 case .against(let left, let along):
                     if left { west.formUnion(span(along * s.stretch.z - 1, along * s.stretch.z + 1, s.depth)) }
                     else { north.formUnion(span(along * s.stretch.x - 1, along * s.stretch.x + 1, s.width)) }
-                case .floor(let x, let z, _), .pet(let x, let z):
+                case .floor(let x, let z, _):
                     let (px, pz) = (x * s.stretch.x, z * s.stretch.z)
                     if pz < 1.1 { north.formUnion(span(px - 0.6, px + 0.6, s.width)) }
                     if px < 1.1 { west.formUnion(span(pz - 0.6, pz + 0.6, s.depth)) }

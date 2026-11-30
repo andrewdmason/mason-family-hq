@@ -837,7 +837,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
 
     // MARK: Taps
 
-    /// A thing's been tapped: it jumps, and whoever's nearest comes over to it. A pet says its name.
+    /// A thing's been tapped: it jumps, and whoever's nearest comes over to it.
     func poke(_ kid: String, _ room: String, _ spot: String) {
         let key = HouseCatalog.key(room, spot)
         guard let b = built[kid], let thing = b.node.childNode(withName: "thing:\(key)", recursively: true), thing.action(forKey: "poke") == nil else { return }
@@ -845,11 +845,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         hop.timingMode = .easeOut
         let wiggle = SCNAction.sequence([.rotateBy(x: 0, y: 0.18, z: 0, duration: 0.08), .rotateBy(x: 0, y: -0.36, z: 0, duration: 0.12), .rotateBy(x: 0, y: 0.18, z: 0, duration: 0.08)])
         thing.runAction(.group([hop, wiggle]), forKey: "poke")
-        if let found = HouseCatalog.room(room), let at = found.spot(spot), let item = b.shown.state.item(in: at, of: room), case .pet = item.look {
-            life.tag(b.shown.state.names[key] ?? item.name, over: thing, high: 1.1)
-        } else {
-            life.call(to: room, spot: spot)
-        }
+        life.call(to: room, spot: spot)
     }
 
     /// Where on a level of the town a point of the screen is.
