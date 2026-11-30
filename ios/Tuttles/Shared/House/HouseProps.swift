@@ -733,20 +733,34 @@ enum HouseProps {
     static func door(_ hex: String, round: Bool = false) -> SCNNode {
         let n = SCNNode()
         let frame = MathMat.color("f6f1e4"), knob = MathMat.color("f5c542", glow: 0.3)
+        // The door itself hangs from its left edge ("leaf"), so it can swing open in its frame (HouseBuilt.swing).
+        let leaf = SCNNode()
+        leaf.name = "leaf"
         if round {
-            let ring = MathShape.cylinder(1.12, 0.1, frame, segments: 28)
-            ring.eulerAngles.x = SCNFloat(Float.pi / 2)
-            n.add(ring, 0, 1.12, 0)
-            let leaf = MathShape.cylinder(0.98, 0.1, MathMat.color(hex), segments: 28)
-            leaf.eulerAngles.x = SCNFloat(Float.pi / 2)
-            n.add(leaf, 0, 1.12, 0.03)
+            // (A round door's frame is a ring, with a hole through it for the door.)
+            let ring = SCNTube(innerRadius: 0.98, outerRadius: 1.12, height: 0.1)
+            ring.radialSegmentCount = 28
+            ring.materials = [frame]
+            let rim = SCNNode(geometry: ring)
+            rim.eulerAngles.x = SCNFloat(Float.pi / 2)
+            n.add(rim, 0, 1.12, 0)
+            let half: Float = 0.98
+            leaf.simdPosition = SIMD3(-half, 0, 0)
+            let disc = MathShape.cylinder(half, 0.1, MathMat.color(hex), segments: 28)
+            disc.eulerAngles.x = SCNFloat(Float.pi / 2)
+            leaf.add(disc, half, 1.12, 0.03)
             // The knob's in the middle, as it should be.
-            n.add(MathShape.sphere(0.09, knob, segments: 10), 0, 1.12, 0.1)
+            leaf.add(MathShape.sphere(0.09, knob, segments: 10), half, 1.12, 0.1)
         } else {
-            n.add(MathShape.box(1.3, 2.3, 0.1, frame), 0, 1.15, 0)
-            n.add(MathShape.box(1.1, 2.15, 0.1, MathMat.color(hex)), 0, 1.08, 0.03)
-            n.add(MathShape.sphere(0.06, knob, segments: 10), 0.38, 1.05, 0.1)
+            // Its frame: two posts and a head, with the doorway open between them.
+            for x: Float in [-0.6, 0.6] { n.add(MathShape.box(0.1, 2.3, 0.1, frame), x, 1.15, 0) }
+            n.add(MathShape.box(1.3, 0.15, 0.1, frame), 0, 2.225, 0)
+            let half: Float = 0.55
+            leaf.simdPosition = SIMD3(-half, 0, 0)
+            leaf.add(MathShape.box(1.1, 2.15, 0.1, MathMat.color(hex)), half, 1.08, 0.03)
+            leaf.add(MathShape.sphere(0.06, knob, segments: 10), half + 0.38, 1.05, 0.1)
         }
+        n.addChildNode(leaf)
         return n
     }
 

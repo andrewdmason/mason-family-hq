@@ -117,6 +117,49 @@ final class HouseWalkTests: XCTestCase {
         XCTAssertGreaterThan(HouseTown.ground.posts.count, 50)
     }
 
+    func testDoorsOpenForWhoeverComesAndShutBehindThem() throws {
+        let built = HouseBuilt(HouseShown(kid: "h", name: "H", mine: true, state: home(), look: .oscar), on: HouseTown.oscar, sky: .noon)
+        // The front door and one for every doorway between rooms, each shut to start with.
+        let ground = try XCTUnwrap(built.plan.floor(0))
+        let ways = built.plan.numbers.reduce(0) { n, f in
+            n + (built.plan.floor(f)?.openings.values.filter { if case .door = $0 { return true }; return false }.count ?? 0)
+        }
+        XCTAssertEqual(built.doors.count, ways)
+        XCTAssertGreaterThanOrEqual(ground.openings.count, 3)
+        XCTAssertTrue(built.doors.allSatisfy { $0.turn == 0 && $0.goal == 0 })
+        let step = try XCTUnwrap(built.step)
+        let outside = SIMD2(step.outside.x, step.outside.z), inside = SIMD2(step.inside.x, step.inside.z)
+        let front = try XCTUnwrap(built.doors.min { simd_distance($0.at, outside) < simd_distance($1.at, outside) })
+        // Stood on the step, it's still shut; a pace nearer and it opens for them, and they hear it.
+        XCTAssertEqual(built.swing(0.1, player: (outside, 0), others: []).opened, 0)
+        XCTAssertEqual(front.goal, 0)
+        let nearer = front.at + simd_normalize(outside - front.at) * 0.9
+        XCTAssertEqual(built.swing(0.1, player: (nearer, 0), others: []).opened, 1)
+        let outward = front.goal
+        XCTAssertNotEqual(outward, 0)
+        for _ in 0..<30 { XCTAssertEqual(built.swing(0.1, player: (nearer, 0), others: []).opened, 0, "it only opens the once") }
+        XCTAssertEqual(front.turn, outward, accuracy: 0.02)
+        XCTAssertEqual(front.leaf.simdEulerAngles.y, front.shut + outward, accuracy: 0.02)
+        // Nobody else's door has moved; and somebody upstairs doesn't open one downstairs.
+        XCTAssertTrue(built.doors.filter { $0 !== front }.allSatisfy { $0.goal == 0 })
+        // Gone on through and away, it shuts behind them, and they hear that too.
+        let through = front.at + simd_normalize(inside - front.at) * 2.2
+        XCTAssertEqual(built.swing(0.1, player: (through, 0), others: []).shut, 1)
+        for _ in 0..<30 { _ = built.swing(0.1, player: (through, 0), others: []) }
+        XCTAssertEqual(front.turn, 0, accuracy: 0.02)
+        // Come at from the other side, it swings the other way: always away from whoever's coming.
+        let within = front.at + simd_normalize(inside - front.at) * 0.9
+        _ = built.swing(0.1, player: (within, 0), others: [])
+        XCTAssertEqual(front.goal, -outward)
+        _ = built.swing(0.1, player: (through, 0), others: [])
+        // It opens for somebody else too (one of the family pottering about), but that isn't heard.
+        XCTAssertEqual(built.swing(0.1, player: nil, others: [(nearer, 0)]).opened, 0)
+        XCTAssertNotEqual(front.goal, 0)
+        _ = built.swing(0.1, player: nil, others: [])
+        XCTAssertEqual(built.swing(0.1, player: (nearer, 1), others: []).opened, 0, "from upstairs")
+        XCTAssertEqual(front.goal, 0)
+    }
+
     func testWalkingInTheFrontDoorUpTheStairsAndSittingDown() throws {
         let me = open()
         let mine = home()
@@ -687,10 +730,18 @@ final class HouseWalkTests: XCTestCase {
         // (Dad, in the demo's town, has found a butterfly and reached the Math goal a few times.)
         XCTAssertNotNil(stage.prop("plinth:find:butterfly:true"))
         XCTAssertNotNil(stage.prop("plinth:math5:true"))
+        // Out of doors the museum has its beams and pediment; with them inside it, those are away, so they can be seen.
+        let roof = try XCTUnwrap(stage.prop("museum")?.childNode(withName: HouseTownProps.museumRoof, recursively: false))
+        XCTAssertFalse(roof.isHidden)
+        XCTAssertFalse(stage.museumOpen)
         use(walkabout, "plinth:words15")
+        XCTAssertTrue(stage.museumOpen)
         XCTAssertEqual(walkabout.said?.footnote, "Done by Sebastian.")
         use(walkabout, "plinth:words50")
         XCTAssertTrue(walkabout.said?.text.contains("50 words") ?? false)
+        stage.warp(to: HouseTown.Place.museum.at + SIMD2(0, 3))
+        pump(stage, 0.1)
+        XCTAssertFalse(stage.museumOpen, "out on the pavement, the roof's back")
         // Every project has somewhere to go, and what it's made of is in the app.
         for project in HouseProjects.all {
             XCTAssertNotNil(HouseTownProps.made(project.model), project.id)

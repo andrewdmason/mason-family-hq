@@ -99,6 +99,8 @@ enum HouseTownProps {
 
     /// The museum: how much ground it takes (metres across, metres deep).
     static let museumSize = SIMD2<Float>(18, 11)
+    /// What the museum's overhead part is called, within it: hidden while somebody's inside.
+    static let museumRoof = "roof"
     /// How high its floor is above the ground outside: whoever's inside walks on it, and the plinths stand on it.
     static let museumFloor: Float = 0.45
     /// Where its plinths stand inside it, in the museum's own space (origin: the middle of its front
@@ -1901,7 +1903,9 @@ enum HouseTownProps {
     /// seen from above. The side walls are solid to a little over head height and open above
     /// that, for the same reason.
     private static func museum() -> SCNNode {
-        let n = SCNNode()
+        // `n` is what's always there; `r`, everything overhead and what holds it up (the beams, the pediment,
+        // the columns, the tops of the side walls), which is taken away while somebody's inside so they can be seen.
+        let n = SCNNode(), r = SCNNode()
         let stone = c("efe6d0"), pale = c("f8f3e6"), shade = c("d8cdb4"), dark = c("c4b79c"), timber = c("a8703f")
         let wide = museumSize.x, deep = museumSize.y, half = wide / 2, floor = museumFloor
         let wall: Float = 4.1, top = floor + wall, low: Float = 2.0, front: Float = -1.3
@@ -1935,8 +1939,8 @@ enum HouseTownProps {
             n.add(MathShape.box(0.4, low, sideRun, stone), x, floor + low / 2, z)
             n.add(MathShape.box(0.52, 0.1, sideRun, pale), x, floor + low + 0.05, z)
             n.add(MathShape.box(0.08, 0.35, sideRun, dark), s * (half - 0.44), floor + 0.175, z)
-            for pz: Float in [-8.4, -6.2, -4.0] { n.add(MathShape.box(0.4, wall - low - 0.45, 0.4, stone), x, floor + low + 0.1 + (wall - low - 0.45) / 2, pz) }
-            n.add(MathShape.box(0.4, 0.35, sideRun, stone), x, top - 0.175, z)
+            for pz: Float in [-8.4, -6.2, -4.0] { r.add(MathShape.box(0.4, wall - low - 0.45, 0.4, stone), x, floor + low + 0.1 + (wall - low - 0.45) / 2, pz) }
+            r.add(MathShape.box(0.4, 0.35, sideRun, stone), x, top - 0.175, z)
             n.add(MathShape.box(0.56, wall, 0.9, stone), s * (half - 0.28), floor + wall / 2, front)
             n.add(MathShape.box(0.66, 0.14, 1.0, pale), s * (half - 0.28), floor + 0.07, front)
             n.add(MathShape.box(0.66, 0.24, 1.0, pale), s * (half - 0.28), top - 0.12, front)
@@ -1947,29 +1951,30 @@ enum HouseTownProps {
             let x = (Float(i) - 2.5) * 2.5
             n.add(MathShape.box(0.8, 0.14, 0.8, pale), x, floor + 0.07, front)
             n.add(MathShape.cylinder(0.36, 0.1, pale, segments: 16), x, floor + 0.19, front)
-            n.add(cone(0.31, 0.26, 3.5, flutes, segments: 16), x, floor + 1.99, front)
-            n.add(cone(0.27, 0.36, 0.12, pale, segments: 16), x, floor + 3.8, front)
-            n.add(MathShape.box(0.78, 0.24, 0.78, pale), x, floor + 3.98, front)
+            // (The shaft and its capital go with what's overhead: only the foot of each column stays, to walk round.)
+            r.add(cone(0.31, 0.26, 3.5, flutes, segments: 16), x, floor + 1.99, front)
+            r.add(cone(0.27, 0.36, 0.12, pale, segments: 16), x, floor + 3.8, front)
+            r.add(MathShape.box(0.78, 0.24, 0.78, pale), x, floor + 3.98, front)
         }
         // What they hold up: the beam, a ledge, and the pediment. The pediment's only its outline
         // (a solid one hides half the floor from where the town's looked at), with the museum's
         // name on a board across the foot of it and a post up to the point.
-        n.add(MathShape.box(wide, 0.45, 0.8, stone), 0, top + 0.225, front)
-        n.add(MathShape.box(wide + 0.3, 0.12, 1.0, pale), 0, top + 0.51, front)
+        r.add(MathShape.box(wide, 0.45, 0.8, stone), 0, top + 0.225, front)
+        r.add(MathShape.box(wide + 0.3, 0.12, 1.0, pale), 0, top + 0.51, front)
         let base = top + 0.57, rise: Float = 2.1
-        for s: Float in [-1, 1] { beam(n, V(s * (half + 0.15), base + 0.1, front), V(0, base + rise, front), 0.6, 0.34, pale) }
-        n.add(MathShape.box(0.5, 0.42, 0.66, pale), 0, base + rise - 0.02, front)
-        n.add(MathShape.box(0.32, rise - 1.2, 0.5, stone), 0, base + 1.0 + (rise - 1.2) / 2, front)
+        for s: Float in [-1, 1] { beam(r, V(s * (half + 0.15), base + 0.1, front), V(0, base + rise, front), 0.6, 0.34, pale) }
+        r.add(MathShape.box(0.5, 0.42, 0.66, pale), 0, base + rise - 0.02, front)
+        r.add(MathShape.box(0.32, rise - 1.2, 0.5, stone), 0, base + 1.0 + (rise - 1.2) / 2, front)
         let name = MathMat.sign("MUSEUM", ink: "4a3a28", paper: "f8f3e6", width: 1024, height: 140, border: "b9ad92", font: "Copperplate-Bold")
-        n.add(MathShape.box(7.2, 1.04, 0.36, shade), 0, base + 0.52, front)
-        n.add(MathShape.card(6.9, 0.94, name), 0, base + 0.52, front + 0.185)
+        r.add(MathShape.box(7.2, 1.04, 0.36, shade), 0, base + 0.52, front)
+        r.add(MathShape.card(6.9, 0.94, name), 0, base + 0.52, front + 0.185)
         // The roof's only its beams: one back from each column, and three across them.
         let beamsFrom = front - 0.4, beamsTo = -deep + 0.4
         for i in 0..<6 {
             let x = (Float(i) - 2.5) * 2.5
-            n.add(MathShape.box(0.26, 0.38, beamsFrom - beamsTo, timber), x, top + 0.19, (beamsFrom + beamsTo) / 2)
+            r.add(MathShape.box(0.26, 0.38, beamsFrom - beamsTo, timber), x, top + 0.19, (beamsFrom + beamsTo) / 2)
         }
-        for z: Float in [-8.4, -6.2, -4.0] { n.add(MathShape.box(wide - 0.3, 0.2, 0.2, timber), 0, top + 0.48, z) }
+        for z: Float in [-8.4, -6.2, -4.0] { r.add(MathShape.box(wide - 0.3, 0.2, 0.2, timber), 0, top + 0.48, z) }
         // A banner for each hall, hung from a rod on the back wall.
         for hall in hallInk {
             let cloth = c(hall.hex), gold = c("f5c542", glow: 0.15)
@@ -1983,7 +1988,12 @@ enum HouseTownProps {
             let word = MathMat.sign(hall.word, ink: "ffffff", paper: hall.hex, size: 168, width: 1024, height: 256, font: "Copperplate-Bold")
             n.add(MathShape.card(3.9, 0.975, word), hall.x, hang - 0.62, z + 0.025)
         }
-        return fused(n)
+        let whole = SCNNode()
+        whole.addChildNode(fused(n))
+        let roof = fused(r)
+        roof.name = museumRoof
+        whole.addChildNode(roof)
+        return whole
     }
 
     /// A stone plinth 0.55 square and 0.8 high, with a brass plate on its front.

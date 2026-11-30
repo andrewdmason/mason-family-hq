@@ -101,6 +101,61 @@ final class HouseBuilt {
     /// Whoever of them is out, walking about the town (HouseWalk.swift): not stood on the step.
     private var out: Set<Int> = []
 
+    /// A door that swings: the front door in its frame, or one between two rooms.
+    final class Door {
+        /// What turns, about its hinge.
+        let leaf: SCNNode
+        let floor: Int
+        /// The middle of the doorway, on the lot.
+        let at: SIMD2<Float>
+        /// How it's turned when it's shut.
+        let shut: Float
+        /// How far it's swung, and how far it's swinging to: a quarter turn and a bit, one way or the other.
+        var turn: Float = 0
+        var goal: Float = 0
+
+        init(leaf: SCNNode, floor: Int, at: SIMD2<Float>) {
+            (self.leaf, self.floor, self.at, shut) = (leaf, floor, at, leaf.simdEulerAngles.y)
+        }
+    }
+
+    private(set) var doors: [Door] = []
+    /// How near somebody has to come for a door to open, and how far they have to go for it to shut again.
+    /// (Somebody stood on the front step, a little over a metre out, hasn't come up to the door yet.)
+    static let doorOpens: Float = 1.15, doorShuts: Float = 1.6
+
+    /// A moment of the doors' swinging. Each opens for anyone who comes up to it, away from them, and shuts
+    /// behind whoever's gone. `player` is whoever's playing here, the others everyone else about the house,
+    /// each where they are on the lot and on which floor. How many opened and shut for the player, to be heard.
+    func swing(_ dt: Float, player: (at: SIMD2<Float>, floor: Int)?, others: [(at: SIMD2<Float>, floor: Int)]) -> (opened: Int, shut: Int) {
+        var opened = 0, closed = 0
+        for door in doors {
+            let reach = door.goal == 0 ? Self.doorOpens : Self.doorShuts
+            func near(_ who: (at: SIMD2<Float>, floor: Int)) -> Bool { who.floor == door.floor && simd_distance(who.at, door.at) < reach }
+            let mine = player.map(near) ?? false
+            let comer = mine ? player : others.first(where: near)
+            if let comer {
+                if door.goal == 0 {
+                    // Away from whoever's coming. (Turning it one way takes its free edge to what's behind it as it hangs.)
+                    let behind = door.leaf.parent.map { p -> SIMD2<Float> in
+                        let back = p.simdConvertVector(simd_act(simd_quatf(angle: door.shut, axis: SIMD3(0, 1, 0)), SIMD3<Float>(0, 0, -1)), to: node)
+                        return SIMD2(back.x, back.z)
+                    } ?? SIMD2(0, -1)
+                    door.goal = simd_dot(comer.at - door.at, behind) > 0 ? -1.75 : 1.75
+                    if mine { opened += 1 }
+                }
+            } else if door.goal != 0 {
+                door.goal = 0
+                // (Heard only by whoever's just been through it.)
+                if let player, player.floor == door.floor, simd_distance(player.at, door.at) < Self.doorShuts + 1.5 { closed += 1 }
+            }
+            guard abs(door.goal - door.turn) > 0.002 else { continue }
+            door.turn += (door.goal - door.turn) * (1 - exp(-dt * 11))
+            door.leaf.simdEulerAngles.y = door.shut + door.turn
+        }
+        return (opened, closed)
+    }
+
     /// Say who's out, by name: they're not shown at the door.
     func setOut(_ names: Set<String>) {
         out = Set(shown.dwellers.enumerated().filter { names.contains($0.element) }.map(\.offset))
@@ -271,18 +326,26 @@ final class HouseBuilt {
             let (x, z) = (Float(edge.x), Float(edge.z))
             let jamb: Float = 0.08, out = half + 0.012, head = HousePlan.head
             let leaf: SCNNode
+            let middle = SIMD2(x + (edge.across ? 0.5 : 0), z + (edge.across ? 0 : 0.5))
             if front {
-                // The front door's theirs to choose, and faces out.
+                // The front door's theirs to choose, and faces out. It swings in its frame.
                 leaf = HouseProps.door(outside.door.color, round: outside.door.round)
                 HouseLook.physical(leaf)
                 leaf.simdScale = SIMD3(repeating: 0.9)
                 let way = frontDoor?.out ?? SIMD2(0, 1)
                 leaf.simdEulerAngles.y = atan2(way.x, way.y)
                 leaf.simdPosition = SIMD3(x + (edge.across ? 0.5 : 0) + way.x * half, 0, z + (edge.across ? 0 : 0.5) + way.y * half)
+                if let hung = leaf.childNode(withName: "leaf", recursively: false) { doors.append(Door(leaf: hung, floor: f, at: middle)) }
             } else {
-                leaf = HouseKit.fitting(outside.doors)
-                leaf.simdPosition = edge.across ? SIMD3(x + 0.5, 0, z) : SIMD3(x, 0, z + 0.5)
-                if !edge.across { leaf.simdEulerAngles.y = .pi / 2 }
+                // One between two rooms hangs from the end of its metre of wall, and swings from there.
+                let hung = HouseKit.fitting(outside.doors)
+                hung.simdPosition = SIMD3(0.5, 0, 0)
+                leaf = SCNNode()
+                leaf.addChildNode(hung)
+                leaf.simdPosition = SIMD3(x, 0, z)
+                // (Along the wall: east from its corner, or south.)
+                if !edge.across { leaf.simdEulerAngles.y = -.pi / 2 }
+                doors.append(Door(leaf: leaf, floor: f, at: middle))
                 if edge.across {
                     frame.box(SIMD3(x, 0, z - out), SIMD3(x + jamb, head, z + out), trim)
                     frame.box(SIMD3(x + 1 - jamb, 0, z - out), SIMD3(x + 1, head, z + out), trim)

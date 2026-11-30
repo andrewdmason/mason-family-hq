@@ -951,6 +951,27 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             walker.house = Self.surface(SIMD2(walker.at.x, walker.at.z), 0, houses, decks, platforms).house
         }
         walker.node.isHidden = hidden(walker)
+        // Doors open for whoever comes up to them and shut behind them, and whoever's playing hears their own.
+        var opened = 0, shut = 0
+        for (kid, b) in houses {
+            let origin = SIMD2(b.lot.x, b.lot.z)
+            func here(_ who: HouseWalker) -> (at: SIMD2<Float>, floor: Int)? {
+                guard who.floor == 0 || who.house == kid else { return nil }
+                return (SIMD2(who.at.x, who.at.z) - origin, who.floor)
+            }
+            var about = others.compactMap(here)
+            if kid == open { about += life.abouts() }
+            let swung = b.swing(dt, player: here(walker), others: about)
+            opened += swung.opened
+            shut += swung.shut
+        }
+        if opened > 0 { MathAudio.shared.play("door", volume: 0.4) } else if shut > 0 { MathAudio.shared.play("door", volume: 0.18) }
+        // In the museum, what's overhead comes off so they can be seen; out again, it goes back.
+        let indoors = walker.floor == 0 && HouseTown.platforms[0].box.holds(SIMD2(walker.at.x, walker.at.z))
+        if indoors != inMuseum {
+            inMuseum = indoors
+            DispatchQueue.main.async { [weak self] in self?.openMuseum(indoors) }
+        }
         var began = false
         if simd_length(steer) > 0.05, !follow {
             follow = true
@@ -1201,6 +1222,23 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
 
     private let propHolder = SCNNode()
     private var propNodes: [String: SCNNode] = [:]
+    /// Whoever's playing is inside the museum: as the renderer's thread last saw, and as the museum's been shown.
+    private var inMuseum = false
+    private(set) var museumOpen = false
+
+    /// Take the museum's beams and pediment away (somebody's inside, and couldn't be seen for them), or put them back.
+    private func openMuseum(_ open: Bool) {
+        museumOpen = open
+        guard let roof = propNodes["museum"]?.childNode(withName: HouseTownProps.museumRoof, recursively: false) else { return }
+        roof.removeAllActions()
+        if open {
+            // (Hidden once it's faded, not taken out: nothing leaves the scene under the renderer.)
+            roof.runAction(.sequence([.fadeOut(duration: 0.25), .hide()]))
+        } else {
+            roof.isHidden = false
+            roof.runAction(.fadeIn(duration: 0.25))
+        }
+    }
 
     /// Everything the walkabout has standing about the town, as it should be now. A thing's key says all
     /// there is to say about it: one that's still wanted stays as it is, one that isn't goes, a new one's made.
@@ -1224,6 +1262,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             if prop.scale != 1 { node.simdScale = SIMD3(repeating: prop.scale) }
             propHolder.addChildNode(node)
             propNodes[prop.key] = node
+            // (The museum, arriving with somebody already inside it.)
+            if prop.key == "museum", museumOpen { node.childNode(withName: HouseTownProps.museumRoof, recursively: false)?.isHidden = true }
             if prop.pops {
                 let full = node.simdScale
                 node.simdScale = full * 0.6

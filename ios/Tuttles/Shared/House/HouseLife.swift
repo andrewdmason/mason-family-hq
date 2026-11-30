@@ -582,6 +582,15 @@ final class HouseLife {
         return home.filter { !out.contains($0.name) }.map { ($0.name, $0.place, $0.perch?.key, !$0.path.isEmpty) }
     }
 
+    /// Where everyone at home is just now, on the lot, and on which floor: for the doors to open for them.
+    func abouts() -> [(at: SIMD2<Float>, floor: Int)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return home.filter { !out.contains($0.name) }.map { a in
+            (SIMD2(a.node.simdPosition.x, a.node.simdPosition.z), Int(((a.node.simdPosition.y + 0.25) / HousePlan.storey).rounded(.down)))
+        }
+    }
+
     /// Where one of the pets is just now, in the house that's open, on its lot: nil if it isn't there.
     func pet(_ name: String) -> SIMD3<Float>? {
         lock.lock()
