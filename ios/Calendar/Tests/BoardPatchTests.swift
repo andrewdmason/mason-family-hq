@@ -73,6 +73,38 @@ private func untilBuilt(_ store: CalendarStore) async {
         #expect(Set(store.board.item(item.id)!.attendees) == Set(after.going))
     }
 
+    /// Sebastian PT: Andrew's Google event, with Jenny's and Sebastian's
+    /// copies of it, moved onto Sebastian's calendar. The website deletes the
+    /// copies; if they stayed here, Sebastian's would be taken for the event
+    /// and the card's next change would be sent to a row that's gone.
+    @Test func aMovedGoogleEventLosesItsOtherCopies() async {
+        var snapshot = DemoCalendar.make()
+        let start = Day.today().at(minutes: 16 * 60)
+        func copy(_ member: String) -> CalEvent {
+            CalEvent(
+                memberEmail: member, title: "Sebastian PT", start: start, end: start.addingTimeInterval(3600),
+                sourceType: .google, externalID: "google:pt-shared", organizerEmail: DemoCalendar.andrew
+            )
+        }
+        let andrews = copy(DemoCalendar.andrew)
+        let copies = [copy(DemoCalendar.jenny), copy(DemoCalendar.sebastian)]
+        snapshot.events += [andrews] + copies
+        let store = CalendarStore(demo: snapshot)
+        let item = store.board.item(andrews.id)!
+
+        let before = store.cardDraft(for: item)
+        var after = before
+        after.event.memberEmail = DemoCalendar.sebastian
+        after.going = CalendarRules.goingAfterMove(before.going, from: DemoCalendar.andrew, to: DemoCalendar.sebastian)
+        store.save(CardSave(event: item.event, before: before, after: after)) { Issue.record("reported \($0)") }
+
+        #expect(store.board.item(andrews.id)?.event.memberEmail == DemoCalendar.sebastian)
+        await untilBuilt(store)
+        let shown = store.board.items.filter { $0.event.title == "Sebastian PT" }
+        #expect(shown.map(\.id) == [andrews.id])
+        #expect(!store.snapshot.events.contains { e in copies.contains { $0.id == e.id } })
+    }
+
     @Test func aDeleteGoesAtOnce() async {
         let store = demoStore()
         let item = plainEvent(store)
