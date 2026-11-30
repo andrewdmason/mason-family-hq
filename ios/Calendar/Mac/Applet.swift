@@ -12,8 +12,11 @@ struct AppletRoot: View {
             let room = geo.size.height - AppletController.margin * 2
             HStack(alignment: .top, spacing: AppletController.gap) {
                 if let card = state.card, model.ready, let school = model.store.schoolDrive(card.itemID) {
-                    // A school day's drive block: that day's School card.
-                    SchoolDayCard(day: school.day.day, focus: school.duty, report: { state.report($0) })
+                    // A school day's drive block: its School week.
+                    SchoolWeekCard(
+                        request: SchoolWeekRequest(week: school.day.day.weekStart(), day: school.day.day, duty: school.duty),
+                        report: { state.report($0) }
+                    )
                         .frame(width: AppletController.cardWidth)
                         .paperGlass()
                         .transition(.move(edge: .trailing).combined(with: .opacity))

@@ -109,6 +109,7 @@ struct CalendarWindow: View {
                     .help("Week (W) or Day (D)")
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
+                    SchoolButton(days: days)
                     Button("Today") {
                         withAnimation(.snappy) { window.day = .today() }
                     }

@@ -192,10 +192,13 @@ struct EventPopover: View {
 
     var body: some View {
         let window = model.window
-        // A school day's drive block: that day's School popover, its drive
+        // A school day's drive block: its School week, the day and drive
         // picked out.
         if let school = model.store.schoolDrive(request.itemID) {
-            SchoolDayCard(day: school.day.day, focus: school.duty, report: { window.report($0) })
+            SchoolWeekCard(
+                request: SchoolWeekRequest(week: school.day.day.weekStart(), day: school.day.day, duty: school.duty),
+                report: { window.report($0) }
+            )
                 .environment(model.store)
                 .tint(CalendarStyle.accent)
         } else {
@@ -956,7 +959,7 @@ private struct GridHeader: View {
                     .lineLimit(1)
                     .help("Times shown in \(note)")
             }
-            SchoolMark(day: day)
+            SchoolOffLabel(day: day)
             Spacer(minLength: 0)
             // Day: whose pins are whose.
             if metrics.style == .day {
