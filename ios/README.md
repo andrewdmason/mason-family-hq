@@ -199,6 +199,42 @@ are in `src/lib/tuttles/prompt.ts`.
   straight in; `--live` is the real app there, sign-in and all, and so is
   `--website <url>`, which points the chat at another server.
 
+### Reading (Mac only, so far)
+
+`Tuttles/Shared/Reading`: ISEE Reading Comprehension practice, one passage at a
+time. A passage has the window to itself (the sidebar goes, as for a Math
+run): the passage down the left, its questions down the right, and a clock at
+the top counting up from nothing.
+
+- The two levels follow the real section (`ReadingRules`): Lower Level asks 5
+  questions of a shorter passage and has about 5:00 for each, Middle Level 6
+  questions of a longer one and about 5:50. Both ask four-choice questions of
+  the test's six kinds (`ReadingKind`). The level is the kid's Vocab level.
+- The highlighter is on from the start: dragging across the passage marks
+  whole words, clicking a mark takes it off (`ReadingPassageText.swift`, a text
+  view on the Mac). Choices are crossed off as in Vocab. Any question can be
+  opened at any time from the numbers above it, or with the arrow keys; 1 to 4
+  pick a choice, and a pick can be changed or put down again.
+- Nothing is marked until every question is answered ("Finish and mark it").
+  Then the same screen goes over it: each miss says what kind of wrong the
+  pick was (`ReadingTrap`) and why, why the answer is right, and one thing to
+  keep for that kind of question, typed out the first time as Vocab's and
+  Math's misses are, with the words that settle it shown in green in the
+  passage and scrolled into view.
+- The passages ship in the app (`Reading/Bank/reading-<level>.json`), three to
+  a level, all placeholders written for it (`"source": "placeholder"`). Every
+  question quotes the words that settle it (`evidence`), which is how the
+  passage finds them; `ReadingTests` checks each quote is there. Published
+  passages can't be added to these files: this repository is public.
+- What's done is kept on the Mac only, a file per kid (`ReadingStore`): nothing
+  goes to the website, the Parent Dashboard doesn't show it, and it pays no
+  coins yet.
+- `--demo --reading` opens on it (`--reading-lower` for the Lower Level's),
+  `--reading-start` straight into the next passage, and `--reading-review` on
+  one already marked, with two misses. In a debug build
+  `--render-reading=<file.png>` draws a passage to a picture without opening a
+  window (`Mac/DebugRender.swift`).
+
 ### Math (iPhone only)
 
 `Tuttles/Shared/Math`: ISEE math practice as an endless runner in the manner of

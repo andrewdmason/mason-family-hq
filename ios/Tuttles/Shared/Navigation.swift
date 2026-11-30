@@ -83,6 +83,9 @@ enum Route: Hashable {
     case vocabList(kid: UUID?, name: String?)
     /// How a kid is doing, off their path: today, the words mastered, the ones giving trouble.
     case vocabProgress
+    /// ISEE reading comprehension practice, a passage at a time
+    /// (Shared/Reading), for a kid. On the Mac only, so far.
+    case reading
     /// ISEE math practice as an endless runner (Shared/Math), for a kid.
     /// iPhone only.
     case math
@@ -94,10 +97,11 @@ enum Route: Hashable {
     /// and over the last four weeks, and the way to their words and houses
     /// (ParentDashboard.swift).
     case dashboard
-    /// A parent's own Vocab, Math and house, in their menu under "Yours".
+    /// A parent's own Vocab, Reading, Math and house, in their menu under "Yours".
     /// The same screens as the kids', played as themselves
     /// (ChatStore.playingAsSelf).
     case myVocab
+    case myReading
     case myMath
     case myHouse
 
@@ -105,7 +109,7 @@ enum Route: Hashable {
     /// the house from Math) is theirs too: it goes by what's at the bottom.
     var isMine: Bool {
         switch self {
-        case .myVocab, .myMath, .myHouse: true
+        case .myVocab, .myReading, .myMath, .myHouse: true
         default: false
         }
     }

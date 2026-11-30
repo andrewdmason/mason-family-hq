@@ -133,7 +133,7 @@ struct ChatsView: View {
             open(store.asParent ? .dashboard : .chat(UUID(), isNew: true), closingMenu: false)
         }
         .onAppear {
-            if store.asParent, ![Route.dashboard, .week, .myVocab, .myMath, .myHouse].contains(root) {
+            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myMath, .myHouse].contains(root) {
                 // For a parent the kids' Vocab and Math are on the dashboard, and their houses a page off it (`--house`).
                 path = root == .house ? [.house] : []
                 root = .dashboard
@@ -189,6 +189,11 @@ struct ChatsView: View {
             VocabListView(kid: kid, name: name).menuButton(isRoot)
         case .vocabProgress:
             VocabProgressView().menuButton(isRoot)
+        case .reading, .myReading:
+            // Reading is laid out for a Mac's window so far; nothing on the phone opens this.
+            ContentUnavailableView("Reading is on the Mac", systemImage: "text.book.closed",
+                                   description: Text("Passages are read side by side with their questions, on the Mac for now."))
+                .menuButton(isRoot)
         case .math, .myMath:
             MathHomeView().menuButton(isRoot)
         case .house, .myHouse:
