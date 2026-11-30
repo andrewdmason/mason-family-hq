@@ -16,6 +16,7 @@ import {
   setGoing,
   setOwnerGoing,
   setDuty,
+  setWeeklyDuty,
   convertGoogleMadeEvent,
   type DutyState,
   type ManualEventInput,
@@ -41,6 +42,7 @@ export const maxDuration = 60;
  *   going         { id, memberEmail, going }     → { ok, warning? }
  *   owner-going   { id, going }                  → { ok, warning? }
  *   duty          { id, duty, state }            → { ok }
+ *   duty-weekly   { id, duty, state }            → { ok }
  *   rsvp          { id, status }                 → { ok }
  *   respond       { id, status }                 → { ok, warning? }
  *   convert       { id }                         → { ok }
@@ -49,6 +51,9 @@ export const maxDuration = 60;
  *   sync          {}                             → { ok }
  *
  * `event` is a ManualEventInput; `state` is a DutyState (null clears it).
+ * `duty-weekly` makes the state the weekly choice for every day of the
+ * event's series on the same weekday (null stops it); `duty` with null on a
+ * day that has a weekly choice puts that day back to following it.
  * `event.rrule` makes a Google event repeat (null stops it), and
  * `scope: "series"` makes an edit to every occurrence of a repeating one. A
  * change the rules refuse answers 400 with { error }, in words fit to show.
@@ -124,6 +129,14 @@ export async function POST(
           return bad("Which event, and which drive?");
         }
         return answer(await setDuty(id, body.duty, state));
+      }
+      case "duty-weekly": {
+        const id = uuid(body.id);
+        const state = dutyState(body.state);
+        if (!id || (body.duty !== "dropoff" && body.duty !== "pickup") || state === undefined) {
+          return bad("Which event, and which drive?");
+        }
+        return answer(await setWeeklyDuty(id, body.duty, state));
       }
       case "rsvp": {
         const id = uuid(body.id);

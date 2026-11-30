@@ -885,3 +885,105 @@ private func event(
         #expect(CalendarRules.matching(places, "") == places)
     }
 }
+
+// Drop-off and pick-up that repeat every week (WeeklyDuties.swift); the
+// website's side is src/lib/calendar/duty-weekly.ts.
+@Suite struct WeeklyDrives {
+    private let jenny = Member(email: "jenny@x.io", name: "Jenny Mason", role: .parent, color: "#db2777")
+    private let seb = Member(email: "seb@x.io", name: "Sebastian Mason", role: .kid, color: "#16a34a")
+
+    /// Day n of a weekly "School" series, n weeks after Wednesday the 18th.
+    private func school(_ n: Int, week: Int = 0, series: String = "school", member: String = "seb@x.io") -> CalEvent {
+        event(n, member, from: 8 * 60, to: 15 * 60) {
+            $0.title = "School"
+            $0.location = "Crowden School"
+            $0.recurringEventID = series
+            $0.start = $0.start.addingTimeInterval(Double(week) * 7 * 86_400)
+            $0.end = $0.end?.addingTimeInterval(Double(week) * 7 * 86_400)
+        }
+    }
+
+    private func wednesdays(_ state: DutyState, duty: DutyKind = .dropoff, series: String = "school") -> WeeklyDuty {
+        WeeklyDuty(seriesID: series, memberEmail: "seb@x.io", weekday: 3, duty: duty, state: state)
+    }
+
+    @Test func weekdaysAreAtHomeMondayFirst() {
+        #expect(WeeklyDuties.weekday(of: day.at(minutes: 8 * 60, in: pacific)) == 3) // Wednesday
+        // 11:30pm Sunday in California is Monday in UTC; it's still Sunday.
+        let sunday = Day(year: 2026, month: 11, day: 22).at(minutes: 23 * 60 + 30, in: pacific)
+        #expect(WeeklyDuties.weekday(of: sunday) == 7)
+        #expect(WeeklyDuties.name(1) == "Monday")
+        #expect(WeeklyDuties.name(7) == "Sunday")
+    }
+
+    @Test func aDayWithoutItsOwnFollowsTheWeeklyChoice() {
+        let events = [school(1), school(2, week: 1), school(3, week: 2)]
+        let own: [UUID: [DutyKind: DutyState]] = [id(2): [.dropoff: .caregiver("Marina")]]
+        let shown = WeeklyDuties.shown(own, events: events, weekly: [wednesdays(.parent("jenny@x.io"))])
+        #expect(shown[id(1)]?[.dropoff] == .parent("jenny@x.io"))
+        #expect(shown[id(2)]?[.dropoff] == .caregiver("Marina")) // its own wins
+        #expect(shown[id(3)]?[.dropoff] == .parent("jenny@x.io"))
+        #expect(shown[id(1)]?[.pickup] == nil)
+    }
+
+    @Test func onlyItsSeriesItsKidAndItsWeekday() {
+        let other = school(1, series: "piano")
+        let thursday = event(2, "seb@x.io", from: (24 + 8) * 60, to: (24 + 15) * 60) { $0.recurringEventID = "school" }
+        let sister = school(3, member: "oscar@x.io")
+        let oneOff = event(4, "seb@x.io", from: 8 * 60, to: 15 * 60)
+        let weekly = [wednesdays(.parent("jenny@x.io"))]
+        for e in [other, thursday, sister, oneOff] {
+            #expect(WeeklyDuties.choices(for: e, in: weekly).isEmpty)
+        }
+        #expect(WeeklyDuties.choices(for: school(5), in: weekly) == [.dropoff: .parent("jenny@x.io")])
+    }
+
+    @Test func standing() {
+        let jen = DutyState.parent("jenny@x.io")
+        #expect(WeeklyDuties.standing(shown: jen, weekly: jen, repeats: false) == .none)
+        #expect(WeeklyDuties.standing(shown: jen, weekly: nil, repeats: true) == .unset)
+        #expect(WeeklyDuties.standing(shown: jen, weekly: jen, repeats: true) == .following)
+        #expect(WeeklyDuties.standing(shown: .notNeeded, weekly: jen, repeats: true) == .differs(weekly: jen))
+        #expect(WeeklyDuties.standing(shown: nil, weekly: jen, repeats: true) == .differs(weekly: jen))
+    }
+
+    @Test func makingOneFollowsTheDayItWasMadeFromAndLeavesHandSetDays() {
+        let events = [school(1), school(2, week: 1), school(3, week: 2)]
+        let jen = DutyState.parent("jenny@x.io")
+        // Week 1 was following Jenny; week 2 was set to Marina by hand; the
+        // first day is where Dad is now picked.
+        let own: [UUID: [DutyKind: DutyState]] = [
+            id(1): [.dropoff: .parent("dad@x.io")], id(2): [.dropoff: jen], id(3): [.dropoff: .caregiver("Marina")],
+        ]
+        let after = WeeklyDuties.following(own, events: events, from: events[0], duty: .dropoff, old: jen, made: true)
+        let weekly = WeeklyDuties.setting([wednesdays(jen)], for: events[0], duty: .dropoff, to: .parent("dad@x.io"))
+        #expect(weekly == [wednesdays(.parent("dad@x.io"))])
+        let shown = WeeklyDuties.shown(after, events: events, weekly: weekly)
+        #expect(shown[id(1)]?[.dropoff] == .parent("dad@x.io"))
+        #expect(shown[id(2)]?[.dropoff] == .parent("dad@x.io"))
+        #expect(shown[id(3)]?[.dropoff] == .caregiver("Marina"))
+    }
+
+    @Test func stoppingLeavesHandSetDaysAndClearsTheRest() {
+        let events = [school(1), school(2, week: 1)]
+        let jen = DutyState.parent("jenny@x.io")
+        let own: [UUID: [DutyKind: DutyState]] = [id(1): [.dropoff: jen], id(2): [.dropoff: .notNeeded]]
+        let after = WeeklyDuties.following(own, events: events, from: events[0], duty: .dropoff, old: jen, made: false)
+        let weekly = WeeklyDuties.setting([wednesdays(jen), wednesdays(jen, duty: .pickup)], for: events[0], duty: .dropoff, to: nil)
+        #expect(weekly == [wednesdays(jen, duty: .pickup)])
+        let shown = WeeklyDuties.shown(after, events: events, weekly: weekly)
+        #expect(shown[id(1)]?[.dropoff] == nil)
+        #expect(shown[id(2)]?[.dropoff] == .notNeeded)
+    }
+
+    @Test func theBoardShowsTheWeeklyChoiceOnDaysWithoutARow() {
+        var s = CalendarSnapshot()
+        s.members = [jenny, seb]
+        s.events = [school(1), school(2, week: 3)]
+        s.logistics = Logistics(homeAddress: "2909 Avalon Ave, Berkeley", bufferMinutes: 5)
+        s.weekly = [wednesdays(.parent("jenny@x.io"))]
+        let board = Board.build(s, in: pacific)
+        #expect(board.item(id(2))?.duties?[.dropoff] == .person(initial: "J", color: "#db2777"))
+        #expect(board.item(id(2))?.duties?[.pickup] == .unset)
+    }
+}

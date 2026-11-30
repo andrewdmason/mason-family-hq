@@ -274,15 +274,16 @@ struct Board: Sendable {
             logical.events.filter { !hidden($0) && !long.contains($0.id) }, keeps: snapshot.keeps
         )
         let conflicts = Set(board.conflictPairs.flatMap { [$0.a, $0.b] })
+        let shownDuties = snapshot.shownDuties
         let mine = CalendarRules.hiddenByMember(
-            logical, hides: snapshot.hides, me: me, duties: snapshot.duties, rows: board.rows
+            logical, hides: snapshot.hides, me: me, duties: shownDuties, rows: board.rows
         )
 
         // Where the phone's owner will be: their own events say. With nobody
         // signed in (a preview), everyone's do.
         let placing = logical.events.filter { e in
             !hidden(e) && !mine.contains(e.id) && (me == nil || CalendarRules.isInvolved(
-                me, in: e, attendees: logical.attendees[e.id] ?? [], duties: snapshot.duties[e.id]
+                me, in: e, attendees: logical.attendees[e.id] ?? [], duties: shownDuties[e.id]
             ))
         }
         board.away = CalendarRules.awayZones(placing, home: calendar.timeZone)
@@ -319,7 +320,7 @@ struct Board: Sendable {
             if !e.allDay, !isHidden, !e.isDrive, roles[e.memberEmail] == .kid,
                !CalendarRules.isHome(e.location, homeAddress: snapshot.logistics.homeAddress),
                !CalendarRules.isRemote(location: e.location, joinURL: e.joinURL) {
-                let saved = snapshot.duties[e.id] ?? [:]
+                let saved = shownDuties[e.id] ?? [:]
                 duties = [.dropoff: chip(saved[.dropoff]), .pickup: chip(saved[.pickup])]
             }
             // On a day away, a timed event is on the day it's on there.
@@ -352,7 +353,7 @@ struct Board: Sendable {
                 hidden: isHidden || mine.contains(e.id),
                 hiddenByMe: mine.contains(e.id),
                 involved: CalendarRules.isInvolved(
-                    me, in: e, attendees: logical.attendees[e.id] ?? [], duties: snapshot.duties[e.id]
+                    me, in: e, attendees: logical.attendees[e.id] ?? [], duties: shownDuties[e.id]
                 ),
                 duties: duties,
                 isTeamsnap: e.sourceType == .teamsnap,

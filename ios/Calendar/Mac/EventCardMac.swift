@@ -1020,8 +1020,77 @@ struct EventCardMac: View {
                     }
                 }
                 .buttonStyle(.plain)
+                weeklyLine(duty)
             }
         }
+    }
+
+    /// The event as saved, when this drive can repeat every week on it: a
+    /// day of a repeating event, still on the same calendar.
+    private var weeklyEvent: CalEvent? {
+        guard let event = item?.event, WeeklyDuties.canRepeat(event), draft.repeats != nil,
+              draft.event.memberEmail == event.memberEmail else { return nil }
+        return event
+    }
+
+    /// Under a drive on a repeating event: whether the day follows the
+    /// weekly choice, and the links that make, stop or go back to it. They
+    /// save straight away, apart from the card.
+    @ViewBuilder
+    private func weeklyLine(_ duty: DutyKind) -> some View {
+        if let event = weeklyEvent {
+            let current = draft.duties[duty]
+            let weekly = store.weeklyDuties(for: event)[duty]
+            let day = WeeklyDuties.name(WeeklyDuties.weekday(of: event.start))
+            HStack(spacing: 8) {
+                switch WeeklyDuties.standing(shown: current, weekly: weekly, repeats: true) {
+                case .none:
+                    EmptyView()
+                case .unset:
+                    if let current {
+                        weeklyLink("Every \(day)") { makeWeekly(duty, current, on: event) }
+                    }
+                case .following:
+                    Label("Every \(day)", systemImage: "repeat").foregroundStyle(.secondary)
+                    weeklyLink("Stop") {
+                        // This day keeps what it shows, as its own, saved
+                        // now like any click (the weekly choice is gone
+                        // from the store by then, so it isn't sent as null).
+                        store.setWeekly(duty, to: nil, on: event, report: report)
+                        base.duties[duty] = nil
+                        save(draft.withFields(of: base), series: false)
+                    }
+                case .differs(let weekly):
+                    Text("Just this \(day) · every \(day) is \(dutyName(weekly))").foregroundStyle(.secondary)
+                    weeklyLink("Back to every \(day)") { draft.duties[duty] = weekly }
+                    if let current {
+                        weeklyLink("Make it every \(day)") { makeWeekly(duty, current, on: event) }
+                    }
+                }
+            }
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func weeklyLink(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .foregroundStyle(CalendarStyle.accent)
+    }
+
+    private func makeWeekly(_ duty: DutyKind, _ state: DutyState, on event: CalEvent) {
+        store.setWeekly(duty, to: state, on: event, report: report)
+        // Already said: putting the card away needn't send this day again.
+        base.duties[duty] = state
+    }
+
+    /// "Jenny", "Marina", "not needed" for a drive's state.
+    private func dutyName(_ state: DutyState) -> String {
+        if state.isNa { return "not needed" }
+        if let caregiver = state.caregiver { return caregiver }
+        if let email = state.assignee, let parent = store.board.member(email) { return parent.firstName }
+        return "someone else"
     }
 
     /// A parent given a drive whose Google calendar isn't connected: the

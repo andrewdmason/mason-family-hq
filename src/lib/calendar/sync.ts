@@ -9,6 +9,7 @@ import { syncAllIcsSources } from "./ics-sync";
 import { syncAllGoogleSources } from "./google-sync";
 import { refreshDriveTimes } from "./drive-time";
 import { reconcileAllDriveEvents } from "./drive-events";
+import { fillDutyDefaults } from "./duty-defaults";
 
 export async function runCalendarSync(
   // The page-load trigger passes { teamsnapRsvp: false, materialize: false } to
@@ -42,6 +43,14 @@ export async function runCalendarSync(
   if (materialize) {
     const admin = createAdminClient();
     const drive = await refreshDriveTimes(admin).catch(() => ({ calculated: 0 }));
+    // Weekly drop-off/pick-up choices fill in the days now inside their
+    // window, so the sweep below puts those days' blocks on Google.
+    await fillDutyDefaults(admin, { prune: true }).catch((err) => {
+      console.error(
+        "[drive] weekly fill failed:",
+        err instanceof Error ? err.message : err,
+      );
+    });
     const blocks = await reconcileAllDriveEvents(admin).catch(() => ({
       reconciled: 0,
       errors: 0,

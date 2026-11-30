@@ -398,8 +398,12 @@ struct CalendarSnapshot: Codable, Sendable {
     var events: [CalEvent] = []
     /// Event id → the members marked going.
     var going: [UUID: [String]] = [:]
-    /// Event id → its drop-off and pick-up, where set.
+    /// Event id → its drop-off and pick-up, where the day has a row of its
+    /// own. A day of a repeating event without one follows `weekly`; see
+    /// `shownDuties`.
     var duties: [UUID: [DutyKind: DutyState]] = [:]
+    /// The weekly drop-offs and pick-ups on repeating events.
+    var weekly: [WeeklyDuty] = []
     var logistics = Logistics()
     /// What the signed-in member has hidden from their own view.
     var hides: [EventHide] = []
@@ -418,6 +422,12 @@ struct CalendarSnapshot: Codable, Sendable {
 }
 
 extension CalendarSnapshot {
+    /// Every event's drop-off and pick-up as they show: its own, else the
+    /// weekly choice for its weekday.
+    var shownDuties: [UUID: [DutyKind: DutyState]] {
+        WeeklyDuties.shown(duties, events: events, weekly: weekly)
+    }
+
     /// A copy saved before a field existed still opens, with that field empty.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -427,6 +437,7 @@ extension CalendarSnapshot {
         events = try c.decodeIfPresent([CalEvent].self, forKey: .events) ?? []
         going = try c.decodeIfPresent([UUID: [String]].self, forKey: .going) ?? [:]
         duties = try c.decodeIfPresent([UUID: [DutyKind: DutyState]].self, forKey: .duties) ?? [:]
+        weekly = (try? c.decodeIfPresent([WeeklyDuty].self, forKey: .weekly)) ?? []
         logistics = try c.decodeIfPresent(Logistics.self, forKey: .logistics) ?? Logistics()
         hides = try c.decodeIfPresent([EventHide].self, forKey: .hides) ?? []
         trips = (try? c.decodeIfPresent([Trip].self, forKey: .trips)) ?? []
