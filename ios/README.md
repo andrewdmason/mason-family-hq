@@ -943,9 +943,11 @@ is whoever signs in.
     those out for the next two weeks (`src/lib/calendar/drive-legs.ts`,
     `calendar_drive_legs`); until it has, the two home bands stand.
   - **By hand.** Right-click an event › Travel Time, or the car row in its
-    card: Auto, None (the neighbours') or 15 to 60 minutes, saved at once
-    in `calendar_event_travel`, the family's. A repeating event's is every
-    occurrence's.
+    card: Auto, None (the neighbours') or 15 to 60 minutes, and There and
+    Back or There Only (a lesson someone else brings them home from: no
+    band after it, and no Tight warning about getting home). Saved at once
+    in `calendar_event_travel` (migration 00242 adds `one_way`), the
+    family's. A repeating event's is every occurrence's.
   - **Tight conflicts** in the sidebar's Conflicts (above).
   - **The applet** says "Leave 3:35pm" on the member's own event with
     travel time, as it does for a drive.

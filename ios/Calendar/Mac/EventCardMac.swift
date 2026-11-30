@@ -743,7 +743,7 @@ struct EventCardMac: View {
                     TravelChoices(item: item, report: report)
                 } label: {
                     HStack(spacing: 4) {
-                        Text(TravelWords.summary(auto: time.auto, set: time.set, atHome: time.atHome))
+                        Text(TravelWords.summary(auto: time.auto, set: time.set, atHome: time.atHome, oneWay: time.oneWay))
                             .foregroundStyle(time.set == nil && time.auto == nil ? .secondary : .primary)
                         Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
                     }
