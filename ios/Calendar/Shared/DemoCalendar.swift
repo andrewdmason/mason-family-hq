@@ -104,7 +104,18 @@ enum DemoCalendar {
                 snapshot.going[dinner] = [andrew]
             }
             if weekday == 4 {
-                _ = add(oscar, "Swim lesson", day: offset, h(15, 30), h(16, 15), at: "Temescal Pool")
+                // Andrew takes Oscar and stays: his drives fuse onto the lesson.
+                let swim = add(oscar, "Swim lesson", day: offset, h(15, 30), h(16, 15), at: "Temescal Pool")
+                snapshot.going[swim] = [andrew]
+                snapshot.duties[swim] = [.dropoff: .parent(andrew), .pickup: .parent(andrew)]
+                _ = add(andrew, "Drop off Oscar @ 3:30pm (8 min drive)", day: offset, h(15, 17), h(15, 30)) {
+                    $0.driveSourceEventID = swim
+                    $0.driveDuty = .dropoff
+                }
+                _ = add(andrew, "Pick up Oscar @ 4:15pm (8 min drive)", day: offset, h(16, 15), h(16, 28)) {
+                    $0.driveSourceEventID = swim
+                    $0.driveDuty = .pickup
+                }
                 _ = add(andrew, "Tutoring consultation", day: offset, h(13), h(13, 30))
             }
             if weekday == 5 {

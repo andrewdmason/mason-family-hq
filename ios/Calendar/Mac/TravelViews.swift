@@ -1,12 +1,14 @@
 import SwiftUI
 
-// Travel time on the Mac's grid (rules in Shared/Travel.swift): a striped
-// band before and after the signed-in member's own cards, a dotted tail on
-// the family's lines and pins, and the menu that sets an event's time by
-// hand.
+// Travel time on the Mac's grid (rules in Shared/Travel.swift), one look
+// for all of it: being there is solid, getting there dotted. A pale band
+// with a dotted bar before and after the signed-in member's own cards (and
+// their drives, and the drives fused onto an event they're going to), a
+// dotted tail on the family's lines and pins, and the menu that sets an
+// event's time by hand.
 
 /// The member's own travel, either side of one of their cards, in the card's
-/// lane. Under the cards, so a band that runs into the event before it sits
+/// lane (`TravelStrip`). Under the cards, so a band that runs into the event before it sits
 /// behind that card (the sidebar lists it as Tight). A click opens the event.
 struct CardTravel: View {
     let block: DayBlock
@@ -33,12 +35,14 @@ struct CardTravel: View {
     @ViewBuilder
     private func band(_ leg: TravelLeg, after: Bool, from: Int, to: Int, x: CGFloat, width: CGFloat) -> some View {
         let item = block.item
+        // A card leaves 1.5 points under itself; so does the band, so the
+        // two read as one thing with a seam between.
         let top = GridMetrics.y(from)
-        let height = GridMetrics.y(to) - top
+        let height = GridMetrics.y(to) - top - 1.5
         if height >= 2 {
             let window = model.window
             let anchor = GridAnchor.card(day, item.id)
-            TravelBand(leg: leg, after: after, color: item.color, width: width, height: height)
+            TravelStrip(color: item.color, label: TravelWords.label(leg, room: width), height: height, labelAtBottom: !after)
                 .frame(width: width, height: height)
                 .contentShape(.rect)
                 .onTapGesture { window.open(item, anchor: anchor, in: store) }
@@ -52,51 +56,57 @@ struct CardTravel: View {
     }
 }
 
-/// Diagonal stripes in the event's colour, dashed round the edge, with the
-/// time (and where it's from) when there's room.
-struct TravelBand: View {
-    let leg: TravelLeg
-    let after: Bool
+/// Travel, drawn one way wherever it is: a band of the event's colour, a
+/// little paler than a card, with a dotted bar down its left where a card
+/// has a solid one (being there is solid, getting there dotted), and a car
+/// with what it is when there's room. The member's travel bands, their drop-
+/// offs and pick-ups, and the drives fused onto an event they're going to.
+struct TravelStrip: View {
     let color: String
-    let width: CGFloat
+    /// "18 min", "7 min from Lunch with Sam", "Bentley drop-off".
+    let label: String
     let height: CGFloat
+    /// Which end the words sit at: the end that meets the event.
+    var labelAtBottom = false
+    /// A drive someone's doing: a touch stronger than travel alone.
+    var drive = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-        ZStack(alignment: after ? .topLeading : .bottomLeading) {
-            Stripes(color: CalendarStyle.muted(color).opacity(0.22))
-                .clipShape(shape)
-            shape.strokeBorder(CalendarStyle.muted(color).opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
+        let ink = CalendarStyle.ink(color)
+        ZStack(alignment: labelAtBottom ? .bottomLeading : .topLeading) {
+            CalendarStyle.wash(color, drive ? 0.17 : 0.12)
+            DottedBar(color: CalendarStyle.muted(color).opacity(drive ? 1 : 0.8))
             if height >= 12 {
                 HStack(spacing: 3) {
                     Image(systemName: "car.fill").font(.system(size: 8))
-                    Text(TravelWords.label(leg, room: width)).font(.system(size: 9.5, weight: .semibold))
+                    Text(label).font(.system(size: 10, weight: .semibold))
                 }
                 .lineLimit(1)
-                .foregroundStyle(CalendarStyle.ink(color).opacity(0.8))
-                .padding(.horizontal, 5)
-                .frame(height: min(height, 15))
+                .foregroundStyle(ink.opacity(drive ? 0.9 : 0.7))
+                .padding(.leading, 10)
+                .padding(.trailing, 4)
+                .frame(height: min(height, 16))
             }
         }
+        .clipShape(.rect(cornerRadius: 5, style: .continuous))
     }
 }
 
-/// Stripes at 45°, filling whatever they're given.
-private struct Stripes: View {
+/// A card's left bar, dotted: round dots down the left edge.
+private struct DottedBar: View {
     let color: Color
-    var gap: CGFloat = 5
 
     var body: some View {
-        Canvas { context, size in
-            var path = Path()
-            var x = -size.height
-            while x < size.width {
-                path.move(to: CGPoint(x: x, y: size.height))
-                path.addLine(to: CGPoint(x: x + size.height, y: 0))
-                x += gap
+        GeometryReader { geo in
+            // In from the edge and the ends, clear of the rounded corners,
+            // so every dot is whole.
+            Path { p in
+                p.move(to: CGPoint(x: 3.25, y: 3.5))
+                p.addLine(to: CGPoint(x: 3.25, y: max(3.5, geo.size.height - 3)))
             }
-            context.stroke(path, with: .color(color), lineWidth: 1.6)
+            .stroke(color, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, dash: [0.01, 4.4]))
         }
+        .frame(width: 6)
     }
 }
 

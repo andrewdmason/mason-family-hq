@@ -924,10 +924,15 @@ is whoever signs in.
     event's is on that one occurrence and moves onto the Google id as a star
     does. The iPhone has them on its Starred list, trip pages and bands.
 - **Travel time** (`TravelViews.swift`, rules in `Shared/Travel.swift`,
-  migration 00241). Every timed event away from home gets a striped band
-  before it (the drive there) and after it (the drive home), for everyone
-  shown: under the member's own cards, and as a dotted tail on the family's
-  lines and pins. Only the apps draw it; nothing goes to Google.
+  migration 00241). Every timed event away from home gets a band before it
+  (the drive there) and after it (the drive home), for everyone shown: beside
+  the member's own cards, and as a dotted tail on the family's lines and
+  pins. Only the apps draw it; nothing goes to Google.
+  - **One look for all travel** (`TravelStrip`): a pale band of the event's
+    colour with a dotted bar down its left where a card has a solid one
+    (being there is solid, getting there dotted) and a car with the time.
+    The member's drop-offs and pick-ups, and the drives fused onto an event
+    they're going to, are drawn the same way, a touch stronger.
   - **The times** are the website's home-to-event drive times
     (`calendar_events.drive_minutes`). An event with none worked out yet
     gets no band; neither do calls, events at home, all-day events or a leg
