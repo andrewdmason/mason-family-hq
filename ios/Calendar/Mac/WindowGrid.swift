@@ -261,7 +261,8 @@ private struct DayStripe: View {
                 ForEach(layout.weekLines) { line in
                     LineTravel(
                         travel: store.board.travel(line.members[0].email, line.item.id), from: line.from, to: line.to,
-                        color: line.members[0].color, x: metrics.laneX(line.lane) + MacStyle.lane / 2, hidden: line.item.hidden
+                        color: line.members[0].color, x: metrics.laneX(line.lane) + MacStyle.lane / 2, hidden: line.item.hidden,
+                        hourHeight: MacStyle.hourHeight
                     )
                 }
                 ForEach(layout.weekLines) { line in
@@ -272,7 +273,8 @@ private struct DayStripe: View {
                     ForEach(column.blocks.filter { showsPin($0) }) { block in
                         LineTravel(
                             travel: store.board.travel(column.member.email, block.item.id), from: block.start, to: block.end,
-                            color: block.item.color, x: metrics.pinX(n) + MacStyle.pinColumn / 2, hidden: block.item.hidden
+                            color: block.item.color, x: metrics.pinX(n) + MacStyle.pinColumn / 2, hidden: block.item.hidden,
+                            hourHeight: MacStyle.hourHeight
                         )
                         FamilyPin(block: block, day: day, member: column.member, x: metrics.pinX(n))
                     }

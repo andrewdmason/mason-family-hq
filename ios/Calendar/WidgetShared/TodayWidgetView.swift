@@ -26,6 +26,8 @@ struct TodayWidgetModel {
     /// The day as a list of the member's stops and the time between; nil when
     /// the setting's off, and the grid is shown.
     var rundown: Rundown?
+    /// The member's travel either side of their events (`Travel`).
+    var travel: [UUID: EventTravel] = [:]
 
     /// Whether anything is on in the hours in view.
     var isQuiet: Bool {
@@ -49,6 +51,7 @@ struct TodayWidgetModel {
         allDay = board.events(on: day, showHidden: false).filter { $0.event.allDay && emails.contains($0.event.memberEmail) }
         members = Dictionary(board.members.map { ($0.email, $0) }, uniquingKeysWith: { a, _ in a })
         nowMinutes = CalendarRules.minutes(now, in: board.calendar(on: day, in: calendar))
+        travel = me.flatMap { board.travelPlan.legs[$0] } ?? [:]
         firstHour = min(max(nowMinutes / 60 - 1, 0), 24 - Self.hoursShown)
         if CalendarShared.timeBetween() {
             let agenda = Agenda.build(board: board, me: me, shown: shown, showHidden: false, now: now, in: calendar)
@@ -447,6 +450,12 @@ struct TodayWidgetView: View {
                 ForEach(Array(columns.enumerated()), id: \.element.id) { index, column in
                     let x = Self.gutter + (index == 0 ? 0 : wide + narrow * CGFloat(index - 1))
                     ZStack(alignment: .topLeading) {
+                        // The member's travel, under their cards.
+                        if index == 0 {
+                            ForEach(column.blocks) { block in
+                                travel(block, model, width: wide, y: y)
+                            }
+                        }
                         ForEach(column.blocks) { block in
                             if index == 0 {
                                 card(block, model, width: wide, y: y)
@@ -492,6 +501,35 @@ struct TodayWidgetView: View {
 
     // MARK: The wide column
 
+    /// The member's travel either side of a card, in its lane.
+    @ViewBuilder
+    private func travel(_ block: DayBlock, _ model: TodayWidgetModel, width: CGFloat, y: (Int) -> CGFloat) -> some View {
+        if block.kind != .drive, let travel = model.travel[block.item.id] {
+            let lane = (width - 3) / CGFloat(block.lanes)
+            let x = 1.5 + lane * CGFloat(block.lane)
+            let over = block.end <= model.nowMinutes
+            if let leg = travel.before {
+                strip(block, leg, after: false, top: y(block.start - leg.minutes), bottom: y(block.start), x: x, width: lane - 2, over: over)
+            }
+            if let leg = travel.after {
+                strip(block, leg, after: true, top: y(block.end), bottom: y(block.end + leg.minutes), x: x, width: lane - 2, over: over)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func strip(
+        _ block: DayBlock, _ leg: TravelLeg, after: Bool, top: CGFloat, bottom: CGFloat, x: CGFloat, width: CGFloat, over: Bool
+    ) -> some View {
+        let height = bottom - top - 1.5
+        if height >= 2 {
+            TravelStrip(color: block.item.color, label: Travel.length(leg.minutes), height: height, labelAtBottom: !after)
+                .frame(width: max(width, 4), height: height)
+                .opacity(over ? 0.55 : 1)
+                .offset(x: x, y: top)
+        }
+    }
+
     @ViewBuilder
     private func card(_ block: DayBlock, _ model: TodayWidgetModel, width: CGFloat, y: (Int) -> CGFloat) -> some View {
         let lane = (width - 3) / CGFloat(block.lanes)
@@ -511,14 +549,10 @@ struct TodayWidgetView: View {
                     .background(CalendarStyle.wash(item.color))
                     .clipShape(.rect(cornerRadius: 6, style: .continuous))
                 case .drive:
-                    Text(Self.short(item.event.title))
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.96))
-                        .lineLimit(1)
-                        .padding(.leading, item.event.driveDuty == .pickup ? 12 : 6)
-                        .padding(.trailing, item.event.driveDuty == .pickup ? 4 : 12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                        .background(CalendarStyle.muted(item.color), in: DriveArrow(duty: item.event.driveDuty ?? .dropoff, depth: 7))
+                    TravelStrip(
+                        color: item.color, label: Self.short(item.event.title), height: height,
+                        labelAtBottom: item.event.driveDuty != .pickup, drive: true
+                    )
                 case .attending:
                     HStack(alignment: .top, spacing: 0) {
                         Face(member: model.members[item.event.memberEmail], data: model.photos[item.event.memberEmail], size: 14)

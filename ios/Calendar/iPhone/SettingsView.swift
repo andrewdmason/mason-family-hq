@@ -70,6 +70,15 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Show travel time", isOn: Binding(
+                        get: { store.showTravel },
+                        set: { on in store.setShowTravel(on) { _ in } }
+                    ))
+                } footer: {
+                    Text("A band before and after events away from home, for the drive there and back (or straight on from the event before), and when to leave. Touch and hold an event to change its travel time. Saved with your account, so the Mac follows it too.")
+                }
+
+                Section {
                     Toggle("Show time between events", isOn: $prefs.timeBetween)
                 } footer: {
                     Text("Schedule and the widget list your own events and the time between them, with what the family has on in that time on one grey line to tap open. Off, they show every event.")
