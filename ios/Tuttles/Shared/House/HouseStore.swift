@@ -100,6 +100,9 @@ struct HouseState: Codable, Equatable {
     var tools: [String] = []
     /// What's growing in each plot of theirs ("bed.0", "veg.2").
     var garden: [String: HousePlant] = [:]
+    /// Which build wrote it: 1 since there's been walking about. A copy with none was written by a build
+    /// that knows nothing of pockets, finds, tools or the garden, and has dropped them (`keepWalkabout`).
+    var walkabout = HouseState.walkabout
 
     /// The coins every house starts with, so there's something to do straight away (Andrew, 2026-11-27):
     /// the bedroom done up and the deck, say.
@@ -109,6 +112,7 @@ struct HouseState: Codable, Equatable {
     static let startingGems = 3
     /// How many one-off keys `done` remembers.
     static let remembered = 400
+    static let walkabout = 1
 
     /// The economy of 2026-11-26: coins about a tenth of what they were, no back pay.
     static let economy = 2
@@ -139,6 +143,7 @@ struct HouseState: Codable, Equatable {
         done = (try? c.decode([String].self, forKey: .done)) ?? []
         tools = (try? c.decode([String].self, forKey: .tools)) ?? []
         garden = (try? c.decode([String: HousePlant].self, forKey: .garden)) ?? [:]
+        walkabout = (try? c.decode(Int.self, forKey: .walkabout)) ?? 0
         var kept = (try? c.decode([String: [Int]].self, forKey: .plots)) ?? [:]
         // A house from before the back field: everything's that much further south on the land now.
         if ((try? c.decode(Int.self, forKey: .grid)) ?? 1) < HouseState.grid {
@@ -379,6 +384,14 @@ struct HouseState: Codable, Equatable {
 
     /// Whether something that's only done once has been.
     func did(_ key: String) -> Bool { done.contains(key) }
+
+    /// A copy that's come back from a device on an older build (a phone not yet updated, while the Mac is)
+    /// has lost what that build doesn't know to keep: taken again from the copy here, which still has it.
+    mutating func keepWalkabout(from mine: HouseState) {
+        guard walkabout < HouseState.walkabout else { return }
+        (pockets, found, done, tools, garden) = (mine.pockets, mine.found, mine.done, mine.tools, mine.garden)
+        walkabout = HouseState.walkabout
+    }
 
     /// Note something that's only done once. False if it had been.
     @discardableResult
@@ -907,8 +920,10 @@ final class HouseStore {
             saved.rev = max(saved.rev, theirs.rev + 1)
             return .init(rev: saved.rev, json: saved.state)
         }
-        // Another device got further: theirs, with what was done here done again on it.
+        // Another device got further: theirs, with what was done here done again on it. (From a device on a
+        // build from before the walkabout, theirs has lost its pockets and its garden: those are kept from here.)
         var merged = theirs.json
+        merged.keepWalkabout(from: saved.state)
         for op in saved.pending { merged.apply(op) }
         saved.state = merged
         if merged == theirs.json {

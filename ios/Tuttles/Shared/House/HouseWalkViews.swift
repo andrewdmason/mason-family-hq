@@ -308,7 +308,7 @@ struct HouseVisitSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) {
                         Image(systemName: "pencil.line").foregroundStyle(TuttlesLook.accent)
-                        TextField("A few words (they go with whatever you leave)", text: $note)
+                        TextField("A few words to go with it", text: $note)
                             .font(.system(.body, design: .rounded))
                             .submitLabel(.done)
                             .onChange(of: note) { if note.count > 110 { note = String(note.prefix(110)) } }

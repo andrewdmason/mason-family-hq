@@ -459,7 +459,9 @@ struct HouseHomeView: View {
                     }
                 } else if choosing == nil {
                     // (With a card up the purse is on the card.)
+                    #if os(macOS)
                     ToolbarItem(placement: .tuttlesTrailing) { bookButton }
+                    #endif
                     ToolbarItem(placement: .tuttlesTrailing) { HousePurse(inBar: true) }
                 }
             }
@@ -527,6 +529,19 @@ struct HouseHomeView: View {
                 decorate()
             }
             if let at = args.firstIndex(of: "--house-gallery"), args.count > at + 1, let page = Int(args[at + 1]) { stage.gallery(page: page) }
+            // `--house-card book` (or `visit`, `plant`, `pond`): one of the walkabout's cards, up from the start. `--house-talk`: a neighbour's said something.
+            if let at = args.firstIndex(of: "--house-card"), args.count > at + 1 {
+                switch args[at + 1] {
+                case "visit": walkabout.sheet = house.others.first.map { .visit($0.kid) }
+                case "plant": walkabout.sheet = .plant(HouseGarden.plot(0))
+                case "pond": walkabout.sheet = .project("pond")
+                default: walkabout.sheet = .book
+                }
+            }
+            if args.contains("--house-talk"), let fox = HouseNeighbours.residents.first {
+                let line = HouseNeighbours.line(fox, turn: 0, day: MathStore.day(), words: walkabout.words, news: [])
+                walkabout.said = .init(who: fox.name, text: line.text, footnote: line.word.map { "\($0.word): \($0.meaning)" })
+            }
             // `--house-at parents --house-far 60 --house-quarters 1 --house-east 4 --house-south -6`: where to look from.
             if let at = args.firstIndex(of: "--house-at"), args.count > at + 1 { go(.house(args[at + 1] == "me" ? me : args[at + 1]), animated: false) }
             func value(_ flag: String) -> Float? { args.firstIndex(of: flag).flatMap { args.count > $0 + 1 ? Float(args[$0 + 1]) : nil } }
@@ -849,6 +864,19 @@ struct HouseHomeView: View {
         walkabout.use()
     }
 
+    /// The same, as a round glass button over the scene.
+    private var bookCircle: some View {
+        Button { walkabout.sheet = .book; MathAudio.shared.play("tap", volume: 0.4) } label: {
+            Image(systemName: "backpack.fill")
+                .font(.system(.headline, design: .rounded).weight(.heavy))
+                .frame(width: 42, height: 42)
+                .foregroundStyle(Self.ink)
+        }
+        .glassEffect(.regular.tint(.white.opacity(0.6)).interactive(), in: .circle)
+        .accessibilityLabel("Your book of finds")
+        .accessibilityIdentifier("house.book")
+    }
+
     private var bookButton: some View {
         Button { walkabout.sheet = .book; MathAudio.shared.play("tap", volume: 0.4) } label: { Image(systemName: "backpack.fill") }
             .accessibilityLabel("Your book of finds")
@@ -947,17 +975,9 @@ struct HouseHomeView: View {
                     .accessibilityLabel("Turn the view")
                     .accessibilityIdentifier("house.turn")
                     Spacer()
-                    if playing {
-                        Button { walkabout.sheet = .book; MathAudio.shared.play("tap", volume: 0.4) } label: {
-                            Image(systemName: "backpack.fill")
-                                .font(.system(.headline, design: .rounded).weight(.heavy))
-                                .frame(width: 42, height: 42)
-                        }
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .accessibilityLabel("Your book of finds")
-                        .accessibilityIdentifier("house.book")
-                        .opacity(choosing == nil ? 1 : 0)
-                    }
+                    #if os(macOS)
+                    if playing { bookCircle.opacity(choosing == nil ? 1 : 0) }
+                    #endif
                     HousePurse().opacity(choosing == nil ? 1 : 0)
                 }
                 .padding(.horizontal, 16)
@@ -982,8 +1002,13 @@ struct HouseHomeView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if let target = walkabout.prompt {
                     HouseUseButton(target: target) { use() }
+                        .padding(.horizontal, 16)
                         .transition(.opacity)
                 }
+                #if os(iOS)
+                // (Clear of the stick and the floors, which have the corners under it.)
+                Color.clear.frame(height: 118)
+                #endif
             }
             // (Not under a card: it's glass, and they'd show through it.)
             if !parents { building.opacity(covered ? 0 : 1) }
@@ -1002,7 +1027,14 @@ struct HouseHomeView: View {
         .frame(maxWidth: .infinity)
         // Which floor, up the right edge over the buttons: under where a room in focus sits, so not on top of it.
         .overlay(alignment: .bottomTrailing) {
-            if floors.count > 1 { floorPicker.padding(.trailing, 16).padding(.bottom, 70).opacity(covered ? 0 : 1) }
+            VStack(alignment: .trailing, spacing: 8) {
+                #if os(iOS)
+                // Their book of finds: on the phone there's no room for it in the bar.
+                if playing, placing == nil, !moving { bookCircle }
+                #endif
+                if floors.count > 1 { floorPicker }
+            }
+            .padding(.trailing, 16).padding(.bottom, 70).opacity(covered ? 0 : 1)
         }
         .animation(.default, value: focus)
         .allowsHitTesting(true)

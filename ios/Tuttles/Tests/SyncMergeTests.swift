@@ -97,6 +97,35 @@ final class SyncMergeTests: XCTestCase {
         XCTAssertNotEqual(website.plots[rooms[1].id], plot.kept)
     }
 
+    func testACopyBackFromAnOlderBuildKeepsWhatThatBuildDropped() throws {
+        // The Mac's on the new build: a carrot planted, an acorn found, a net bought.
+        var mac = base()
+        XCTAssertTrue(mac.plant("carrot", in: "bed.0", day: "2026-12-01", coins: 30))
+        XCTAssertTrue(mac.find("acorn", key: "pick:2026-12-01:0"))
+        XCTAssertTrue(mac.buy(tool: "net", coins: 150))
+        // The phone's on the old one: it reads the house, buys a thing, and writes it back without what it doesn't know of.
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(mac)) as? [String: Any])
+        for key in ["pockets", "found", "done", "tools", "garden", "walkabout"] { json[key] = nil }
+        var phone = try JSONDecoder().decode(HouseState.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(phone.walkabout, 0)
+        XCTAssertTrue(phone.garden.isEmpty)
+        phone.add(coins: 40, gems: 0, from: "vocab", day: "2026-12-01")
+        // Back on the Mac, the phone's coins are taken and nothing of the walkabout's is lost.
+        var merged = phone
+        merged.keepWalkabout(from: mac)
+        XCTAssertEqual(merged.coins, mac.coins + 40)
+        XCTAssertEqual(merged.garden, mac.garden)
+        XCTAssertEqual(merged.found, ["acorn": 1])
+        XCTAssertEqual(merged.tools, ["net"])
+        XCTAssertTrue(merged.did("pick:2026-12-01:0"))
+        // A copy from another device on the new build is taken as it is: what it says of the garden is the news.
+        var other = mac
+        XCTAssertTrue(other.harvest("bed.0", coins: 60, day: "2026-12-04"))
+        var taken = other
+        taken.keepWalkabout(from: mac)
+        XCTAssertEqual(taken, other)
+    }
+
     func testTheLogReadsBackAsItWasWritten() throws {
         let ops: [HouseOp] = [.pay(key: "boss:3", coins: 100, gems: 1, from: "vocab", day: "2026-11-29"), .field,
                               .unlock(room: "den", plot: [1, 2, 0, 3]), .feats(["words": 30]), .restart]
