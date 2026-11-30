@@ -62,11 +62,16 @@ struct TypeScript {
 
     /// A beat between one piece and the next.
     static let gap: Double = 10
-    /// Letters a second: a little quicker than a kid reads, so it's read along
-    /// with rather than waited on. (A missed word's card is about twenty seconds.)
-    static let rate: Double = 26
+    /// The slowest it types, in letters a second, for a short card.
+    static let slowest: Double = 26
+    /// The longest a whole card takes to type, however much is on it (Andrew:
+    /// about five seconds; at the slowest pace a missed word's card was twenty).
+    static let longest: Double = 5
 
-    var seconds: Double { total / Self.rate }
+    /// Letters a second for a lesson this long: quick enough to be in by `longest`.
+    static func rate(for total: Double) -> Double { max(slowest, total / longest) }
+
+    var seconds: Double { total / Self.rate(for: total) }
 
     /// `typed: false` is something that isn't typed (a heading, the word
     /// itself): it shows whole the moment the typing gets to it, and takes no time.
@@ -128,10 +133,10 @@ struct Typewriter<Content: View>: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 40, paused: done)) { timeline in
-            content.environment(\.typedUnits, done ? .infinity : timeline.date.timeIntervalSince(start) * TypeScript.rate)
+            content.environment(\.typedUnits, done ? .infinity : timeline.date.timeIntervalSince(start) * TypeScript.rate(for: total))
         }
         .task {
-            try? await Task.sleep(for: .seconds(typewriterLead + total / TypeScript.rate))
+            try? await Task.sleep(for: .seconds(typewriterLead + total / TypeScript.rate(for: total)))
             done = true
         }
     }

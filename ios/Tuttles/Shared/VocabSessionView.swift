@@ -495,8 +495,9 @@ private struct VocabLessonScript {
 
     init(_ feedback: VocabFeedback, picked choice: String?) {
         var script = TypeScript()
-        // Typed: what the word means and how it's used, why their pick wasn't it, and what to
-        // hold on to. The rest shows as the typing reaches it (Andrew: typing every part was too slow).
+        // Typed: what the word means and how it's used, and why their pick wasn't it. The rest
+        // shows as the typing reaches it (Andrew: typing every part was too slow), the yellow
+        // what-to-hold-on-to card included: it comes in whole at the end.
         heading = script.add(choice == nil ? "You didn't know this one" : "Missed", typed: false)
         title = script.add(feedback.title, typed: false)
         pos = feedback.pos.map { script.add($0, typed: false) }
@@ -504,8 +505,8 @@ private struct VocabLessonScript {
         example = feedback.example.map { script.add($0) }
         parts = feedback.parts.map { script.add([.init(text: $0.part, bold: true), .init(text: " means \($0.meaning)")], typed: false) }
         picked = choice.map { script.add([.init(text: "You picked \($0). ", bold: true), .init(text: feedback.chosenWhy ?? "")]) }
-        hook = feedback.hook.isEmpty ? nil : script.add(feedback.hook)
-        tip = script.add(feedback.tip, dim: !feedback.hook.isEmpty)
+        hook = feedback.hook.isEmpty ? nil : script.add(feedback.hook, typed: false)
+        tip = script.add(feedback.tip, dim: !feedback.hook.isEmpty, typed: false)
         total = script.total
     }
 }
