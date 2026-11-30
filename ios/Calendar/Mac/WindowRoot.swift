@@ -99,6 +99,10 @@ struct CalendarWindow: View {
                     }
                 }
                 .hidden(prefs.sidebar)
+                // School, beside the week it's for: just the cap.
+                ToolbarItem(placement: .navigation) {
+                    SchoolButton(days: days)
+                }
                 ToolbarItem(placement: .principal) {
                     Picker("View", selection: $prefs.view) {
                         ForEach(WindowView.allCases) { view in

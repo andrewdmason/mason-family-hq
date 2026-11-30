@@ -21,14 +21,15 @@ private struct MathLessonScript {
         var script = TypeScript()
         let lesson = MathTeach.lesson(q.id)
         let picked = chosen.flatMap { q.choices.indices.contains($0) ? q.choices[$0] : nil }
-        // Typed: why, how to think about it, and the idea. What they said and the answer just show.
+        // Typed: why, and how to think about it. What they said, the answer and the yellow idea
+        // card just show (Andrew: the idea comes in whole).
         said = script.add(math: picked.map { "You said " + $0 + "." } ?? "You ran out of time.", typed: false)
         why = picked.flatMap { MathTeach.why(q.id, choice: $0) }.map { script.add(math: $0) }
         // Without a lesson written for it, the bank's own worked answer.
         let lines = lesson?.steps ?? q.explanation.components(separatedBy: "\n").filter { !$0.isEmpty }
         steps = lines.map { script.add(math: $0) }
         answer = script.add(math: "The answer is " + q.choices[q.answer] + ".", typed: false)
-        idea = lesson.map { script.add(math: $0.idea) }
+        idea = lesson.map { script.add(math: $0.idea, typed: false) }
         total = script.total
     }
 }
