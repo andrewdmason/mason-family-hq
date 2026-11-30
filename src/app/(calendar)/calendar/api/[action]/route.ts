@@ -21,6 +21,7 @@ import {
   type DutyState,
   type ManualEventInput,
 } from "@/lib/calendar/mutations";
+import { saveSchool, setSchoolDay, type SchoolDayChange, type SchoolInput } from "@/lib/calendar/school";
 
 export const runtime = "nodejs";
 // A sync, or a write that reaches Google, can take a while.
@@ -43,6 +44,8 @@ export const maxDuration = 60;
  *   owner-going   { id, going }                  → { ok, warning? }
  *   duty          { id, duty, state }            → { ok }
  *   duty-weekly   { id, duty, state }            → { ok }
+ *   school-save   { school, retire? }            → { ok, id }
+ *   school-day    { schoolId, day, change }      → { ok }
  *   rsvp          { id, status }                 → { ok }
  *   respond       { id, status }                 → { ok, warning? }
  *   convert       { id }                         → { ok }
@@ -59,6 +62,9 @@ export const maxDuration = 60;
  * change the rules refuse answers 400 with { error }, in words fit to show.
  * `convertible: true` on an answer means Google made the event itself and
  * won't have it changed; `convert` swaps it for an ordinary copy that can be.
+ * `school-save` saves School's settings (a SchoolInput; `retire` is the
+ * Google series it replaces, deleted on the first save) and `school-day`
+ * changes one day (a SchoolDayChange); both are for parents only.
  */
 export async function POST(
   request: Request,
@@ -68,7 +74,7 @@ export async function POST(
   if (!caller) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { data: me } = await caller.member
     .from("family_members")
-    .select("email")
+    .select("email, role")
     .eq("user_id", caller.userId)
     .maybeSingle();
   if (!me) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -137,6 +143,22 @@ export async function POST(
           return bad("Which event, and which drive?");
         }
         return answer(await setWeeklyDuty(id, body.duty, state));
+      }
+      case "school-save": {
+        if (me.role !== "owner" && me.role !== "parent") return bad("Only a parent can change School.");
+        if (!body.school || typeof body.school !== "object") return bad("Which school?");
+        const retire = Array.isArray(body.retire)
+          ? body.retire.filter((r): r is string => typeof r === "string")
+          : [];
+        return answer(await saveSchool(body.school as SchoolInput, retire));
+      }
+      case "school-day": {
+        if (me.role !== "owner" && me.role !== "parent") return bad("Only a parent can change School.");
+        const schoolId = uuid(body.schoolId);
+        if (!schoolId || typeof body.day !== "string" || !body.change || typeof body.change !== "object") {
+          return bad("Which school, and which day?");
+        }
+        return answer(await setSchoolDay(schoolId, body.day, body.change as SchoolDayChange));
       }
       case "rsvp": {
         const id = uuid(body.id);
@@ -214,7 +236,7 @@ function bad(error: string) {
 }
 
 /** A mutation's own answer: `{ ok }` as it is, `{ error }` as a 400. */
-function answer(result: { ok: true; warning?: string; convertible?: true } | { error: string }) {
+function answer(result: ({ ok: true } & Record<string, unknown>) | { error: string }) {
   return NextResponse.json(result, { status: "error" in result ? 400 : 200 });
 }
 

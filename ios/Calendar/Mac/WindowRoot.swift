@@ -216,8 +216,23 @@ private struct MonthJump: View {
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var startsAtLogin = LoginItem.isOn
+    @AppStorage(SettingsTab.key) private var tab = "general"
 
     var body: some View {
+        TabView(selection: $tab) {
+            general
+                .tabItem { Label("General", systemImage: "gearshape") }
+                .tag("general")
+            SchoolSettingsView()
+                .tabItem { Label("School", systemImage: "backpack") }
+                .tag("school")
+        }
+        .frame(width: 560, height: 640)
+        .tint(CalendarStyle.olive)
+        .environment(model.store)
+    }
+
+    @ViewBuilder private var general: some View {
         @Bindable var prefs = model.prefs
         let store = model.store
         let members = prefs.ordered(store.board.members)
@@ -307,9 +322,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460, height: 520)
-        .tint(CalendarStyle.olive)
-        .environment(store)
     }
 
     private func move(_ members: [Member], _ index: Int, _ by: Int) {

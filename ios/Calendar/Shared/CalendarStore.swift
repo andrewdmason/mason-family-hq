@@ -235,6 +235,7 @@ final class CalendarStore {
             async let going = fetchGoing()
             async let duties = fetchDuties()
             async let weekly = fetchWeekly()
+            async let schools = fetchSchools()
             async let logistics = fetchLogistics()
             async let hides = fetchHides()
             async let trips = fetchTrips()
@@ -249,6 +250,7 @@ final class CalendarStore {
             fresh.going = try await going
             fresh.duties = try await duties
             fresh.weekly = (try? await weekly) ?? snapshot.weekly
+            fresh.schools = (try? await schools) ?? snapshot.schools
             fresh.logistics = (try? await logistics) ?? snapshot.logistics
             fresh.hides = (try? await hides) ?? snapshot.hides
             fresh.trips = (try? await trips) ?? snapshot.trips
@@ -324,7 +326,7 @@ final class CalendarStore {
     /// shows once it's there.
     private func fetchEvents() async throws -> [CalEvent] {
         var columns = CalEvent.columns
-        for newer in [", join_url", ", location_time_zone"] {
+        for newer in [", school_id, school_day, school_times_own", ", join_url", ", location_time_zone"] {
             do {
                 return try await fetchEvents(columns: columns)
             } catch let error as PostgrestError where error.code == "42703" {
@@ -469,6 +471,10 @@ final class CalendarStore {
             read += page.count
             if page.count < Self.pageSize { return out }
         }
+    }
+
+    private func fetchSchools() async throws -> [School] {
+        try await db.from("calendar_schools").select(School.columns).execute().value
     }
 
     private func fetchWeekly() async throws -> [WeeklyDuty] {
@@ -1306,6 +1312,100 @@ final class CalendarStore {
     private func clearTripIcon(_ id: UUID) async throws {
         let none: [String: String?] = ["icon": nil]
         try await db.from("calendar_trips").update(none).eq("id", value: id.uuidString.lowercased()).execute()
+    }
+
+    // MARK: School
+
+    var schools: [School] { snapshot.schools }
+
+    /// A day as School's popover shows it; nil when it isn't a school day or
+    /// a day off from one.
+    func schoolDay(_ day: Day) -> SchoolDay? {
+        Schools.day(day, schools: snapshot.schools, events: snapshot.events, duties: snapshot.duties)
+    }
+
+    /// The school day a drive block is for, and which drive it is: a school
+    /// drive opens the day's School popover, not the event card.
+    func schoolDrive(_ id: UUID?) -> (day: SchoolDay, duty: DutyKind)? {
+        guard let id, let drive = board.rows[id], let source = drive.driveSourceEventID,
+              let row = board.rows[source], row.isSchool, let iso = row.schoolDay, let day = Day(iso: iso),
+              let school = schoolDay(day) else { return nil }
+        return (school, drive.driveDuty ?? .dropoff)
+    }
+
+    /// The School tab's first draft: what's there now, else a seed from the
+    /// kids' repeating "School" events, with those series to retire.
+    func schoolDraft() -> (school: School, retire: [String]) {
+        if let school = snapshot.schools.first { return (school, []) }
+        return Schools.seed(events: snapshot.events, weekly: snapshot.weekly, members: snapshot.members)
+    }
+
+    /// Save School's settings. Not shown until the website has made the days.
+    func saveSchool(_ school: School, retire: [String], report: @escaping (String) -> Void, done: @escaping (Bool) -> Void) {
+        guard !isDemo else { return done(false) }
+        sending += 1
+        Task { [weak self] in
+            do {
+                _ = try await CalendarAPI.post("school-save", ["school": school.body, "retire": retire])
+                self?.sending -= 1
+                done(true)
+                await self?.refresh()
+            } catch {
+                self?.sending -= 1
+                report("School wasn't saved: \(error is URLError ? "you're offline." : error.localizedDescription)")
+                done(false)
+            }
+        }
+    }
+
+    /// Change one school day, for some kids or all of them: shown at once,
+    /// put back if the website says no.
+    func setSchoolDay(_ change: SchoolDayChange, on day: SchoolDay, report: @escaping (String) -> Void) {
+        guard let schoolID = day.school.id else { return }
+        let (events, duties, schools) = (snapshot.events, snapshot.duties, snapshot.schools)
+        let kids = Set(change.kids ?? day.school.kids)
+        let rows = day.kids.filter { kids.contains($0.email) }.compactMap(\.eventID)
+        let calendar = CalendarRules.familyCalendar
+        batch {
+            if let off = change.off, let at = snapshot.schools.firstIndex(where: { $0.id == schoolID }) {
+                snapshot.schools[at].daysOff = off ? day.school.addingDayOff(day.day) : day.school.removingDayOff(day.day)
+                if off { snapshot.events.removeAll { rows.contains($0.id) } }
+            }
+            for (duty, driver) in change.drivers {
+                for id in rows {
+                    switch driver {
+                    case .plan: snapshot.duties[id]?[duty] = nil
+                    case .state(let state):
+                        snapshot.duties[id, default: [:]][duty] = state == day.school.planned(duty, on: day.day) ? nil : state
+                    }
+                }
+            }
+            for (duty, time) in change.times {
+                let minutes: Int
+                switch time {
+                case .plan: minutes = day.plannedTime(duty)
+                case .at(let m): minutes = m
+                }
+                let at = day.day.at(minutes: minutes, in: calendar)
+                for id in rows {
+                    mutate(id) { e in
+                        if duty == .dropoff { e.start = at } else { e.end = at }
+                    }
+                }
+            }
+        }
+        write(revert: {
+            self.batch {
+                self.snapshot.events = events
+                self.snapshot.duties = duties
+                self.snapshot.schools = schools
+            }
+        }, failed: { report("\(day.day.at(minutes: 12 * 60).formatted(.dateTime.weekday(.wide))) wasn't changed: \($0)") }) {
+            var body: [String: Any] = ["schoolId": schoolID.uuidString.lowercased(), "day": day.day.description]
+            body["change"] = change.body
+            _ = try await CalendarAPI.post("school-day", body)
+            self.refreshSoon()
+        }
     }
 
     // MARK: Weekly drives

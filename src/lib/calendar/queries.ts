@@ -97,6 +97,8 @@ export async function getCalendarEvents(
     .select(EVENT_COLUMNS)
     .eq("is_canceled", false)
     .not("member_email", "is", null) // every event belongs to a member
+    // School days (00237) are the Mac app's; no School on the website yet.
+    .is("school_id", null)
     .gte("start_time", rangeStart.toISOString())
     .lte("start_time", rangeEnd.toISOString())
     .order("start_time", { ascending: true });

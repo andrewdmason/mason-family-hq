@@ -50,6 +50,7 @@ import {
   weeklyDutyForEvent,
 } from "@/lib/calendar/duty-defaults";
 import { familyWeekday } from "@/lib/calendar/duty-weekly";
+import { schoolPlanForEvent } from "@/lib/calendar/school-days";
 
 export type ManualEventInput = {
   // The Google source to write into, or null for an app-only ("manual") event.
@@ -1346,8 +1347,13 @@ export async function setDuty(
   // following it. In the fill window that's a from_default row (its block
   // stays put); further out it's no row, which the apps read as the weekly
   // choice.
+  // A school day goes back to the school's plan the same way.
   const weekly =
-    state === null ? await weeklyDutyForEvent(admin, ev, duty) : undefined;
+    state === null
+      ? ev.school_id
+        ? ((await schoolPlanForEvent(admin, ev, duty)) ?? undefined)
+        : await weeklyDutyForEvent(admin, ev, duty)
+      : undefined;
   if (weekly && inFillWindow(ev.start_time)) {
     const { error } = await admin.from("event_duty_assignments").upsert(
       {
@@ -1512,6 +1518,8 @@ type CheckedDutyEvent = {
   all_day: boolean;
   start_time: string;
   google_recurring_event_id: string | null;
+  school_id: string | null;
+  school_day: string | null;
 };
 
 /** Whether a drop-off or pick-up can be set on this event, to this state. */
@@ -1523,7 +1531,7 @@ async function checkDuty(
   const { data: ev } = await admin
     .from("calendar_events")
     .select(
-      "id, member_email, all_day, start_time, google_recurring_event_id, drive_source_event_id, location",
+      "id, member_email, all_day, start_time, google_recurring_event_id, drive_source_event_id, location, school_id, school_day",
     )
     .eq("id", eventId)
     .maybeSingle();

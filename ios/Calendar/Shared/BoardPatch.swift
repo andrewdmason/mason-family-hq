@@ -84,6 +84,6 @@ extension Board {
             if sa != sb { return sa < sb }
             return a.event.title < b.event.title
         }
-        byDay = Dictionary(grouping: items, by: \.day)
+        byDay = Board.days(items)
     }
 }

@@ -377,6 +377,13 @@ enum CalendarRules {
     /// (src/lib/calendar/drive-time.ts). Days in it go unmarked.
     static let familyZone = TimeZone(identifier: "America/Los_Angeles")!
 
+    /// A calendar on the family's clock.
+    static var familyCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = familyZone
+        return calendar
+    }
+
     /// "Costa Rica", from "America/Costa_Rica".
     static func zonePlace(_ zone: TimeZone) -> String {
         zone.identifier.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? zone.identifier
