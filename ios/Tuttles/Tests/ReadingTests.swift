@@ -57,6 +57,26 @@ final class ReadingTests: XCTestCase {
         XCTAssertEqual(ReadingPay.key("lb-063-1"), "reading:lb-063-1")
     }
 
+    func testTheDaysThreeAreCountedAndTheirRunOfDays() {
+        let store = ReadingStore.shared
+        store.openEmpty()
+        func result(_ id: String, daysAgo: Int, minutes: Int = 0) -> ReadingResult {
+            ReadingResult(passage: id, level: .lower, picked: [], correct: 5, total: 5, ms: 1,
+                          at: Date().addingTimeInterval(Double(-daysAgo * 86_400 + minutes * 60)))
+        }
+        let today = MathStore.day()
+        for (index, back) in [1, 1, 1, 2, 2, 2].enumerated() { store.record(result("old\(index)", daysAgo: back)) }
+        XCTAssertEqual(store.streak(today: today), 2, "today isn't done yet, so it counts back from yesterday")
+        let first = result("a", daysAgo: 0, minutes: -3), second = result("b", daysAgo: 0, minutes: -2), third = result("c", daysAgo: 0, minutes: -1)
+        [first, second, third].forEach(store.record)
+        XCTAssertEqual(store.done(on: today).map(\.passage), ["a", "b", "c"])
+        XCTAssertFalse(store.finishedTheDay(second))
+        XCTAssertTrue(store.finishedTheDay(third))
+        XCTAssertEqual(store.streak(today: today), 3)
+        XCTAssertEqual(ReadingPay.dayKey("2026-11-30"), "readingday:2026-11-30")
+        XCTAssertEqual(ReadingPay.dayCoins, 50)
+    }
+
     func testTheTestsPaceForAPassage() {
         XCTAssertEqual(ReadingRules.paceMs(.lower), 300_000)
         XCTAssertEqual(ReadingRules.paceMs(.middle), 350_000)

@@ -15,8 +15,8 @@ enum DebugRender {
     /// True if it was asked for (and the app then quits).
     static func start() {
         let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
-        let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal")
-        guard run != nil || town != nil || walk != nil || reading != nil || reveal != nil else { return }
+        let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal"), today = Launch.value("render-today")
+        guard run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
         let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1440, height: 900)
@@ -25,6 +25,7 @@ enum DebugRender {
         HouseStore.shared.open(for: owner, name: "Oscar")
         if let reading { renderReading(to: reading, size: size) }
         if let reveal { renderReveal(to: reveal, size: size) }
+        if let today { renderToday(to: today, size: size) }
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
         if let walk { renderWalk(to: walk, size: size) }
@@ -57,9 +58,32 @@ enum DebugRender {
     /// saying which were right (all five by default), or with `--render-chest` the chest it won, shut.
     private static func renderReveal(to path: String, size: CGSize) {
         let rights = (Launch.value("render-rights") ?? "11111").map { $0 == "1" }
-        let view = ReadingReveal(rights: rights, ms: 262_000, level: .lower, number: 3, settled: true,
+        let view = ReadingReveal(rights: rights, ms: 262_000, level: .lower, number: 3,
+                                 dayDone: CommandLine.arguments.contains("--render-day-done"), settled: true,
                                  atChest: CommandLine.arguments.contains("--render-chest"), done: {})
             .frame(width: size.width, height: size.height)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// `--render-today=<file.png>`: the top of Reading's page with two of today's three done
+    /// (`--render-day-done` for all three), and some days of the last two weeks.
+    private static func renderToday(to path: String, size: CGSize) {
+        let day = MathStore.day()
+        let scores = CommandLine.arguments.contains("--render-day-done") ? [5, 3, 4] : [5, 3]
+        let todays = scores.enumerated().map { index, right in
+            ReadingResult(passage: "p\(index)", level: .lower, picked: [], correct: right, total: 5, ms: 250_000, at: Date())
+        }
+        var perDay: [String: Int] = [day: todays.count]
+        for (back, count) in [(1, 3), (2, 3), (3, 3), (4, 1), (6, 3), (7, 2), (9, 3), (10, 3)] { perDay[VocabDay.add(day, -back)] = count }
+        let next = ReadingBank.passages(.lower).first.map { (passage: $0, number: 12) }
+        let view = ReadingToday(todays: todays, next: todays.count < 3 ? next : nil, left: 34, today: day, perDay: perDay, streak: 3, plain: true)
+            .padding(30)
+            .frame(width: 760)
+            .background(Color(red: 0.99, green: 0.93, blue: 0.90))
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         guard let image = renderer.cgImage,

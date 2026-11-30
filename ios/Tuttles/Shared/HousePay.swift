@@ -16,7 +16,8 @@ import Foundation
 //
 // Reading pays by the passage, once each, straight in (Andrew, 2026-11-30):
 // every answer right is a gold chest, 100 coins and a gem; one wrong is
-// silver, 50; anything less is bronze, 25 (ReadingChest).
+// silver, 50; anything less is bronze, 25 (ReadingChest). The day's three
+// passages done is 50 more, once a day.
 //
 // A gem is for something hard: a boss beaten in Vocab, a strong day in Math
 // (the day's 20 with at least 15 right, once a day).
@@ -95,6 +96,9 @@ enum VocabPay {
 enum ReadingPay {
     /// A passage is paid for once, the first time it's marked.
     static func key(_ passage: String) -> String { "reading:\(passage)" }
+    /// The day's three done (ReadingRules.daily): once a day.
+    static func dayKey(_ day: String) -> String { "readingday:\(day)" }
+    static let dayCoins = 50
 }
 
 enum MathPay {

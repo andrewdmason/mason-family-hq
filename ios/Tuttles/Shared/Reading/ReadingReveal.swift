@@ -8,7 +8,8 @@ import SwiftUI
 // and after that the misses are gone over as before.
 //
 // Every answer right is a gold chest: 100 coins and a gem. One wrong is
-// silver, 50; anything less is bronze, 25 (ReadingPay). The coins are theirs
+// silver, 50; anything less is bronze, 25 (ReadingPay). The day's third
+// passage has the day's 50 in its chest too. The coins are theirs
 // as soon as it's marked (ReadingStore.record), whether or not this is
 // watched to the end. A click hurries it along; Reduce Motion gets it all at once.
 
@@ -65,17 +66,20 @@ struct ReadingReveal: View {
     let ms: Int
     let level: VocabLevel
     let number: Int
+    /// This was the day's third passage: its chest has the day's 50 in it as well.
+    let dayDone: Bool
     /// Straight to the score, nothing moving: Reduce Motion, and pictures made of it.
     var settled = false
     /// On to going over the misses.
     let done: () -> Void
 
-    init(rights: [Bool], ms: Int, level: VocabLevel, number: Int, settled: Bool = false, atChest: Bool = false,
-         done: @escaping () -> Void) {
+    init(rights: [Bool], ms: Int, level: VocabLevel, number: Int, dayDone: Bool = false, settled: Bool = false,
+         atChest: Bool = false, done: @escaping () -> Void) {
         self.rights = rights
         self.ms = ms
         self.level = level
         self.number = number
+        self.dayDone = dayDone
         self.settled = settled
         self.done = done
         // Settled, it's drawn as it ends up: every card turned and the score down (or the chest, for a picture of that).
@@ -121,8 +125,10 @@ struct ReadingReveal: View {
     var body: some View {
         ZStack {
             if stage == .chest {
-                VocabChestOpening(look: chest.look, coins: chest.coins, gems: chest.gems,
-                                  note: "They're yours to spend.", hint: chest.hint, done: done)
+                VocabChestOpening(look: chest.look, coins: chest.coins + (dayDone ? ReadingPay.dayCoins : 0), gems: chest.gems,
+                                  note: "They're yours to spend.",
+                                  hint: dayDone ? "Today's three passages are done: \(ReadingPay.dayCoins) coins more in this one." : chest.hint,
+                                  done: done)
                     .transition(.opacity)
             } else {
                 scoreStage
@@ -348,6 +354,19 @@ struct ReadingReveal: View {
     private var foot: some View {
         VStack(spacing: 16) {
             if stage >= .scored {
+                if dayDone {
+                    HStack(spacing: 8) {
+                        Image(systemName: "star.fill")
+                        Text("Today's three are done · +\(ReadingPay.dayCoins) coins")
+                    }
+                    .font(.title3.weight(.heavy))
+                    .foregroundStyle(VocabLook.gold)
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+                    .background(VocabLook.gold.opacity(0.16), in: .capsule)
+                    .overlay { Capsule().strokeBorder(VocabLook.gold.opacity(0.6), lineWidth: 1.5) }
+                    .shadow(color: VocabLook.gold.opacity(0.6), radius: 12)
+                    .transition(.scale(scale: 1.8).combined(with: .opacity))
+                }
                 HStack(spacing: 8) {
                     Image(systemName: "timer")
                     Text("\(VocabRules.clock(ms)) · \(ReadingRules.pace(ms: ms, level: level))")
