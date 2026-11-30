@@ -96,6 +96,11 @@ final class HouseWalkabout {
     @ObservationIgnored private var spotsFor: (key: String, spots: [HouseFinds.Spot], fish: [HouseFinds.Spot])?
     /// A pet that's just had a treat here, and is about to move house.
     @ObservationIgnored private var moving: Set<String> = []
+    /// For the simulator: an odd thing that's going on whatever the clock says (`--house-odd saucer`).
+    @ObservationIgnored var forcedScene: HouseBustle.Scene? = {
+        let args = CommandLine.arguments
+        return args.firstIndex(of: "--house-odd").flatMap { args.count > $0 + 1 ? HouseBustle.Scene(rawValue: args[$0 + 1]) : nil }
+    }()
 
     init(stage: HouseStage) {
         self.stage = stage
@@ -235,6 +240,13 @@ final class HouseWalkabout {
             finds(town, today, &props, &targets)
             pets(&targets)
         }
+        // Whatever odd thing is going on just now is there to be seen, and walked up to.
+        let odd = HouseBustle.Scene.on(at: Date(), lit: stage.sky.lit)
+        stage.bustle.set(scene: forcedScene ?? odd, lit: stage.sky.lit)
+        if let scene = forcedScene ?? odd {
+            let at = SIMD3(scene.at.x, 0, scene.at.y)
+            targets.append(HouseTarget(id: "odd:\(scene.rawValue)", at: at, label: scene.label, reach: 4.5, symbol: "questionmark.bubble.fill"))
+        }
         effects.removeAll { $0.until < Date() }
         props += effects.map(\.prop)
         stage.setProps(props)
@@ -279,6 +291,11 @@ final class HouseWalkabout {
         case "talk": talk(parts[1])
         case "plinth": look(parts[1])
         case "pet": pet(parts[1])
+        case "odd":
+            if let scene = HouseBustle.Scene(rawValue: parts[1]) {
+                said = Said(who: scene.said.who, text: scene.said.text, symbol: "questionmark.bubble.fill")
+                MathAudio.shared.play("tap", volume: 0.5)
+            }
         default: break
         }
     }

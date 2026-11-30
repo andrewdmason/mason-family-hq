@@ -163,6 +163,98 @@ final class HouseWalkTests: XCTestCase {
         XCTAssertEqual(HouseTown.height(at: lion), HouseTown.hillHigh)
     }
 
+    func testTheTownHasPeopleCarsAndOddThingsGoingOn() throws {
+        // The ways people and cars go: unbroken, on the flat or the drive, and never through a building.
+        let ways: [(String, HouseBustle.Way)] = [("avalon", HouseBustle.avalonRound), ("streets", HouseBustle.streetsRound), ("park", HouseBustle.parkRound),
+                                                 ("drive", HouseBustle.driveWay), ("cars", HouseBustle.carRound)]
+        for (name, way) in ways {
+            XCTAssertGreaterThan(way.length, 40, name)
+            var last = way.at(0).p
+            var s: Float = 0
+            while s < way.length + 5 {
+                let spot = way.at(s)
+                XCTAssertLessThan(simd_distance(spot.p, last), 1.6, "\(name) jumps at \(s)")
+                XCTAssertEqual(simd_length(spot.heading), 1, accuracy: 0.01, name)
+                XCTAssertNotNil(HouseTown.height(at: spot.p), "\(name) goes up the bank at \(spot.p)")
+                XCTAssertFalse(HouseTown.ground.boxes.contains { $0.holds(spot.p, by: 0.3) }, "\(name) goes through a building at \(spot.p)")
+                last = spot.p
+                s += 1
+            }
+            // Round and round: the end is the beginning.
+            XCTAssertLessThan(simd_distance(way.at(way.length - 0.01).p, way.at(0).p), 0.1, name)
+        }
+        // On foot they keep off the road; a car keeps on it, and to the right.
+        func offAvalon(_ p: SIMD2<Float>) -> Float { abs(p.y - HouseTown.avalon(p.x)) }
+        var s: Float = 0
+        while s < HouseBustle.avalonRound.length {
+            let p = HouseBustle.avalonRound.at(s).p
+            if p.x > 14, p.x < 96 { XCTAssertGreaterThan(offAvalon(p), HouseTown.roadWidth / 2, "walking in the road at \(p)") }
+            s += 2
+        }
+        s = 0
+        while s < HouseBustle.carRound.length {
+            let spot = HouseBustle.carRound.at(s)
+            if spot.p.x > 14, spot.p.x < 96, abs(spot.p.y) < 12 {
+                XCTAssertLessThan(offAvalon(spot.p), HouseTown.roadWidth / 2, "driving on the pavement at \(spot.p)")
+                // Heading west it's on the north side, heading east on the south.
+                XCTAssertEqual(spot.heading.x < 0, spot.p.y < HouseTown.avalon(spot.p.x), "on the wrong side at \(spot.p)")
+            }
+            s += 2
+        }
+        // Something odd, or nothing, by the clock: the same for everyone at the same moment, a saucer only after dark.
+        var seen = Set<HouseBustle.Scene>(), none = 0
+        for slot in 0..<400 {
+            let date = Date(timeIntervalSince1970: Double(slot) * 600 + 1_800_000_000)
+            let day = HouseBustle.Scene.on(at: date, lit: false), night = HouseBustle.Scene.on(at: date, lit: true)
+            XCTAssertEqual(day, HouseBustle.Scene.on(at: date.addingTimeInterval(300), lit: false))
+            XCTAssertNotEqual(day, .saucer)
+            if let night { seen.insert(night) } else { none += 1 }
+        }
+        XCTAssertEqual(seen, Set(HouseBustle.Scene.allCases))
+        XCTAssertTrue((40...180).contains(none), "\(none) of 400 with nothing going on")
+        for scene in HouseBustle.Scene.allCases {
+            XCTAssertFalse(scene.label.isEmpty || scene.said.text.isEmpty)
+            XCTAssertNotNil(HouseTown.height(at: scene.at), "\(scene)")
+        }
+
+        // Set going: people on the pavements and cars on the road, all moving. Not before it's asked for.
+        let me = open()
+        let stage = stage(me, mine: HouseState())
+        XCTAssertEqual(stage.bustle.census.walkers, 0)
+        stage.bustle.start()
+        stage.bustle.start()
+        XCTAssertEqual(stage.bustle.census.walkers, 8)
+        pump(stage, 1)
+        let before = stage.bustle.census.cars
+        XCTAssertEqual(before.count, 2)
+        pump(stage, 2)
+        let after = stage.bustle.census.cars
+        for (a, b) in zip(before, after) { XCTAssertGreaterThan(simd_distance(a, b), 5, "a car's not moving") }
+        // A car stops for whoever's standing in the road in front of it, and goes on when they've gone.
+        stage.setPlayer(look: .oscar, name: "Oscar", home: me)
+        let car = after[0]
+        var ahead = car
+        var along: Float = 0
+        // (Where it'll be a few metres on.)
+        for probe in stride(from: Float(0), to: HouseBustle.carRound.length, by: 0.5) where simd_distance(HouseBustle.carRound.at(probe).p, car) < 0.6 { along = probe }
+        ahead = HouseBustle.carRound.at(along + 5).p
+        stage.warp(to: ahead)
+        pump(stage, 3)
+        let waiting = stage.bustle.census.cars[0]
+        pump(stage, 2)
+        XCTAssertLessThan(simd_distance(stage.bustle.census.cars[0], waiting), 0.3, "it drove on through them")
+        XCTAssertGreaterThan(simd_distance(waiting, ahead), 1.2)
+        stage.warp(to: SIMD2(0, 20))
+        pump(stage, 3)
+        XCTAssertGreaterThan(simd_distance(stage.bustle.census.cars[0], waiting), 4)
+        // An odd thing going on is there to walk up to and ask about.
+        let walkabout = HouseWalkabout(stage: stage)
+        walkabout.begin(playing: true, grown: false)
+        walkabout.forcedScene = .gnomes
+        use(walkabout, "odd:gnomes")
+        XCTAssertEqual(walkabout.said?.who, "Gnomes")
+    }
+
     func testDoorsOpenForWhoeverComesAndShutBehindThem() throws {
         let built = HouseBuilt(HouseShown(kid: "h", name: "H", mine: true, state: home(), look: .oscar), on: HouseTown.oscar, sky: .noon)
         // The front door and one for every doorway between rooms, each shut to start with.

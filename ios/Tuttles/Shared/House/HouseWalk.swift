@@ -59,6 +59,8 @@ struct HouseGround {
     var built: [Post] = []
     /// …and ground that can be walked on though it's inside one of those: the pond's jetty.
     var bridges: [Box] = []
+    /// What's in the way only for now: the cars, wherever they've got to.
+    var moving: [Post] = []
 
     /// How far out a figure reaches from its middle.
     static let reach: Float = 0.27
@@ -126,7 +128,7 @@ struct HouseGround {
         var p = to
         var walls: [Wall] = [], posts: [Post] = [], boxes: [Box] = []
         if floor == 0 {
-            posts = self.posts + built
+            posts = self.posts + built + moving
             boxes = self.boxes
             for (kid, storeys) in houses {
                 guard let box = bounds[kid], box.holds(p, by: 2), let storey = storeys[0] else { continue }

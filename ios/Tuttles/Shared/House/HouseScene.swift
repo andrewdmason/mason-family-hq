@@ -85,6 +85,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     private let lock = NSLock()
     /// The family, each about in their own house when it's open (HouseLife.swift).
     let life = HouseLife()
+    /// Everyone else: people out walking, the odd car, and the odd thing going on (HouseBustle.swift).
+    let bustle = HouseBustle()
     /// The floor of the open house that's shown, for the renderer's thread.
     private var lifeFloor: Int?
 
@@ -213,6 +215,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         light()
         ground.posts = HouseTown.ground.posts
         ground.boxes = HouseTown.ground.boxes
+        scene.rootNode.addChildNode(bustle.node)
         // (Nothing's built until there's a street to show: `show`.)
         frame()
     }
@@ -268,6 +271,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         let under = opened.flatMap { built[$0]?.showing }.map { $0 < 0 } ?? false
         land.isHidden = under
         propHolder.isHidden = under
+        bustle.node.isHidden = under
         // (Nothing else is down there: no street, and nobody else's house.)
         for (kid, b) in built { b.node.isHidden = under && kid != opened }
         scene.background.contents = under ? HouseLook.color("3b2f26") : sky.picture
@@ -933,7 +937,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// A moment of everyone's walking, on the renderer's thread. True if the camera's going with whoever's playing.
     private func stroll(_ dt: Float, facing: Float) -> Bool {
         lock.lock()
-        let steer = self.steer, running = self.running, ground = self.ground, houses = standing, decks = self.decks, platforms = self.platforms
+        let steer = self.steer, running = self.running, houses = standing, decks = self.decks, platforms = self.platforms
+        var ground = self.ground
         let others = Array(visitors.values), walker = self.walker
         let open = openNow, shown = lifeFloor
         var follow = following
@@ -949,6 +954,9 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             other.drift(dt)
             other.node.isHidden = hidden(other)
         }
+        // The town goes about its business, whoever's watching; and nobody walks through a car.
+        bustle.step(dt, player: walker.flatMap { arrived && $0.floor == 0 ? $0.at : nil })
+        ground.moving = bustle.inTheRoad
         guard let walker, arrived else { return false }
         let moved = walker.step(dt, steer: steer, running: running, facing: facing, ground: ground) { p, _, floor in
             let under = Self.surface(p, floor, houses, decks, platforms)

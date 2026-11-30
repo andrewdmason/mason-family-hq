@@ -483,6 +483,8 @@ struct HouseHomeView: View {
             // It opens on their own house, every time. (The parents, who have none here, see the family's end of the street.)
             if !parents { stage.fly(to: .house(walkabout.home), animated: false) }
             walkabout.refresh()
+            // The town comes to life: people out walking, a car now and then.
+            stage.bustle.start()
             ready = true
             HouseMusic.shared.start(hour: Self.hour())
             // How to walk, said the first few times.

@@ -66,6 +66,9 @@ enum DebugRender {
         if !grown { shown.append(HouseShown(kid: me, name: house.name, mine: true, state: house.state, look: MathStore.shared.look)) }
         stage.show(shown)
         stage.fly(to: .house(walkabout.home), animated: false)
+        // `--render-odd=<scene>` has one of the odd things going on; `--render-quiet` leaves the town empty of people and cars.
+        if let odd = Launch.value("render-odd") { walkabout.forcedScene = HouseBustle.Scene(rawValue: odd) }
+        if !CommandLine.arguments.contains("--render-quiet") { stage.bustle.start() }
         walkabout.refresh()
         guard let device = MTLCreateSystemDefaultDevice() else { exit(2) }
         let renderer = SCNRenderer(device: device, options: nil)
