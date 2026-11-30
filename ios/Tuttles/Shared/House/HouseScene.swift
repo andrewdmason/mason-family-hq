@@ -814,9 +814,10 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             walker.setLook(look)
         } else {
             walker?.node.removeFromParentNode()
+            // (Not in the scene until they've somewhere to stand, `arrive`. And never hidden from here:
+            // whether a figure's seen is the renderer's thread's to say, every frame, and a word from this
+            // thread can land after its and leave them unseen for good.)
             let made = HouseWalker(look: look, height: grown ? 1.5 : 1.25, name: name)
-            scene.rootNode.addChildNode(made.node)
-            made.node.isHidden = true
             lock.lock(); walker = made; lock.unlock()
             arrived = false
         }
@@ -828,6 +829,12 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
 
     /// They've been put somewhere yet.
     private var arrived = false
+
+    /// They've somewhere to stand: their figure goes into the scene, the first time.
+    private func arrive(_ walker: HouseWalker) {
+        if walker.node.parent == nil { scene.rootNode.addChildNode(walker.node) }
+        arrived = true
+    }
     /// Whoever else is out, by name: someone playing somewhere else, walking about.
     private var abroad: Set<String> = []
 
@@ -865,7 +872,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         let origin = SIMD3(b.lot.x, 0, b.lot.z)
         let out = step.outside - step.inside
         walker.place(at: origin + SIMD3(step.outside.x, 0, step.outside.z), yaw: atan2(out.x, out.z), house: nil, floor: 0)
-        arrived = true
+        arrive(walker)
         lock.lock()
         following = follow
         if follow {
@@ -887,7 +894,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     func warp(to p: SIMD2<Float>, yaw: Float = 0) {
         guard let walker else { return }
         walker.place(at: SIMD3(p.x, 0, p.y), yaw: yaw, house: nil, floor: 0)
-        arrived = true
+        arrive(walker)
         lock.lock()
         following = true
         goal.target = walker.at + SIMD3(0, 0.8, 0)
@@ -1168,7 +1175,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             sign.castsShadow = false
             sign.renderingOrder = 90
             made.node.addChildNode(sign)
-            made.node.isHidden = true
+            // (Whether they're seen is the renderer's thread's to say: see `setPlayer`.)
             scene.rootNode.addChildNode(made.node)
             lock.lock(); visitors[id] = made; lock.unlock()
             who = made
@@ -1182,9 +1189,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// They've gone: home again, as far as the town shows.
     func gone(_ id: String, name: String) {
         lock.lock(); let who = visitors.removeValue(forKey: id); lock.unlock()
-        // (Hidden, not taken out: nothing leaves the scene under the renderer.)
-        who?.node.isHidden = true
-        who?.node.runAction(.sequence([.wait(duration: 0.1), .removeFromParentNode()]))
+        // (Faded and then taken out by the renderer itself: nothing leaves the scene under it.)
+        who?.node.runAction(.sequence([.fadeOut(duration: 0.15), .removeFromParentNode()]))
         abroad.remove(name)
         noteOut()
     }
