@@ -2,9 +2,11 @@
 // a grandparent to Sunday dinner, a coach to a game, another parent to the
 // carpool. They're added to the event's real guest list on Google, on the
 // calendar of whoever's event it is, and Google emails them the invite (or
-// the cancellation) from that calendar. Their answers come back with the next
-// sync; every row of the event here is updated at once so the apps show the
-// change before then.
+// the cancellation) from that calendar. On an invite someone else sent, a
+// family member who's a guest can add people from their own copy when the
+// organizer allows it, as in Google Calendar, but not take anyone off. Their
+// answers come back with the next sync; every row of the event here is
+// updated at once so the apps show the change before then.
 //
 // Family members aren't invited this way: "Who's going" does that, quietly
 // (src/lib/calendar/materialize.ts reconcileEventGuests), and keeps the
@@ -19,10 +21,12 @@ import {
   TARGET_COLUMNS,
 } from "@/lib/calendar/materialize";
 import {
+  canInviteTo,
   familyOrganized,
   isCalendarAddress,
   isEmail,
   mergeGuests,
+  nameFromEmail,
   type GuestEntry,
   type GuestToAdd,
 } from "@/lib/calendar/guest-list";
@@ -43,9 +47,10 @@ type Row = {
   owner_not_going: boolean;
   google_recurring_event_id: string | null;
   drive_source_event_id: string | null;
+  guests_can_invite: boolean | null;
 };
 
-const COLUMNS = `${TARGET_COLUMNS}, title, google_recurring_event_id, drive_source_event_id`;
+const COLUMNS = `${TARGET_COLUMNS}, title, google_recurring_event_id, drive_source_event_id, guests_can_invite`;
 
 /**
  * Invite `add` to event `eventId` and take `remove` off it. `scope: "series"`
@@ -81,8 +86,16 @@ export async function setOutsideGuests(
   if (row.source_type === "manual") {
     return { error: "It's only in Family HQ, not on a Google calendar, so nobody can be invited to it." };
   }
-  if (!familyOrganized(row, familyEmails)) {
-    return { error: "Someone outside the family organized this event, so only they can invite people to it." };
+  // Someone else's invite: a guest can add people when the organizer lets
+  // them (as Google Calendar's "Add Invitees"), but only the organizer can
+  // take anyone off.
+  const ours = familyOrganized(row, familyEmails);
+  const organizer = row.organizer_email ? nameFromEmail(row.organizer_email) : "Whoever organized it";
+  if (!ours && remove.length) {
+    return { error: `Only ${organizer} can take people off “${row.title}”.` };
+  }
+  if (!canInviteTo(row, familyEmails)) {
+    return { error: `${organizer} doesn't let guests invite people to “${row.title}”.` };
   }
   if (row.owner_not_going) {
     return { error: `“${row.title}” is off Google Calendar while its owner isn't going, so nobody can be invited to it.` };
@@ -104,6 +117,11 @@ export async function setOutsideGuests(
   const event = await getGoogleEvent(target.cred, target.calendarId, googleId);
   if (!event || event.status === "cancelled") {
     return { error: `“${row.title}” is no longer on Google Calendar.` };
+  }
+  // Google's word, not the last sync's: the organizer may have just changed it.
+  if (!ours && event.guestsCanInviteOthers === false) {
+    await admin.from("calendar_events").update({ guests_can_invite: false }).eq("id", row.id);
+    return { error: `${organizer} doesn't let guests invite people to “${row.title}”.` };
   }
 
   const attendees = mergeGuests((event.attendees ?? []) as GuestEntry[], add, remove);

@@ -75,6 +75,9 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
     var rrule: String?
     var recurringEventID: String?
     var guests: [GoogleGuest]?
+    /// Whether Google lets the event's guests invite more people (its
+    /// guestsCanInviteOthers): on unless the organizer turned it off.
+    var guestsCanInvite = true
     var dismissed: Bool
     var ownerNotGoing: Bool
     /// Set on a drive block: the kid's event it drives to or from.
@@ -143,7 +146,7 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
     }
 
     static let columns =
-        "id, member_email, calendar_source_id, title, description, location, start_time, end_time, all_day, source_type, external_id, google_event_id, organizer_email, teamsnap_opponent, teamsnap_arrival_time, teamsnap_is_game, teamsnap_rsvp, rrule, google_recurring_event_id, google_attendees, dismissed, owner_not_going, drive_source_event_id, drive_duty, drive_minutes, location_time_zone, join_url, school_id, school_day, school_times_own"
+        "id, member_email, calendar_source_id, title, description, location, start_time, end_time, all_day, source_type, external_id, google_event_id, organizer_email, teamsnap_opponent, teamsnap_arrival_time, teamsnap_is_game, teamsnap_rsvp, rrule, google_recurring_event_id, google_attendees, guests_can_invite, dismissed, owner_not_going, drive_source_event_id, drive_duty, drive_minutes, location_time_zone, join_url, school_id, school_day, school_times_own"
 
     enum CodingKeys: String, CodingKey {
         case id, title, location, rrule, dismissed
@@ -163,6 +166,7 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
         case teamsnapRsvp = "teamsnap_rsvp"
         case recurringEventID = "google_recurring_event_id"
         case guests = "google_attendees"
+        case guestsCanInvite = "guests_can_invite"
         case ownerNotGoing = "owner_not_going"
         case driveSourceEventID = "drive_source_event_id"
         case driveDuty = "drive_duty"
@@ -196,6 +200,7 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
         rrule = try c.decodeIfPresent(String.self, forKey: .rrule)
         recurringEventID = try c.decodeIfPresent(String.self, forKey: .recurringEventID)
         guests = try? c.decodeIfPresent([GoogleGuest].self, forKey: .guests)
+        guestsCanInvite = try c.decodeIfPresent(Bool.self, forKey: .guestsCanInvite) ?? true
         dismissed = try c.decodeIfPresent(Bool.self, forKey: .dismissed) ?? false
         ownerNotGoing = try c.decodeIfPresent(Bool.self, forKey: .ownerNotGoing) ?? false
         driveSourceEventID = try c.decodeIfPresent(UUID.self, forKey: .driveSourceEventID)
@@ -230,6 +235,7 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
         try c.encodeIfPresent(rrule, forKey: .rrule)
         try c.encodeIfPresent(recurringEventID, forKey: .recurringEventID)
         try c.encodeIfPresent(guests, forKey: .guests)
+        try c.encode(guestsCanInvite, forKey: .guestsCanInvite)
         try c.encode(dismissed, forKey: .dismissed)
         try c.encode(ownerNotGoing, forKey: .ownerNotGoing)
         try c.encodeIfPresent(driveSourceEventID, forKey: .driveSourceEventID)

@@ -875,6 +875,19 @@ struct EventCardMac: View {
         return onGoogle
     }
 
+    /// The organizer of an invite someone outside the family sent; nil on
+    /// the family's own events.
+    private var outsideOrganizer: String? {
+        item.flatMap { CalendarRules.outsideOrganizer($0.event, family: store.board.family)?.email }
+    }
+
+    /// On someone else's event, the people already invited: only its
+    /// organizer can take them off.
+    private var lockedGuests: Set<String> {
+        guard let item, outsideOrganizer != nil else { return [] }
+        return Set(store.board.outsideGuests(item.event).map { $0.email.lowercased() })
+    }
+
     /// Whose calendar Google sends the invite from: whoever's event it is.
     private var sender: String {
         guard let holder, holder.email != me else { return "your calendar" }
@@ -919,7 +932,8 @@ struct EventCardMac: View {
                             ForEach(roster) { member in face(member) }
                         }
                         GuestsRow(
-                            guests: $draft.guests, canInvite: canInvite, sender: sender,
+                            guests: $draft.guests, canInvite: canInvite, organizer: outsideOrganizer, locked: lockedGuests,
+                            sender: sender,
                             family: store.board.members,
                             pastGuests: { CalendarRules.pastGuests(Array(store.board.rows.values), family: store.board.family) }
                         )

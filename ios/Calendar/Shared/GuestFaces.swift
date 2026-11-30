@@ -71,6 +71,8 @@ struct GuestChipLabel: View {
     var face: CGFloat = 20
     var height: CGFloat = 26
     var font: Font = .caption.weight(.medium)
+    /// The event's organizer, said after their name.
+    var organizer = false
 
     var body: some View {
         HStack(spacing: 5) {
@@ -79,6 +81,9 @@ struct GuestChipLabel: View {
                 .font(font)
                 .lineLimit(1)
                 .strikethrough(guest.declined, color: .secondary)
+            if organizer {
+                Text("organizer").font(font).fontWeight(.regular).foregroundStyle(.secondary).lineLimit(1)
+            }
         }
         .padding(.leading, 3)
         .padding(.trailing, height * 0.35)
@@ -86,7 +91,7 @@ struct GuestChipLabel: View {
         .background(Color.primary.opacity(0.05), in: .capsule)
         .opacity(guest.declined ? 0.5 : 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(guest.name), \(guest.answerLabel)")
+        .accessibilityLabel(organizer ? "\(guest.name), organizer" : "\(guest.name), \(guest.answerLabel)")
     }
 }
 

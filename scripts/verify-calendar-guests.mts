@@ -2,15 +2,15 @@
  * Calendar: inviting people from outside the family (src/lib/calendar/guest-list.ts).
  *
  * When this breaks, a guest's answer is wiped when someone else is invited, a
- * person is invited twice, or the family can invite people to a stranger's
- * meeting. The Mac's side of the same rules is in
+ * person is invited twice, or the family can invite people to a meeting whose
+ * organizer doesn't let guests invite anyone. The Mac's side of the same rules is in
  * ios/Calendar/Tests/CalendarRulesTests.swift.
  *
  *   npx tsx --tsconfig scripts/tsconfig.json scripts/verify-calendar-guests.mts
  */
 
 import assert from "node:assert/strict";
-import { familyOrganized, isCalendarAddress, isEmail, mergeGuests } from "@/lib/calendar/guest-list";
+import { canInviteTo, familyOrganized, isCalendarAddress, isEmail, mergeGuests, nameFromEmail } from "@/lib/calendar/guest-list";
 
 // Addresses.
 assert.equal(isEmail("grandma@example.com"), true);
@@ -31,6 +31,18 @@ assert.equal(familyOrganized({ source_type: "google", organizer_email: "boss@wor
 assert.equal(familyOrganized({ source_type: "teamsnap", organizer_email: null }, family), true);
 assert.equal(familyOrganized({ source_type: "ics", organizer_email: null }, family), true);
 assert.equal(familyOrganized({ source_type: "manual", organizer_email: null }, family), false);
+
+// Someone else's invite: guests can add people unless the organizer said no,
+// as in Google Calendar. Only the family's own events take people off
+// (familyOrganized, checked in guests.ts).
+const work = { source_type: "google", organizer_email: "vera@tabletoplibrary.com" };
+assert.equal(canInviteTo(work, family), true);
+assert.equal(canInviteTo({ ...work, guests_can_invite: true }, family), true);
+assert.equal(canInviteTo({ ...work, guests_can_invite: false }, family), false);
+assert.equal(canInviteTo({ source_type: "google", organizer_email: "jenny@mason.io", guests_can_invite: false }, family), true);
+assert.equal(canInviteTo({ source_type: "manual", organizer_email: null }, family), false);
+assert.equal(nameFromEmail("vera@tabletoplibrary.com"), "Vera");
+assert.equal(nameFromEmail("jo_lee@y.com"), "Jo");
 
 // Inviting keeps everyone else as Google has them.
 const current = [

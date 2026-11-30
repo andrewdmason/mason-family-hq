@@ -67,6 +67,9 @@ export interface GoogleEvent {
   }>;
   // Who owns the event — used to pick the owner column for a shared event.
   organizer?: { email?: string; self?: boolean };
+  // False when the organizer won't let guests invite more people; Google
+  // leaves it out when they may (the default).
+  guestsCanInviteOthers?: boolean;
   // On an expanded instance (singleEvents=true): the series master's id.
   recurringEventId?: string;
   // On a series master (singleEvents=false): ["RRULE:...", maybe EXDATE/RDATE].

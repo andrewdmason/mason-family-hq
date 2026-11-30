@@ -166,9 +166,14 @@ struct Board: Sendable {
         CalendarRules.outsideGuests(event, family: family)
     }
 
-    /// Whether the family can invite people to the event.
+    /// Whether people can be invited to the event from here.
     func invitesOutsiders(_ event: CalEvent) -> Bool {
         CalendarRules.invitesOutsiders(event, family: family)
+    }
+
+    /// Whether it's one of the family's own events: people can be taken off.
+    func familyOrganized(_ event: CalEvent) -> Bool {
+        CalendarRules.familyOrganized(event, family: family)
     }
 
     func item(_ id: UUID) -> EventItem? { items.first { $0.id == id } }

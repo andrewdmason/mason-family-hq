@@ -1,7 +1,8 @@
 // The rules for inviting people from outside the family to an event, apart
 // from Google and the database so they can be checked on their own
-// (scripts/verify-calendar-guests.mts). The Mac app has the same rules in
-// ios/Calendar/Shared/CalendarRules.swift (outsideGuests, invitesOutsiders).
+// (scripts/verify-calendar-guests.mts). The apps have the same rules in
+// ios/Calendar/Shared/CalendarRules.swift (familyOrganized, invitesOutsiders,
+// outsideGuests).
 
 /** Someone being invited: an email, and the name to show when there is one. */
 export interface GuestToAdd {
@@ -31,9 +32,8 @@ export function isCalendarAddress(email: string): boolean {
 }
 
 /**
- * Whether the family can invite people to an event: it's one of the family's
- * own. An event someone else organized is theirs to invite to (and Google
- * usually won't let a guest add more). A TeamSnap or school event the app
+ * Whether an event is one of the family's own: people can be invited to it
+ * and taken off it. A TeamSnap or school event the app
  * puts on a family calendar is the family's; one read from a Google calendar
  * is the family's when nobody else organized it (no organizer, a family
  * member, or a shared Google calendar the family reads).
@@ -46,6 +46,28 @@ export function familyOrganized(
   if (event.source_type !== "google") return false;
   const organizer = event.organizer_email?.toLowerCase();
   return !organizer || familyEmails.has(organizer) || organizer.endsWith("group.calendar.google.com");
+}
+
+/**
+ * Whether people can be invited to an event from here: any of the family's
+ * own (familyOrganized), and an invite someone else sent whose organizer lets
+ * guests invite more people, as Google Calendar offers "Add Invitees" then.
+ * Only the organizer can take people off, so on someone else's event this
+ * only adds.
+ */
+export function canInviteTo(
+  event: { source_type: string; organizer_email: string | null; guests_can_invite?: boolean | null },
+  familyEmails: Set<string>,
+): boolean {
+  if (familyOrganized(event, familyEmails)) return true;
+  return event.source_type === "google" && event.guests_can_invite !== false;
+}
+
+/** "Vera" from "vera@tabletoplibrary.com": an organizer named in a message. */
+export function nameFromEmail(email: string): string {
+  const local = email.split("@")[0] ?? email;
+  const first = local.split(/[.\-_+]/).find(Boolean) ?? local;
+  return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
 /**

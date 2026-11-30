@@ -402,6 +402,7 @@ async function mirrorSeries(
         source_type: "google" as const,
         organizer_email: inst.organizer?.email?.toLowerCase() ?? null,
         google_attendees: attendeesJson(inst),
+        guests_can_invite: inst.guestsCanInviteOthers !== false,
       });
     }
   }
