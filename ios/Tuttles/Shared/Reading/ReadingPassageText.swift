@@ -1,0 +1,246 @@
+import SwiftUI
+
+// The passage itself, to read and to mark. On the Mac it's a text view, so the
+// highlighter works the way a pen does: drag across the words and they're
+// marked; click a mark to take it away. Elsewhere (the iPhone until it has a
+// highlighter of its own, and pictures of the screen made without a window)
+// it's the same words and marks as plain text.
+
+/// How the passage is set, and the colours of what's marked on it.
+enum ReadingInk {
+    #if os(macOS)
+    static let size: CGFloat = 18
+    #else
+    static let size: CGFloat = 19
+    #endif
+
+    /// The highlighter's yellow.
+    static let mark = PlatformColor(red: 1.0, green: 0.84, blue: 0.20, alpha: 0.50)
+    /// The words that settle a question, shown once it's been marked.
+    static let proof = PlatformColor(red: 0.20, green: 0.66, blue: 0.42, alpha: 0.30)
+    static let proofLine = PlatformColor(red: 0.13, green: 0.52, blue: 0.32, alpha: 1)
+    /// A word-in-context question's word.
+    static let focusLine = PlatformColor(red: 0.84, green: 0.15, blue: 0.12, alpha: 1)
+
+    static var font: PlatformFont {
+        let plain = PlatformFont.systemFont(ofSize: size)
+        return plain.fontDescriptor.withDesign(.serif).flatMap { PlatformFont(descriptor: $0, size: size) } ?? plain
+    }
+
+    private static var ink: PlatformColor {
+        #if os(macOS)
+        .labelColor
+        #else
+        .label
+        #endif
+    }
+
+    private static var base: [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 7
+        paragraph.paragraphSpacing = 16
+        return [.font: font, .foregroundColor: ink, .paragraphStyle: paragraph]
+    }
+
+    /// Everything drawn on the passage, laid over its plain setting. Proof
+    /// goes on last: where it's also highlighted, it's the green that shows.
+    static func paint(_ text: NSMutableAttributedString, marks: [Range<Int>], proof: [Range<Int>], focus: Range<Int>?) {
+        let whole = NSRange(location: 0, length: text.length)
+        text.setAttributes(base, range: whole)
+        func clipped(_ range: Range<Int>) -> NSRange? {
+            let from = max(0, range.lowerBound), to = min(text.length, range.upperBound)
+            return from < to ? NSRange(location: from, length: to - from) : nil
+        }
+        for range in marks.compactMap(clipped) {
+            text.addAttribute(.backgroundColor, value: mark, range: range)
+        }
+        for range in proof.compactMap(clipped) {
+            text.addAttributes([.backgroundColor: Self.proof, .underlineStyle: NSUnderlineStyle.single.rawValue,
+                                .underlineColor: proofLine], range: range)
+        }
+        if let range = focus.flatMap(clipped) {
+            text.addAttributes([.backgroundColor: focusLine.withAlphaComponent(0.13), .underlineStyle: NSUnderlineStyle.single.rawValue,
+                                .underlineColor: focusLine], range: range)
+        }
+    }
+
+    static func attributed(_ passage: String, marks: [Range<Int>], proof: [Range<Int>], focus: Range<Int>?) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: passage)
+        paint(text, marks: marks, proof: proof, focus: focus)
+        return text
+    }
+}
+
+extension Color {
+    init(platform colour: PlatformColor) {
+        #if canImport(UIKit)
+        self.init(uiColor: colour)
+        #else
+        self.init(nsColor: colour)
+        #endif
+    }
+}
+
+struct ReadingPassageText: View {
+    let passage: String
+    var marks: [Range<Int>] = []
+    /// The words that settle the open question, once it's been marked.
+    var proof: [Range<Int>] = []
+    var focus: Range<Int>?
+    /// The highlighter is in hand.
+    var highlighting = false
+    /// As plain text, with no highlighter.
+    var plain = false
+    var onHighlight: (Range<Int>) -> Void = { _ in }
+    /// Says whether there was a mark there to take away.
+    var onErase: (Int) -> Bool = { _ in false }
+
+    var body: some View {
+        #if os(macOS)
+        if plain {
+            // (No scrolling: a picture drawn without a window can't draw a scroll view.)
+            still.frame(maxHeight: .infinity, alignment: .top)
+        } else {
+            ReadingTextView(passage: passage, marks: marks, proof: proof, focus: focus, highlighting: highlighting,
+                            onHighlight: onHighlight, onErase: onErase)
+        }
+        #else
+        ScrollView { still }
+        #endif
+    }
+
+    private var still: some View {
+        Text(words)
+            .lineSpacing(7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 30)
+            .padding(.vertical, 24)
+    }
+
+    private var words: AttributedString {
+        let text = ReadingInk.attributed(passage.replacingOccurrences(of: "\n", with: "\n\n"), marks: shifted(marks),
+                                         proof: shifted(proof), focus: focus.map { shifted([$0])[0] })
+        #if os(macOS)
+        return (try? AttributedString(text, including: \.appKit)) ?? AttributedString(passage)
+        #else
+        return (try? AttributedString(text, including: \.uiKit)) ?? AttributedString(passage)
+        #endif
+    }
+
+    /// Plain text has no space between paragraphs but an empty line, which moves everything after it along by one.
+    private func shifted(_ ranges: [Range<Int>]) -> [Range<Int>] {
+        let units = Array(passage.utf16)
+        func moved(_ at: Int) -> Int { at + units.prefix(at).count { $0 == 10 } }
+        return ranges.map { moved($0.lowerBound)..<moved($0.upperBound) }
+    }
+}
+
+#if os(macOS)
+/// The Mac's text view under the passage.
+private struct ReadingTextView: NSViewRepresentable {
+    let passage: String
+    let marks: [Range<Int>]
+    let proof: [Range<Int>]
+    let focus: Range<Int>?
+    let highlighting: Bool
+    let onHighlight: (Range<Int>) -> Void
+    let onErase: (Int) -> Bool
+
+    final class Coordinator {
+        var drawn: Drawn?
+        var shown: [Range<Int>] = []
+    }
+
+    /// What's on the page, to know when it needs drawing again.
+    struct Drawn: Equatable {
+        let passage: String
+        let marks: [Range<Int>]
+        let proof: [Range<Int>]
+        let focus: Range<Int>?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+
+        let view = PassageTextView(frame: NSRect(x: 0, y: 0, width: 480, height: 600))
+        view.isEditable = false
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.isRichText = true
+        view.textContainerInset = NSSize(width: 26, height: 22)
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.minSize = .zero
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.lineFragmentPadding = 4
+        view.setAccessibilityLabel("Passage")
+        scroll.documentView = view
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? PassageTextView, let storage = view.textStorage else { return }
+        view.highlighting = highlighting
+        view.onHighlight = { onHighlight($0.location..<($0.location + $0.length)) }
+        view.onErase = onErase
+        // While the highlighter's in hand, what's being dragged over already looks marked.
+        view.selectedTextAttributes = highlighting
+            ? [.backgroundColor: ReadingInk.mark]
+            : [.backgroundColor: NSColor.selectedTextBackgroundColor]
+
+        let drawn = Drawn(passage: passage, marks: marks, proof: proof, focus: focus)
+        if context.coordinator.drawn != drawn {
+            storage.beginEditing()
+            if storage.string != passage {
+                storage.setAttributedString(NSAttributedString(string: passage))
+            }
+            ReadingInk.paint(storage, marks: marks, proof: proof, focus: focus)
+            storage.endEditing()
+            context.coordinator.drawn = drawn
+        }
+        // The proof for a question just opened comes into view.
+        if context.coordinator.shown != proof {
+            context.coordinator.shown = proof
+            if let first = proof.min(by: { $0.lowerBound < $1.lowerBound }) {
+                let range = NSRange(location: first.lowerBound, length: first.count)
+                DispatchQueue.main.async { view.scrollRangeToVisible(range) }
+            }
+        }
+    }
+}
+
+/// A text view that highlights what's dragged over, when the highlighter's in hand.
+private final class PassageTextView: NSTextView {
+    var highlighting = false
+    var onHighlight: ((NSRange) -> Void)?
+    var onErase: ((Int) -> Bool)?
+
+    override func mouseDown(with event: NSEvent) {
+        // (This follows the drag, and comes back when the button's let go.)
+        super.mouseDown(with: event)
+        guard highlighting else { return }
+        let dragged = selectedRange()
+        if dragged.length > 0 {
+            setSelectedRange(NSRange(location: dragged.location, length: 0))
+            onHighlight?(dragged)
+        } else if let window {
+            // A click with no drag: on a mark, it takes the mark away.
+            let index = characterIndex(for: window.convertPoint(toScreen: event.locationInWindow))
+            if index != NSNotFound { _ = onErase?(index) }
+        }
+    }
+
+    /// The keys are the screen's (1 to 4 pick a choice, the arrows change question), not the passage's.
+    override func keyDown(with event: NSEvent) {
+        nextResponder?.keyDown(with: event)
+    }
+}
+#endif

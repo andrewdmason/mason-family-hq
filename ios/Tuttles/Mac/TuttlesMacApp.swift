@@ -2,7 +2,7 @@ import MasonKit
 import SwiftUI
 
 // Tuttles on the Mac: the kids' homework tutor at a desk. The same chats,
-// study sets, classes, Vocab, Math and house as the iPhone (Shared/), in one
+// study sets, classes, Vocab, Math and house as the iPhone (Shared/), and Reading, in one
 // window: a sidebar where the phone has its slide-out menu, and the chat
 // beside it. There's no camera or voice here; homework is dragged, pasted or
 // picked in.
@@ -118,6 +118,7 @@ struct MacShell: View {
         // `--mine`: a parent's own, rather than the kids'.
         let mine = CommandLine.arguments.contains("--mine")
         if CommandLine.arguments.contains("--vocab") { return (mine ? .myVocab : .vocab, []) }
+        if CommandLine.arguments.contains("--reading") { return (mine ? .myReading : .reading, []) }
         if CommandLine.arguments.contains("--math") { return (mine ? .myMath : .math, []) }
         if CommandLine.arguments.contains("--house") { return (mine ? .myHouse : .house, []) }
         return (.chat(UUID(), isNew: true), [])
@@ -148,7 +149,7 @@ struct MacShell: View {
             open(store.asParent ? .dashboard : .chat(UUID(), isNew: true))
         }
         .onAppear {
-            if store.asParent, ![Route.dashboard, .week, .myVocab, .myMath, .myHouse].contains(root) {
+            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myMath, .myHouse].contains(root) {
                 // For a parent the kids' Vocab and Math are on the dashboard, and their houses a page off it (`--house`).
                 path = root == .house ? [.house] : []
                 root = .dashboard
@@ -188,6 +189,8 @@ struct MacShell: View {
             VocabListView(kid: kid, name: name)
         case .vocabProgress:
             VocabProgressView()
+        case .reading, .myReading:
+            ReadingHomeView()
         case .math, .myMath:
             MathHomeView()
         case .house, .myHouse:

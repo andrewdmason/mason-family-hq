@@ -1,0 +1,773 @@
+import MasonKit
+import SwiftUI
+
+// Reading's screens: the list of passages with one button for the next, and a
+// passage being done, which has the window to itself: the passage down one
+// side with the highlighter, the questions down the other, and the clock
+// counting up at the top. Once every question is answered and it's marked,
+// the same screen goes over the misses.
+
+enum ReadingLook {
+    #if os(macOS)
+    static let stem = Font.system(size: 18, weight: .medium)
+    static let choice = Font.system(size: 16)
+    static let lesson = Font.system(size: 15)
+    #else
+    static let stem = Font.title3.weight(.medium)
+    static let choice = Font.body
+    static let lesson = Font.subheadline
+    #endif
+
+    /// What the passage is read on: solid, so nothing shows through the words.
+    static let paper = Color(light: Color(red: 0.995, green: 0.985, blue: 0.97), dark: Color(white: 0.15))
+}
+
+// MARK: - Reading, from the menu
+
+/// Reading's first screen: their level's passages in order, the ones done
+/// with how they went, and one button at the bottom for the next.
+struct ReadingHomeView: View {
+    @Environment(ChatStore.self) private var store
+    @Environment(SideMenuState.self) private var menu: SideMenuState?
+    @State private var level: VocabLevel?
+    @State private var attempt: ReadingAttempt?
+    private let reading = ReadingStore.shared
+
+    var body: some View {
+        Group {
+            if let attempt {
+                ReadingSessionView(attempt: attempt, finished: { reading.record($0) }, close: { self.attempt = nil })
+                    .id(attempt.id)
+            } else if let level {
+                list(level)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background { VocabBackdrop(mood: .calm) }
+        .navigationTitle(attempt == nil ? "Reading" : "")
+        .kidUsing(store.actingKid)
+        .task { await open() }
+        // A passage has the whole window: the sidebar goes, as for a Math run.
+        .onChange(of: attempt == nil) { _, closed in
+            menu?.locked = !closed
+            menu?.running = !closed
+        }
+        .onDisappear {
+            menu?.locked = false
+            menu?.running = false
+        }
+    }
+
+    /// Whose passages these are and at which level: what this device already
+    /// knows of them, or else what Vocab says.
+    private func open() async {
+        store.openHouse()
+        if store.isDemo {
+            reading.openEmpty()
+            let lower = CommandLine.arguments.contains("--reading-lower")
+            show(lower ? .lower : .middle)
+            return
+        }
+        if let owner = store.ownerID { reading.open(for: owner) }
+        if let known = MathStore.shared.level ?? store.vocab?.overview?.level {
+            show(known)
+            return
+        }
+        await store.refreshVocab()
+        show(store.vocab?.overview?.level ?? MathStore.shared.level ?? .middle)
+    }
+
+    private func show(_ level: VocabLevel) {
+        self.level = level
+        // For trying it out: straight into the next passage, or one already marked with a miss in it.
+        if CommandLine.arguments.contains("--reading-start") { start(level) }
+        if CommandLine.arguments.contains("--reading-review"), let first = ReadingBank.passages(level).first {
+            attempt = .sample(first, level: level, marked: true)
+        }
+    }
+
+    private func start(_ level: VocabLevel) {
+        guard let next = reading.next(level) else { return }
+        attempt = ReadingAttempt(passage: next.passage, level: level, number: next.number)
+    }
+
+    private func list(_ level: VocabLevel) -> some View {
+        let passages = ReadingBank.passages(level)
+        let next = reading.next(level)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Reading Comprehension")
+                        .font(.system(.largeTitle, design: .serif).weight(.semibold))
+                    Text("\(level.name). One passage at a time, \(ReadingRules.questions(level)) questions each. On the test you get about \(VocabRules.clock(ReadingRules.paceMs(level))) for a passage and its questions.")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 28)
+                .padding(.bottom, 8)
+
+                GlassEffectContainer(spacing: 10) {
+                    VStack(spacing: 10) {
+                        ForEach(Array(passages.enumerated()), id: \.element.id) { index, passage in
+                            row(passage, number: index + 1, level: level, isNext: next?.passage.id == passage.id)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+            .vocabColumn()
+        }
+        .scrollContentBackground(.hidden)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            Group {
+                if let next {
+                    Button { start(level) } label: {
+                        Text("Start passage \(next.number)").font(.headline).frame(maxWidth: .infinity).frame(height: 40)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(TuttlesLook.accent)
+                    .keyboardShortcut(.defaultAction)
+                } else {
+                    Text(passages.isEmpty ? "No passages yet." : "That's every passage for now.")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .vocabColumn()
+        }
+    }
+
+    /// One passage in the list. A done one opens again, to look over; the
+    /// next starts from here or from the button below; the rest wait their turn.
+    private func row(_ passage: ReadingPassage, number: Int, level: VocabLevel, isNext: Bool) -> some View {
+        let result = reading.result(for: passage.id)
+        return Button {
+            if let result {
+                attempt = ReadingAttempt(passage: passage, level: level, number: number, result: result)
+            } else if isNext {
+                start(level)
+            }
+        } label: {
+            HStack(spacing: 14) {
+                Text("\(number)")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(result != nil ? Color.white : isNext ? TuttlesLook.accent : Color.secondary)
+                    .frame(width: 36, height: 36)
+                    .background(result != nil ? AnyShapeStyle(VocabLook.right) : AnyShapeStyle(Color.primary.opacity(0.07)), in: .circle)
+                VStack(alignment: .leading, spacing: 2) {
+                    // Its title waits until it's done: a title gives the main idea away.
+                    Text(result != nil ? passage.title : "Passage \(number)").font(.headline)
+                    Text(passage.subject).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                if let result {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("\(result.correct) of \(result.total)").font(.headline).monospacedDigit()
+                        Text(VocabRules.clock(result.ms)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                } else if isNext {
+                    Text("Next").font(.subheadline.weight(.semibold)).foregroundStyle(TuttlesLook.accent)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(result == nil && !isNext)
+        .vocabGlass(radius: 22)
+        .opacity(result != nil || isNext ? 1 : 0.6)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension ReadingAttempt {
+    /// A passage part done or already marked, for trying the screens out
+    /// (`--reading-review`, and the pictures the debug build draws).
+    static func sample(_ passage: ReadingPassage, level: VocabLevel, marked: Bool) -> ReadingAttempt {
+        let attempt = ReadingAttempt(passage: passage, level: level, number: 1)
+        if let first = passage.questions.first, let proof = passage.evidence(for: first).first { attempt.highlight(proof) }
+        for (index, question) in passage.questions.enumerated() {
+            attempt.go(to: index)
+            // Every one right but the second and fourth; unmarked, the last is left to answer.
+            if !marked, index == passage.questions.count - 1 { break }
+            let wrong = (question.answer + 1) % question.choices.count
+            attempt.pick(index == 1 || index == 3 ? wrong : question.answer)
+            if !marked, index == 0 { attempt.toggleCross((question.answer + 2) % question.choices.count) }
+        }
+        if marked { attempt.finish() } else { attempt.go(to: 0) }
+        return attempt
+    }
+}
+
+// MARK: - A passage being done
+
+struct ReadingSessionView: View {
+    let attempt: ReadingAttempt
+    /// The passage as plain text: for a picture of the screen made without a window.
+    var plain = false
+    /// It's been marked: keep how it went.
+    var finished: (ReadingResult) -> Void = { _ in }
+    let close: () -> Void
+    @State private var leaving = false
+    /// The miss whose lesson has finished typing.
+    @State private var typed: Int?
+
+    private static let letters = ["A", "B", "C", "D", "E"]
+
+    private var question: ReadingQuestion { attempt.question }
+    private var marked: Bool { attempt.isMarked }
+    /// The open question is a miss still being read: the way on waits for it.
+    private var reading: Bool { marked && !attempt.isRight(attempt.current) && !attempt.seen.contains(attempt.current) }
+
+    private var mood: VocabMood {
+        guard marked else { return .calm }
+        return attempt.isRight(attempt.current) ? .done : .miss
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            bar
+            GeometryReader { geo in
+                HStack(alignment: .top, spacing: 18) {
+                    passageColumn
+                    questionColumn
+                        .frame(width: min(500, max(340, geo.size.width * 0.42)))
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 18)
+        }
+        .background { VocabBackdrop(mood: mood) }
+        .gameBar(false)
+        .alert("Leave this passage?", isPresented: $leaving) {
+            Button("Keep going", role: .cancel) {}
+            Button("Leave", role: .destructive, action: close)
+        } message: {
+            Text("Your answers and highlights won't be kept, and the passage starts again from the beginning.")
+        }
+        .readingKeys { key in press(key) }
+        .onAppear { attempt.startClock() }
+        .animation(.snappy, value: attempt.current)
+        .animation(.snappy, value: attempt.picked)
+        .animation(.snappy, value: attempt.crossed)
+        .animation(.default, value: marked)
+    }
+
+    // MARK: The top
+
+    /// Close, which passage and how far along, and the clock.
+    private var bar: some View {
+        HStack(spacing: 12) {
+            Button {
+                // Nothing to lose once it's marked, or before anything's been done.
+                if marked || (attempt.answered == 0 && attempt.marks.isEmpty) { close() } else { leaving = true }
+            } label: {
+                Image(systemName: "xmark").font(.subheadline.weight(.semibold)).frame(width: 40, height: 40)
+            }
+            .buttonStyle(.plain)
+            .readingGlass(in: .circle, interactive: true, flat: plain)
+            .accessibilityLabel("Close")
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(marked ? attempt.passage.title : "Passage \(attempt.number)").font(.headline)
+                Text(marked ? "\(attempt.level.name) · going over it"
+                     : "\(attempt.level.name) · \(attempt.answered) of \(attempt.count) answered")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(attempt.answered)))
+            }
+            Spacer(minLength: 8)
+
+            // The clock: from nothing, counting up, stopped when it's marked.
+            TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+                let ms = attempt.elapsedMs(at: timeline.date)
+                Label(VocabRules.clock(ms), systemImage: "stopwatch")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
+                    .readingGlass(in: .capsule, flat: plain)
+                    .accessibilityLabel(marked ? "Took \(VocabRules.clock(ms))" : "\(VocabRules.clock(ms)) so far")
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
+
+    // MARK: The passage
+
+    private var passageColumn: some View {
+        VStack(spacing: 0) {
+            tools
+            Divider()
+            ReadingPassageText(passage: attempt.passage.text, marks: attempt.marks,
+                               proof: marked ? attempt.passage.evidence(for: question) : [],
+                               focus: attempt.passage.focus(for: question),
+                               highlighting: attempt.highlighting && !marked, plain: plain,
+                               onHighlight: { attempt.highlight($0) }, onErase: { attempt.erase(at: $0) })
+        }
+        .background(ReadingLook.paper, in: .rect(cornerRadius: VocabLook.cardRadius, style: .continuous))
+        .clipShape(.rect(cornerRadius: VocabLook.cardRadius, style: .continuous))
+        .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
+    }
+
+    /// Above the passage: the highlighter, or once it's marked, what the colours mean.
+    private var tools: some View {
+        HStack(spacing: 12) {
+            if marked {
+                if !attempt.marks.isEmpty { swatch(Color(platform: ReadingInk.mark), "Your highlights") }
+                swatch(Color(platform: ReadingInk.proof), "What settles this question")
+                Spacer(minLength: 0)
+            } else {
+                Button { attempt.highlighting.toggle() } label: {
+                    Label("Highlighter", systemImage: "highlighter")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(attempt.highlighting ? AnyShapeStyle(Color(platform: ReadingInk.mark)) : AnyShapeStyle(Color.primary.opacity(0.07)), in: .capsule)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(attempt.highlighting ? "On" : "Off")
+                .help(attempt.highlighting ? "Put the highlighter down" : "Pick up the highlighter")
+                Text(attempt.highlighting ? "Drag across the passage to highlight. Click a highlight to take it off."
+                     : "The highlighter is down.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                if !attempt.marks.isEmpty {
+                    Button("Clear") { attempt.clearMarks() }
+                        .buttonStyle(.plain)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 22)
+        .frame(height: 50)
+    }
+
+    private func swatch(_ colour: Color, _ name: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 3).fill(colour).frame(width: 22, height: 12)
+            Text(name).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: The questions
+
+    private var questionColumn: some View {
+        VStack(spacing: 12) {
+            if let result = attempt.result { summary(result) }
+            numbers
+            scrolling {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Question \(attempt.current + 1)\(marked ? " · \(question.kind.name)" : "")")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(question.stem)
+                        .font(ReadingLook.stem)
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 6)
+                    VStack(spacing: 8) {
+                        ForEach(Array(question.choices.enumerated()), id: \.offset) { index, choice in
+                            self.choice(index, choice)
+                        }
+                    }
+                    .padding(.top, 16)
+                    if marked {
+                        lesson.padding(.top, 18)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 2)
+                .padding(.vertical, 4)
+                // Each question's views are its own, so nothing animates over from the last one's.
+                .id(attempt.current)
+            }
+            foot
+        }
+    }
+
+    /// The open question scrolls if it and its lesson are taller than the window.
+    @ViewBuilder private func scrolling<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if plain {
+            content().frame(maxHeight: .infinity, alignment: .top)
+        } else {
+            ScrollView(content: content).scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    /// How it came out, once it's marked.
+    private func summary(_ result: ReadingResult) -> some View {
+        let spare = ReadingRules.paceMs(attempt.level) - result.ms
+        return HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text("\(result.correct)").font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text("of \(result.total) right").font(.headline)
+                }
+                Text("Took \(VocabRules.clock(result.ms)). That's \(ReadingRules.pace(ms: result.ms, level: attempt.level)).")
+                    .font(.subheadline)
+                    .foregroundStyle(spare >= 0 ? VocabLook.rightText : VocabLook.amberText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .readingGlass(in: .rect(cornerRadius: 22, style: .continuous),
+                      tint: (result.correct == result.total ? VocabLook.right : VocabLook.amber).opacity(0.14), flat: plain)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Every question by number: any of them can be opened at any time,
+    /// answered or not. After marking they show which were right.
+    private var numbers: some View {
+        HStack(spacing: 8) {
+            ForEach(0..<attempt.count, id: \.self) { index in
+                let isCurrent = index == attempt.current
+                let isAnswered = attempt.picked[index] != nil
+                Button { attempt.go(to: index) } label: {
+                    Text("\(index + 1)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(marked ? Color.white : isAnswered ? Color.primary : Color.secondary)
+                        .frame(width: 34, height: 34)
+                        .background {
+                            if marked {
+                                Circle().fill(attempt.isRight(index) ? VocabLook.right : VocabLook.wrong)
+                            } else if isAnswered {
+                                Circle().fill(Color.primary.opacity(0.16))
+                            } else {
+                                Circle().strokeBorder(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                            }
+                        }
+                        .overlay {
+                            if isCurrent { Circle().strokeBorder(TuttlesLook.accent, lineWidth: 2.5).padding(-4) }
+                        }
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Question \(index + 1)")
+                .accessibilityValue(marked ? (attempt.isRight(index) ? "Right" : "Missed") : isAnswered ? "Answered" : "Not answered")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+    }
+
+    private func choice(_ index: Int, _ choice: ReadingChoice) -> some View {
+        let isPicked = attempt.picked[attempt.current] == index
+        let isAnswer = marked && question.answer == index
+        let isCrossed = !marked && attempt.crossed[attempt.current].contains(index)
+        let tint: Color? = isAnswer ? VocabLook.right.opacity(0.42)
+            : marked && isPicked ? VocabLook.wrong.opacity(0.36)
+            : isPicked ? TuttlesLook.accent.opacity(0.24) : nil
+
+        return HStack(spacing: 0) {
+            Button { attempt.pick(index) } label: {
+                HStack(spacing: 12) {
+                    Text(Self.letters[min(index, Self.letters.count - 1)])
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(isPicked && !marked ? Color.white : Color.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(isPicked && !marked ? AnyShapeStyle(TuttlesLook.accent) : AnyShapeStyle(Color.primary.opacity(0.07)), in: .circle)
+                    Text(choice.text)
+                        .font(ReadingLook.choice)
+                        .strikethrough(isCrossed)
+                        .foregroundStyle(isCrossed ? .secondary : .primary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 14)
+                .padding(.vertical, 13)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            // (Not disabled, which would grey the answer out just when it's to be read.)
+            .allowsHitTesting(!marked)
+            .accessibilityValue(isPicked ? "Picked" : isCrossed ? "Crossed off" : "")
+
+            Group {
+                if isAnswer {
+                    Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(VocabLook.rightText)
+                } else if marked, isPicked {
+                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(VocabLook.wrong)
+                } else if !marked {
+                    // Ruling a choice out, the way they would with a pencil on the real test.
+                    Button { attempt.toggleCross(index) } label: {
+                        Image(systemName: isCrossed ? "arrow.uturn.backward" : "xmark")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .help(isCrossed ? "Bring it back" : "Cross it off")
+                    .accessibilityLabel(isCrossed ? "Bring back \(choice.text)" : "Cross off \(choice.text)")
+                }
+            }
+            .frame(width: 48)
+        }
+        .readingGlass(in: .rect(cornerRadius: 20, style: .continuous), tint: tint, interactive: !marked && !isCrossed, flat: plain)
+        .opacity(isCrossed ? 0.55 : marked && !isAnswer && !isPicked ? 0.5 : 1)
+    }
+
+    // MARK: Going over it
+
+    /// Under a marked question: for a miss, why their pick was wrong, why the
+    /// answer is right and one thing to keep, typed out to read along with
+    /// the first time (as Vocab's and Math's misses are). For one they got, a line.
+    @ViewBuilder private var lesson: some View {
+        let index = attempt.current
+        if attempt.isRight(index) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Right", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(VocabLook.rightText)
+                Text(question.why).font(ReadingLook.lesson).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if attempt.hadMarked(index) {
+                    Label("You'd highlighted the words that settle it.", systemImage: "highlighter")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            let script = ReadingLessonScript(question, picked: attempt.picked[index] ?? -1, hadMarked: attempt.hadMarked(index))
+            if attempt.seen.contains(index) {
+                missed(script)
+            } else {
+                Typewriter(total: script.total, done: Binding(get: { typed == index }, set: { done in
+                    // (Leaving a miss part read ends its typing too: that isn't having read it.)
+                    guard done, attempt.current == index else { return }
+                    typed = index
+                    attempt.markSeen(index)
+                })) {
+                    missed(script)
+                }
+            }
+        }
+    }
+
+    private func missed(_ script: ReadingLessonScript) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label { TypedText(script.heading) } icon: { Image(systemName: "xmark.circle.fill") }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(VocabLook.amberText)
+
+            // What they picked, the kind of wrong it was, and why.
+            VStack(alignment: .leading, spacing: 6) {
+                if let trap = script.trap {
+                    TypedText(trap)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(VocabLook.wrong.opacity(0.14), in: .capsule)
+                        .typedAppear(trap)
+                }
+                TypedText(script.picked).fixedSize(horizontal: false, vertical: true)
+            }
+
+            TypedText(script.answer).fixedSize(horizontal: false, vertical: true)
+
+            // Where to look: it's marked in the passage beside this.
+            Label { TypedText(script.proof) } icon: { Image(systemName: "arrow.left") }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(VocabLook.rightText)
+                .typedAppear(script.proof)
+
+            // One thing to hold on to.
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "lightbulb.fill").foregroundStyle(VocabLook.amber)
+                TypedText(script.tip).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(VocabLook.amber.opacity(0.13), in: .rect(cornerRadius: 16, style: .continuous))
+            .typedAppear(script.tip)
+        }
+        .font(ReadingLook.lesson)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: The foot
+
+    /// Back and on between questions and, when every one is answered, the
+    /// way to have it marked. After that: on to the next miss, then done.
+    private var foot: some View {
+        HStack(spacing: 10) {
+            Button { attempt.previous() } label: {
+                Image(systemName: "chevron.left").font(.headline).frame(width: 34, height: 40)
+            }
+            .readingButton(flat: plain)
+            .disabled(attempt.current == 0)
+            .help("Previous question (←)")
+            .accessibilityLabel("Previous question")
+            Button { attempt.next() } label: {
+                Image(systemName: "chevron.right").font(.headline).frame(width: 34, height: 40)
+            }
+            .readingButton(flat: plain)
+            .disabled(attempt.current == attempt.count - 1)
+            .help("Next question (→)")
+            .accessibilityLabel("Next question")
+
+            if marked {
+                Button {
+                    if let miss = attempt.nextMiss { attempt.go(to: miss) } else { close() }
+                } label: {
+                    Text(attempt.nextMiss != nil ? "Next miss" : "Done").font(.headline).frame(maxWidth: .infinity).frame(height: 40)
+                }
+                .readingButton(prominent: true, flat: plain)
+                .disabled(reading)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityHint(reading ? "Waits until this one is read" : "")
+            } else {
+                let left = attempt.count - attempt.answered
+                Button {
+                    if let result = attempt.finish() { finished(result) }
+                } label: {
+                    Text(left == 0 ? "Finish and mark it" : "\(left) left to answer")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                }
+                .readingButton(prominent: true, flat: plain)
+                .disabled(left > 0)
+            }
+        }
+    }
+
+    // MARK: Keys
+
+    /// 1 to 4 pick a choice; the arrows move between questions.
+    private func press(_ key: GameKey) -> Bool {
+        guard !leaving else { return false }
+        switch key {
+        case .left:
+            attempt.previous()
+            return true
+        case .right:
+            attempt.next()
+            return true
+        case .char(let c):
+            guard !marked, let number = c.wholeNumberValue, (1...question.choices.count).contains(number) else { return false }
+            attempt.pick(number - 1)
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+/// A miss's lesson as it's typed: each line, in reading order.
+private struct ReadingLessonScript {
+    let heading: TypedPiece
+    let trap: TypedPiece?
+    let picked: TypedPiece
+    let answer: TypedPiece
+    let proof: TypedPiece
+    let tip: TypedPiece
+    let total: Double
+
+    init(_ question: ReadingQuestion, picked index: Int, hadMarked: Bool) {
+        let letters = ["A", "B", "C", "D", "E"]
+        func letter(_ index: Int) -> String { letters.indices.contains(index) ? letters[index] : "?" }
+        let choice = question.choices.indices.contains(index) ? question.choices[index] : nil
+        var script = TypeScript()
+        heading = script.add("Missed", typed: false)
+        trap = choice?.trap.map { script.add($0.name, typed: false) }
+        picked = script.add([.init(text: "You picked \(letter(index)). ", bold: true), .init(text: choice?.why ?? "")])
+        answer = script.add([.init(text: "The answer is \(letter(question.answer)). ", bold: true), .init(text: question.why)])
+        proof = script.add(hadMarked ? "The words that settle it are in green in the passage. You'd highlighted them."
+                           : "The words that settle it are in green in the passage.", typed: false)
+        tip = script.add([.init(text: "\(question.kind.name). ", bold: true), .init(text: question.kind.tip)], typed: false)
+        total = script.total
+    }
+}
+
+// MARK: - Glass, or not
+
+extension View {
+    /// Liquid Glass in a shape, optionally tinted. `flat` is for a picture of
+    /// the screen drawn without a window, where glass draws nothing at all: a
+    /// plain sheet of the same shape stands in for it.
+    @ViewBuilder func readingGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false, flat: Bool) -> some View {
+        if flat {
+            background { shape.fill(Color.white.opacity(0.55)).overlay { shape.fill(tint ?? .clear) } }
+        } else {
+            let glass = tint.map { Glass.regular.tint($0) } ?? .regular
+            glassEffect(interactive ? glass.interactive() : glass, in: shape)
+        }
+    }
+
+    /// A glass button, the main one in the app's red; `flat` as above.
+    @ViewBuilder func readingButton(prominent: Bool = false, flat: Bool) -> some View {
+        if flat {
+            buttonStyle(.plain)
+                .foregroundStyle(prominent ? Color.white : Color.primary)
+                .background(prominent ? AnyShapeStyle(TuttlesLook.accent) : AnyShapeStyle(Color.white.opacity(0.55)), in: .capsule)
+        } else if prominent {
+            buttonStyle(.glassProminent).tint(TuttlesLook.accent)
+        } else {
+            buttonStyle(.glass)
+        }
+    }
+}
+
+// MARK: - Keys, on the Mac
+
+extension View {
+    /// Keys pressed while a passage is open, on the Mac. Like the games'
+    /// (`gameKeys`), except that the passage's own text view may be what's in
+    /// focus: only somewhere to type is left alone.
+    func readingKeys(_ handle: @escaping (GameKey) -> Bool) -> some View {
+        #if os(macOS)
+        modifier(ReadingKeyMonitor(handle: handle))
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(macOS)
+private struct ReadingKeyMonitor: ViewModifier {
+    let handle: (GameKey) -> Bool
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard monitor == nil else { return }
+                let handle = handle
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                          (event.window?.firstResponder as? NSText)?.isEditable != true,
+                          event.window?.attachedSheet == nil,
+                          let key = GameKey(event) else { return event }
+                    return MainActor.assumeIsolated { handle(key) } ? nil : event
+                }
+            }
+            .onDisappear {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
+            }
+    }
+}
+#endif

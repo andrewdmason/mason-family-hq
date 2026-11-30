@@ -1,0 +1,262 @@
+{
+  "version": "placeholder-1",
+  "level": "lower",
+  "passages": [
+    {
+      "id": "rl-p01",
+      "title": "The Octopus in Disguise",
+      "subject": "Science",
+      "source": "placeholder",
+      "paragraphs": [
+        "An octopus has no shell to hide in and no sharp spines to keep enemies away. Its soft body would make an easy meal for a hungry eel or shark. Yet the octopus is one of the most successful hunters in the sea. Its secret is that it is a master of disguise.",
+        "The skin of an octopus is packed with thousands of tiny sacs of color. Each sac is surrounded by muscles. When the muscles pull, the sac stretches wide and its color shows. When they relax, the sac shrinks to a dot too small to notice. By squeezing some sacs and relaxing others, an octopus can change from pale gray to deep red in less than a second.",
+        "Color is only half of the trick. An octopus can also change the feel of its skin. It can raise little bumps and points until its body looks as rough as a rock covered in seaweed. Then it can smooth itself flat again to match a patch of sand. A diver may swim right past an octopus and never know it is there.",
+        "If a disguise fails, the octopus has other plans. It can squirt a cloud of dark ink that hangs in the water like smoke, and then jet away while its enemy is confused. It can also squeeze into a crack that looks far too narrow for it. Because it has no bones, an octopus can fit through any opening wider than its hard beak, the only stiff part of its body. For an animal with no armor at all, the octopus is remarkably hard to catch."
+      ],
+      "questions": [
+        {
+          "id": "rl-p01-q1",
+          "kind": "main",
+          "stem": "The main purpose of this passage is to",
+          "choices": [
+            { "text": "describe what an octopus hunts and eats", "trap": "unsupported", "why": "The passage calls the octopus a hunter, but it never says what it eats." },
+            { "text": "show how an octopus uses ink to escape", "trap": "narrow", "why": "Ink is real, but it is one sentence in the last paragraph. The main purpose has to cover the color, the skin and the squeezing too." },
+            { "text": "explain how an octopus stays safe without any armor" },
+            { "text": "compare the octopus with eels and sharks", "trap": "borrowed", "why": "Eels and sharks are named once, as enemies. The passage never compares them with the octopus." }
+          ],
+          "answer": 2,
+          "evidence": ["Its secret is that it is a master of disguise.", "For an animal with no armor at all, the octopus is remarkably hard to catch."],
+          "why": "The first paragraph sets up the problem (a soft body and no armor) and every paragraph after it gives a way the octopus gets round it. The last sentence says so again."
+        },
+        {
+          "id": "rl-p01-q2",
+          "kind": "detail",
+          "stem": "According to the passage, a sac of color shows its color when",
+          "choices": [
+            { "text": "the octopus is frightened", "trap": "unsupported", "why": "It sounds likely, but the passage never says what the octopus is feeling." },
+            { "text": "the muscles around it pull" },
+            { "text": "the muscles around it relax", "trap": "opposite", "why": "When the muscles relax, the sac shrinks to a dot. That hides the color." },
+            { "text": "the skin is raised into bumps", "trap": "borrowed", "why": "Bumps are from the third paragraph, about how the skin feels. They have nothing to do with the sacs of color." }
+          ],
+          "answer": 1,
+          "evidence": ["When the muscles pull, the sac stretches wide and its color shows."],
+          "why": "The second paragraph says it in one sentence: the muscles pull, the sac stretches, the color shows."
+        },
+        {
+          "id": "rl-p01-q3",
+          "kind": "vocab",
+          "stem": "In the first paragraph, the word \"master\" most nearly means",
+          "focus": "master",
+          "choices": [
+            { "text": "owner", "trap": "meaning", "why": "A master can be an owner, but nobody owns a disguise. Put it back in the sentence: \"an owner of disguise\" doesn't work." },
+            { "text": "teacher", "trap": "meaning", "why": "In some schools a master is a teacher, but the octopus isn't teaching anyone." },
+            { "text": "ruler", "trap": "meaning", "why": "A master can rule over others, but the sentence is about how good the octopus is at something." },
+            { "text": "expert" }
+          ],
+          "answer": 3,
+          "evidence": ["Its secret is that it is a master of disguise."],
+          "why": "The rest of the passage shows how good the octopus is at hiding. Someone very good at something is an expert at it."
+        },
+        {
+          "id": "rl-p01-q4",
+          "kind": "inference",
+          "stem": "It can be inferred from the passage that an octopus could NOT squeeze through an opening that is",
+          "choices": [
+            { "text": "narrower than its beak" },
+            { "text": "narrower than its arms", "trap": "unsupported", "why": "The arms have no bones, so they can squeeze. The passage says the beak is the only stiff part." },
+            { "text": "covered in seaweed", "trap": "borrowed", "why": "Seaweed is in the third paragraph, as something the octopus can look like. It isn't about squeezing." },
+            { "text": "wider than its body", "trap": "opposite", "why": "An opening wider than its whole body would be easy. The question asks what it could not fit through." }
+          ],
+          "answer": 0,
+          "evidence": ["an octopus can fit through any opening wider than its hard beak, the only stiff part of its body"],
+          "why": "If it fits through anything wider than its beak, and the beak can't bend, then anything narrower than the beak is too small."
+        },
+        {
+          "id": "rl-p01-q5",
+          "kind": "organization",
+          "stem": "The last paragraph is different from the two before it because it",
+          "choices": [
+            { "text": "repeats the main points made earlier", "trap": "unsupported", "why": "Ink and squeezing are new. Nothing from the earlier paragraphs is repeated." },
+            { "text": "argues that ink works better than a disguise", "trap": "extreme", "why": "The passage never says which works better. Ink is what the octopus does if the disguise fails." },
+            { "text": "explains why the octopus has no bones", "trap": "borrowed", "why": "It says the octopus has no bones, but not why." },
+            { "text": "tells what the octopus does when hiding does not work" }
+          ],
+          "answer": 3,
+          "evidence": ["If a disguise fails, the octopus has other plans."],
+          "why": "The paragraph's first sentence says what it is for: the two before were about the disguise, and this one is about what comes after it fails."
+        }
+      ]
+    },
+    {
+      "id": "rl-p02",
+      "title": "Ten Days to California",
+      "subject": "History",
+      "source": "placeholder",
+      "paragraphs": [
+        "In 1860, a letter mailed in Missouri could take three weeks or more to reach California. It usually traveled by stagecoach along a long southern road. People in the growing towns of the West wanted their news faster. A new company promised to carry the mail across the country in about ten days. It was called the Pony Express.",
+        "The plan was simple but daring. The company set up more than 150 stations along a trail almost 2,000 miles long. A rider would gallop from one station to the next, a distance of ten to fifteen miles. There he would leap onto a fresh horse that was already saddled and waiting. After changing horses several times, the tired rider would hand the mailbag to a new rider, who raced on.",
+        "The riders were mostly young men, and many were still teenagers. They had to be light, so the horses could run fast, and brave, because they rode alone through deserts, mountains, and snowstorms. To save weight, the mail was written on thin paper. Sending even a short letter cost a great deal at first, so most of the mail was business news and newspaper reports rather than notes between friends.",
+        "For all its fame, the Pony Express lasted only about a year and a half. In October 1861, workers finished a telegraph line that stretched from coast to coast. A message that took a rider ten days could now cross the country in minutes. Two days later, the Pony Express closed for good. Its riders had lost a race that no horse could win, but people still remember the speed and courage of that brief experiment."
+      ],
+      "questions": [
+        {
+          "id": "rl-p02-q1",
+          "kind": "main",
+          "stem": "Which sentence best states the main idea of the passage?",
+          "choices": [
+            { "text": "The Pony Express was a fast but short-lived way of carrying mail across the country." },
+            { "text": "Pony Express riders had to be young, light, and brave.", "trap": "narrow", "why": "True, but that is only the third paragraph. It leaves out how the mail moved and why it ended." },
+            { "text": "The telegraph was the most important invention of the 1800s.", "trap": "extreme", "why": "The passage says the telegraph was faster. It never ranks it against every other invention." },
+            { "text": "Mail moved slowly in 1860 because the roads were in poor condition.", "trap": "unsupported", "why": "The passage says the road was long. It never says the roads were bad." }
+          ],
+          "answer": 0,
+          "evidence": ["A new company promised to carry the mail across the country in about ten days.", "For all its fame, the Pony Express lasted only about a year and a half."],
+          "why": "The passage has two halves: how the Pony Express got mail across the country so fast, and how soon it was over. Only this choice holds both."
+        },
+        {
+          "id": "rl-p02-q2",
+          "kind": "detail",
+          "stem": "According to the passage, most of the mail the Pony Express carried was",
+          "choices": [
+            { "text": "letters between friends", "trap": "opposite", "why": "The passage says the mail was business news \"rather than notes between friends.\"" },
+            { "text": "business news and newspaper reports" },
+            { "text": "messages for the telegraph company", "trap": "borrowed", "why": "The telegraph comes in the last paragraph, as what replaced the riders. They didn't carry its messages." },
+            { "text": "packages too heavy for a stagecoach", "trap": "opposite", "why": "Everything was kept light: thin paper, light riders. Heavy packages are the opposite." }
+          ],
+          "answer": 1,
+          "evidence": ["most of the mail was business news and newspaper reports rather than notes between friends"],
+          "why": "The third paragraph says it straight out, and gives the reason: a letter cost a great deal to send."
+        },
+        {
+          "id": "rl-p02-q3",
+          "kind": "vocab",
+          "stem": "In the second paragraph, the word \"fresh\" most nearly means",
+          "focus": "fresh",
+          "choices": [
+            { "text": "cool", "trap": "meaning", "why": "Fresh air can be cool, but a cool horse isn't what a tired rider needs." },
+            { "text": "newly picked", "trap": "meaning", "why": "That is fresh fruit. A horse isn't picked." },
+            { "text": "rested" },
+            { "text": "rude", "trap": "meaning", "why": "\"Don't get fresh with me\" means rude, but that makes no sense for a horse waiting at a station." }
+          ],
+          "answer": 2,
+          "evidence": ["There he would leap onto a fresh horse that was already saddled and waiting."],
+          "why": "The rider changes horses because the one under him has galloped ten or fifteen miles. The new one hasn't run yet: it is rested."
+        },
+        {
+          "id": "rl-p02-q4",
+          "kind": "inference",
+          "stem": "The passage suggests that the Pony Express closed because",
+          "choices": [
+            { "text": "too many of its riders quit", "trap": "unsupported", "why": "The work was hard, but the passage never says anyone quit." },
+            { "text": "letters cost too much to send", "trap": "borrowed", "why": "Letters did cost a great deal, but that is given as the reason the mail was mostly business news, not the reason it closed." },
+            { "text": "the trail was too dangerous in winter", "trap": "borrowed", "why": "Snowstorms are named as something riders faced. The passage doesn't connect them with closing." },
+            { "text": "the telegraph could send messages far more quickly" }
+          ],
+          "answer": 3,
+          "evidence": ["A message that took a rider ten days could now cross the country in minutes.", "Two days later, the Pony Express closed for good."],
+          "why": "The passage never says \"because,\" but it puts the two facts side by side: the telegraph was finished, and two days later the Pony Express shut."
+        },
+        {
+          "id": "rl-p02-q5",
+          "kind": "tone",
+          "stem": "The author's attitude toward the Pony Express riders is best described as",
+          "choices": [
+            { "text": "amused", "trap": "unsupported", "why": "Nothing in the passage is played for a laugh." },
+            { "text": "admiring" },
+            { "text": "critical", "trap": "opposite", "why": "The author has only good things to say about the riders: brave, fast, remembered." },
+            { "text": "uninterested", "trap": "opposite", "why": "An author who didn't care wouldn't end on their \"speed and courage.\"" }
+          ],
+          "answer": 1,
+          "evidence": ["brave, because they rode alone through deserts, mountains, and snowstorms", "people still remember the speed and courage of that brief experiment"],
+          "why": "Look at the words chosen for the riders: \"brave,\" \"speed,\" \"courage.\" Those are words of someone who admires them."
+        }
+      ]
+    },
+    {
+      "id": "rl-p03",
+      "title": "The Lot on Maple Street",
+      "subject": "Contemporary life",
+      "source": "placeholder",
+      "paragraphs": [
+        "The empty lot at the end of Maple Street had been ugly for as long as Nadia could remember. Weeds grew through cracks in the old concrete, and plastic bags flapped on the fence like tired flags. Most people hurried past without looking. Nadia looked every day, because her bedroom window faced it.",
+        "One Saturday in March she saw her neighbor, Mr. Okafor, dragging a rusty shopping cart out through the gate. He was nearly eighty, and the cart was winning. Nadia pulled on her boots and went down to help. Neither of them said much. By noon they had filled eleven bags with trash, and Mr. Okafor had shown her a corner where the soil was dark and soft.",
+        "\"Beans would like it here,\" he said. \"Beans are not fussy.\"",
+        "The next week two more neighbors came, and the week after that, nine. Someone brought a wheelbarrow. Someone else brought lumber for raised beds, and a boy from the corner apartment painted a sign that said MAPLE STREET GARDEN in crooked blue letters. Nadia planted the beans herself and checked them each morning before school, though for days there was nothing to see but dirt.",
+        "By July the fence was hidden behind sunflowers, and people who used to hurry past now stopped to talk. Nadia still looked out her window every day. The view had changed, but that was not the best part. The best part was that she knew the name of every person standing in it."
+      ],
+      "questions": [
+        {
+          "id": "rl-p03-q1",
+          "kind": "main",
+          "stem": "This passage is mainly about",
+          "choices": [
+            { "text": "how to grow beans in poor soil", "trap": "narrow", "why": "Beans are planted, but the passage isn't instructions. And the soil in that corner was dark and soft, not poor." },
+            { "text": "an old man who refuses help from his neighbors", "trap": "opposite", "why": "Mr. Okafor takes Nadia's help straight away, and soon the whole street is helping." },
+            { "text": "a girl who helps turn an empty lot into a place that brings her neighbors together" },
+            { "text": "why every city should clean up its empty lots", "trap": "broad", "why": "The passage tells one street's story. It never argues about what cities should do." }
+          ],
+          "answer": 2,
+          "evidence": ["people who used to hurry past now stopped to talk", "The best part was that she knew the name of every person standing in it."],
+          "why": "It starts with a lot nobody looks at and ends with a garden full of people Nadia knows. The last sentence tells you which change matters most."
+        },
+        {
+          "id": "rl-p03-q2",
+          "kind": "detail",
+          "stem": "What did Nadia and Mr. Okafor do on that first Saturday?",
+          "choices": [
+            { "text": "planted beans", "trap": "borrowed", "why": "The beans come later. On the first Saturday he only shows her where they might grow." },
+            { "text": "built raised beds", "trap": "borrowed", "why": "The lumber for raised beds arrives weeks later, brought by someone else." },
+            { "text": "painted a sign", "trap": "borrowed", "why": "A boy from the corner apartment painted the sign, weeks later." },
+            { "text": "cleared away trash" }
+          ],
+          "answer": 3,
+          "evidence": ["By noon they had filled eleven bags with trash"],
+          "why": "The second paragraph is the first Saturday, and the only work in it is filling bags with trash. Everything else in the choices happens in later weeks."
+        },
+        {
+          "id": "rl-p03-q3",
+          "kind": "tone",
+          "stem": "The author says that \"the cart was winning\" in order to show that",
+          "choices": [
+            { "text": "Mr. Okafor was struggling to move the cart" },
+            { "text": "Mr. Okafor and Nadia were having a race", "trap": "literal", "why": "Nobody is racing. \"Winning\" is a joke about a man and a cart pulling against each other." },
+            { "text": "the cart was worth a lot of money", "trap": "unsupported", "why": "It is a rusty shopping cart being dragged out as trash." },
+            { "text": "Mr. Okafor enjoyed hard work", "trap": "unsupported", "why": "He may, but this sentence is about how the dragging is going, not how he feels about it." }
+          ],
+          "answer": 0,
+          "evidence": ["He was nearly eighty, and the cart was winning."],
+          "why": "The sentence puts his age right beside it. An eighty-year-old against a rusty cart: if the cart is winning, he is having trouble. That is why Nadia goes down to help."
+        },
+        {
+          "id": "rl-p03-q4",
+          "kind": "vocab",
+          "stem": "In the third paragraph, the word \"fussy\" most nearly means",
+          "focus": "fussy",
+          "choices": [
+            { "text": "noisy", "trap": "meaning", "why": "A fussy baby is noisy, but beans make no noise either way." },
+            { "text": "hard to please" },
+            { "text": "neat", "trap": "meaning", "why": "A fussy person might be neat, but he is talking about where beans will grow." },
+            { "text": "slow to grow", "trap": "borrowed", "why": "The beans do take days to show, but that is in the next paragraph and isn't what he means here." }
+          ],
+          "answer": 1,
+          "evidence": ["\"Beans would like it here,\" he said. \"Beans are not fussy.\""],
+          "why": "He has just said beans would like it here. Something that will be happy almost anywhere is not hard to please."
+        },
+        {
+          "id": "rl-p03-q5",
+          "kind": "inference",
+          "stem": "By the end of the passage, Nadia feels that the most important change is that",
+          "choices": [
+            { "text": "she has come to know her neighbors" },
+            { "text": "the lot has become beautiful", "trap": "narrow", "why": "It has, but she says herself that the view changing \"was not the best part.\"" },
+            { "text": "her beans have finally grown", "trap": "unsupported", "why": "The passage never says whether the beans came up." },
+            { "text": "people no longer walk down Maple Street", "trap": "opposite", "why": "More people are there than ever: they stop to talk now." }
+          ],
+          "answer": 0,
+          "evidence": ["The view had changed, but that was not the best part.", "The best part was that she knew the name of every person standing in it."],
+          "why": "She tells you which change is biggest: not the view, but knowing the name of everyone in it."
+        }
+      ]
+    }
+  ]
+}

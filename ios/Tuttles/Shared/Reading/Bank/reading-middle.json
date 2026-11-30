@@ -1,0 +1,306 @@
+{
+  "version": "placeholder-1",
+  "level": "middle",
+  "passages": [
+    {
+      "id": "rm-p01",
+      "title": "Where the Colors Come From",
+      "subject": "Science",
+      "source": "placeholder",
+      "paragraphs": [
+        "Every autumn, forests across the northern United States turn from green to gold, orange, and scarlet. It is tempting to imagine that the trees are painting themselves for the season. In fact, most of these colors were present in the leaves all summer. Autumn does not so much add color to a leaf as take one color away.",
+        "The color that disappears is green. Leaves are green because they are full of chlorophyll, the substance that captures sunlight and uses its energy to make food for the tree. Chlorophyll is not a sturdy material. Bright light breaks it down constantly, and through the spring and summer the leaf must keep making more to replace what is lost. As long as the supply is renewed, green overwhelms every other color in the leaf.",
+        "As the days shorten and the nights grow cool, a tree begins preparing for winter. It forms a thin, corky layer of cells at the base of each leaf stem, slowly sealing the leaf off from the branch. Water and nutrients can no longer flow in freely, and the leaf stops producing chlorophyll. The green fades within a few weeks. What remains are yellow and orange pigments called carotenoids, the same family of substances that colors carrots and corn. They were in the leaf from the beginning, hidden behind the green like stars behind daylight.",
+        "Red is a different story. The reds and purples of maples and sumacs come from pigments called anthocyanins, and these are not left over from summer. The leaf manufactures them in autumn from sugars trapped behind the corky seal. Because the recipe depends on sugar, it depends on weather. A run of sunny days lets the leaf make plenty of sugar, and cool nights keep that sugar from draining away into the tree. The result is a brilliant red. A warm, cloudy autumn produces far less sugar and far duller hillsides.",
+        "This explains a puzzle that has long frustrated people who plan trips to see the leaves. The yellows are dependable, appearing in much the same strength every year, because they were always there. The reds are a gamble. No one can promise in August what October will bring, since the finest displays are assembled at the last moment out of sunshine and cold."
+      ],
+      "questions": [
+        {
+          "id": "rm-p01-q1",
+          "kind": "main",
+          "stem": "The primary purpose of the passage is to",
+          "choices": [
+            { "text": "describe how chlorophyll makes food for a tree", "trap": "narrow", "why": "That is one sentence of the second paragraph. The passage is about color, and chlorophyll is only where it starts." },
+            { "text": "advise travelers on the best month to see autumn leaves", "trap": "borrowed", "why": "Travelers come up in the last paragraph, but the passage says nobody can promise them anything. It gives no advice." },
+            { "text": "explain why leaves change color in autumn and why some of those colors vary from year to year" },
+            { "text": "argue that red leaves are more beautiful than yellow ones", "trap": "unsupported", "why": "\"Brilliant\" describes the red, but the author never says which color is better." }
+          ],
+          "answer": 2,
+          "evidence": ["Autumn does not so much add color to a leaf as take one color away.", "The yellows are dependable, appearing in much the same strength every year, because they were always there. The reds are a gamble."],
+          "why": "The passage explains the green going, the yellow showing and the red being made, and then uses that to explain why the reds change from year to year. Only this choice covers all of it."
+        },
+        {
+          "id": "rm-p01-q2",
+          "kind": "detail",
+          "stem": "According to the passage, the yellow and orange pigments in a leaf",
+          "choices": [
+            { "text": "are produced when the nights turn cool", "trap": "opposite", "why": "They aren't produced in autumn at all. They were there all along and only show once the green has gone." },
+            { "text": "are present throughout the summer" },
+            { "text": "are made from sugar trapped in the leaf", "trap": "borrowed", "why": "That is how the reds are made, in the fourth paragraph. The yellows are a different pigment with a different story." },
+            { "text": "break down faster than chlorophyll does", "trap": "unsupported", "why": "The passage says chlorophyll breaks down constantly. It says nothing about how fast the yellows do." }
+          ],
+          "answer": 1,
+          "evidence": ["They were in the leaf from the beginning, hidden behind the green like stars behind daylight."],
+          "why": "The third paragraph says the carotenoids \"were in the leaf from the beginning.\" The first paragraph says the same of most of the colors."
+        },
+        {
+          "id": "rm-p01-q3",
+          "kind": "vocab",
+          "stem": "In the second paragraph, the word \"sturdy\" most nearly means",
+          "focus": "sturdy",
+          "choices": [
+            { "text": "heavy", "trap": "meaning", "why": "Sturdy things are often heavy, but weight has nothing to do with what the next sentence says." },
+            { "text": "muscular", "trap": "meaning", "why": "A sturdy person might be muscular. A substance in a leaf can't be." },
+            { "text": "colorful", "trap": "borrowed", "why": "The passage is about color, but chlorophyll is the most colorful thing in the leaf. This would make the sentence false." },
+            { "text": "durable" }
+          ],
+          "answer": 3,
+          "evidence": ["Chlorophyll is not a sturdy material.", "Bright light breaks it down constantly"],
+          "why": "The next sentence explains it: light breaks chlorophyll down all the time. Something that keeps breaking down does not last, so \"not sturdy\" means not durable."
+        },
+        {
+          "id": "rm-p01-q4",
+          "kind": "inference",
+          "stem": "It can be inferred that an autumn of sunny days and warm nights would most likely produce",
+          "choices": [
+            { "text": "reds less brilliant than in a year with cool nights" },
+            { "text": "no yellow leaves at all", "trap": "unsupported", "why": "The yellows don't depend on the weather. They were always in the leaf." },
+            { "text": "the most brilliant reds possible", "trap": "opposite", "why": "Sunny days are only half the recipe. Without cool nights the sugar drains away." },
+            { "text": "leaves that stay green through the winter", "trap": "extreme", "why": "The tree seals the leaf off as the days shorten, whatever the nights are like. The green still goes." }
+          ],
+          "answer": 0,
+          "evidence": ["A run of sunny days lets the leaf make plenty of sugar, and cool nights keep that sugar from draining away into the tree."],
+          "why": "Red needs two things: sun to make the sugar and cool nights to keep it in the leaf. Take away the cool nights and some of the sugar drains off, so there is less red."
+        },
+        {
+          "id": "rm-p01-q5",
+          "kind": "organization",
+          "stem": "The fourth paragraph opens with the sentence \"Red is a different story\" in order to",
+          "choices": [
+            { "text": "introduce an old legend about red leaves", "trap": "literal", "why": "\"Story\" here doesn't mean a tale. It means the explanation is different." },
+            { "text": "show that the author prefers red leaves", "trap": "unsupported", "why": "The sentence says red is different, not better." },
+            { "text": "signal that red pigments come about in a different way from the yellow ones" },
+            { "text": "sum up the paragraphs that came before", "trap": "opposite", "why": "It turns away from what came before. A summary would say the same thing again." }
+          ],
+          "answer": 2,
+          "evidence": ["Red is a different story.", "these are not left over from summer"],
+          "why": "The third paragraph ends with yellows that were there all along. This sentence is a turn: what follows is the one color that works another way, made new in autumn."
+        },
+        {
+          "id": "rm-p01-q6",
+          "kind": "tone",
+          "stem": "The comparison \"like stars behind daylight\" in the third paragraph emphasizes that the carotenoids",
+          "choices": [
+            { "text": "shine most brightly at night", "trap": "literal", "why": "That takes the stars at their word. Leaves don't shine at night; the comparison is about being hidden." },
+            { "text": "were present but could not be seen" },
+            { "text": "are very far from the green pigment", "trap": "literal", "why": "Stars are far away, but the passage says the yellows are in the same leaf, just behind the green." },
+            { "text": "appear only when the weather is clear", "trap": "borrowed", "why": "Weather matters for the reds, a paragraph later. The yellows turn up every year." }
+          ],
+          "answer": 1,
+          "evidence": ["They were in the leaf from the beginning, hidden behind the green like stars behind daylight."],
+          "why": "Stars are in the sky all day; the sun is just too bright to see them. In the same way the yellows are in the leaf all summer, and the green is too strong to see them."
+        }
+      ]
+    },
+    {
+      "id": "rm-p02",
+      "title": "The Woman with the Rooster",
+      "subject": "History",
+      "source": "placeholder",
+      "paragraphs": [
+        "When the Brooklyn Bridge opened in May 1883, it was the longest suspension bridge in the world, and crowds came to marvel at its stone towers and web of steel cable. The first person to ride across it was not the mayor or the chief engineer. It was a woman named Emily Warren Roebling, who carried a rooster in her lap as a symbol of victory. Few in the cheering crowd understood how much of the victory was hers.",
+        "The bridge had been a family project from the start, and an unlucky one. Its designer, John Roebling, died from an injury in 1869 before construction began. His son Washington took charge, but the work soon ruined his health as well. To build the towers, crews dug beneath the river inside huge airtight chambers. Men who rose too quickly from the pressurized air below were struck by a painful, mysterious sickness. Washington Roebling, who insisted on working beside his men, collapsed in 1872. He was left partly paralyzed and too weak to visit the site.",
+        "For the next eleven years he watched the bridge through a telescope from his bedroom window. Everything else fell to Emily. At first she simply carried his written instructions to the assistant engineers and brought back their questions. But the questions were technical, and she was determined to understand what she was delivering. She studied the mathematics of cables, the strength of materials, and the details of construction until she could discuss them with ease. Before long, engineers and contractors were bringing their problems to her directly, and some visitors left convinced that she had designed the bridge herself.",
+        "Her work was not only technical. When officials grew impatient with an engineer they never saw and moved to replace him, it was Emily who pleaded his case, and he kept his post. She managed the politicians as steadily as she managed the paperwork.",
+        "In her own time, the idea that a woman could direct a great engineering work struck many people as absurd, and she held no official title on the project. Today a plaque on the bridge honors her, and historians agree that without her the project might well have passed into other hands. The woman with the rooster had earned her ride."
+      ],
+      "questions": [
+        {
+          "id": "rm-p02-q1",
+          "kind": "main",
+          "stem": "The passage is primarily concerned with",
+          "choices": [
+            { "text": "the sickness that struck the men who dug beneath the river", "trap": "narrow", "why": "The sickness is two sentences of the second paragraph. It explains why Washington couldn't work; it isn't what the passage is about." },
+            { "text": "the part Emily Roebling played in getting the Brooklyn Bridge built" },
+            { "text": "the methods engineers use to build suspension bridges", "trap": "broad", "why": "Almost nothing here is about how bridges are built in general. It is about one bridge and one person." },
+            { "text": "the reasons the Brooklyn Bridge took so long to finish", "trap": "unsupported", "why": "The passage never says the bridge took too long, or why it took as long as it did." }
+          ],
+          "answer": 1,
+          "evidence": ["Few in the cheering crowd understood how much of the victory was hers.", "Everything else fell to Emily."],
+          "why": "The passage opens and closes on Emily, and every paragraph between is there to show what she did or why it fell to her."
+        },
+        {
+          "id": "rm-p02-q2",
+          "kind": "detail",
+          "stem": "According to the passage, Washington Roebling followed the progress of the bridge by",
+          "choices": [
+            { "text": "reading reports sent by the mayor", "trap": "unsupported", "why": "The mayor is named once, in the first paragraph, and sends no reports." },
+            { "text": "visiting the site once a week", "trap": "opposite", "why": "The passage says he was \"too weak to visit the site.\"" },
+            { "text": "watching through a telescope" },
+            { "text": "meeting with contractors at his home", "trap": "borrowed", "why": "Contractors are in the passage, but they bring their problems to Emily, not to him." }
+          ],
+          "answer": 2,
+          "evidence": ["For the next eleven years he watched the bridge through a telescope from his bedroom window."],
+          "why": "The third paragraph begins with it: eleven years at a telescope in his bedroom window."
+        },
+        {
+          "id": "rm-p02-q3",
+          "kind": "inference",
+          "stem": "It can be inferred that officials wanted to replace Washington Roebling mainly because",
+          "choices": [
+            { "text": "the bridge was costing too much", "trap": "unsupported", "why": "Money is never mentioned anywhere in the passage." },
+            { "text": "they did not like taking direction from Emily", "trap": "unsupported", "why": "It is tempting, given the last paragraph, but the passage says their impatience was with him, and Emily is the one who changes their minds." },
+            { "text": "his father's design had failed", "trap": "unsupported", "why": "Nothing says the design failed. The bridge was built to it." },
+            { "text": "he was never present at the bridge" }
+          ],
+          "answer": 3,
+          "evidence": ["When officials grew impatient with an engineer they never saw and moved to replace him"],
+          "why": "The reason is tucked into four words: \"an engineer they never saw.\" They were impatient with a chief engineer who never came to the site."
+        },
+        {
+          "id": "rm-p02-q4",
+          "kind": "vocab",
+          "stem": "In the third paragraph, the phrase \"fell to\" most nearly means",
+          "focus": "fell to",
+          "choices": [
+            { "text": "dropped onto", "trap": "meaning", "why": "That is falling the ordinary way. Nothing lands on Emily." },
+            { "text": "became the responsibility of" },
+            { "text": "was lost by", "trap": "meaning", "why": "A city can fall to an enemy and be lost, but here Emily is gaining the work, not losing it." },
+            { "text": "gave in to", "trap": "meaning", "why": "Nothing is surrendering. The sentences after it are a list of jobs she took on." }
+          ],
+          "answer": 1,
+          "evidence": ["Everything else fell to Emily."],
+          "why": "He can only watch, so everything else needs someone to do it. The sentences that follow list what she then did: when work falls to you, it becomes yours to do."
+        },
+        {
+          "id": "rm-p02-q5",
+          "kind": "organization",
+          "stem": "The author returns to the rooster in the final sentence most likely in order to",
+          "choices": [
+            { "text": "tie the ending back to the opening scene and say that Emily deserved the honor" },
+            { "text": "explain what became of the rooster", "trap": "literal", "why": "We never learn what happened to the rooster. It is there as a way of naming her." },
+            { "text": "suggest that the celebration was foolish", "trap": "opposite", "why": "The sentence says she \"had earned\" it. That is praise, not mockery." },
+            { "text": "introduce a new idea about the opening day", "trap": "unsupported", "why": "A last sentence that goes back to the first picture is closing something, not opening something new." }
+          ],
+          "answer": 0,
+          "evidence": ["who carried a rooster in her lap as a symbol of victory", "The woman with the rooster had earned her ride."],
+          "why": "The passage begins with her riding across with the rooster and asks, in effect, why her. After the whole account, the last sentence goes back to that picture and answers: she had earned it."
+        },
+        {
+          "id": "rm-p02-q6",
+          "kind": "tone",
+          "stem": "The author's attitude toward Emily Roebling can best be described as",
+          "choices": [
+            { "text": "doubtful", "trap": "opposite", "why": "The author never questions what she did. The doubters are the people of her own time." },
+            { "text": "humorous", "trap": "unsupported", "why": "The rooster is an odd detail, but the author doesn't joke about her." },
+            { "text": "respectful" },
+            { "text": "indifferent", "trap": "opposite", "why": "An author who didn't care would not end by saying she had earned her ride." }
+          ],
+          "answer": 2,
+          "evidence": ["historians agree that without her the project might well have passed into other hands", "The woman with the rooster had earned her ride."],
+          "why": "Look at the words: she studied \"until she could discuss them with ease,\" she managed politicians \"steadily,\" she \"had earned her ride.\" Those are the words of someone who respects her."
+        }
+      ]
+    },
+    {
+      "id": "rm-p03",
+      "title": "In Defense of Boredom",
+      "subject": "Contemporary life",
+      "source": "placeholder",
+      "paragraphs": [
+        "Ask a room full of students what they dread most about a long car ride, and the answer comes quickly: being bored. Boredom has a terrible reputation. We treat it as a problem to be solved the instant it appears, usually by reaching for a screen. I would like to suggest that boredom deserves a better name, and that we give something up each time we chase it away.",
+        "Consider what boredom actually is. It is not the same as rest, and it is not the same as sadness. It is the restless feeling of wanting to do something without knowing what. That feeling is uncomfortable, and the discomfort is the point. Like hunger, boredom is a signal. Hunger sends us looking for food; boredom sends the mind looking for something worth its attention.",
+        "Left alone, a bored mind rarely stays empty for long. It wanders. It replays an argument and thinks of a better reply. It notices that the clouds are moving in two directions at once and wonders why. It invents a game with the cracks in the sidewalk. Many writers and inventors have said that their best ideas arrived not at their desks but on dull walks and in slow lines, when there was nothing else to think about. An idle mind, it turns out, is often a busy one.",
+        "A screen interrupts this process before it can begin. The moment the restless feeling stirs, a phone offers a video, a game, or a message, and the feeling is gone. Nothing is wrong with any of these things. The trouble is that they answer the signal without satisfying it, the way a handful of candy quiets hunger without feeding anyone. The mind has been entertained, but it has not gone looking, and so it has found nothing of its own.",
+        "I am not proposing that anyone throw away a phone or stare at a wall for hours. My suggestion is smaller. The next time you are stuck waiting, in a car or a line or a quiet house, try leaving the screen in your pocket for ten minutes. You may be uncomfortable at first. Wait anyway. Something will occur to you, and it will have the rare quality of being entirely yours."
+      ],
+      "questions": [
+        {
+          "id": "rm-p03-q1",
+          "kind": "main",
+          "stem": "Which of the following best expresses the author's main point?",
+          "choices": [
+            { "text": "Phones and video games are harmful and should be avoided.", "trap": "extreme", "why": "The author says \"Nothing is wrong with any of these things\" and isn't asking anyone to throw a phone away." },
+            { "text": "Boredom is a more unpleasant feeling than hunger.", "trap": "borrowed", "why": "Hunger is in the passage as a comparison: both are signals. The author never says which feels worse." },
+            { "text": "Writers and inventors do their best work away from their desks.", "trap": "narrow", "why": "That is one example in the third paragraph, used to back up the point. It isn't the point." },
+            { "text": "Boredom is useful because it sends the mind looking for ideas of its own." }
+          ],
+          "answer": 3,
+          "evidence": ["I would like to suggest that boredom deserves a better name, and that we give something up each time we chase it away.", "boredom sends the mind looking for something worth its attention"],
+          "why": "The author says what they are arguing at the end of the first paragraph, and every paragraph after builds it: what boredom is, what it leads to, what a screen stops, and what to try."
+        },
+        {
+          "id": "rm-p03-q2",
+          "kind": "detail",
+          "stem": "According to the passage, boredom is",
+          "choices": [
+            { "text": "a kind of sadness", "trap": "opposite", "why": "The passage says it \"is not the same as sadness.\"" },
+            { "text": "a form of rest", "trap": "opposite", "why": "The passage says it \"is not the same as rest.\"" },
+            { "text": "a restless wish to do something without knowing what" },
+            { "text": "a sign that a person needs more sleep", "trap": "unsupported", "why": "Sleep is never mentioned. Boredom is called a signal, but of a mind wanting something to do." }
+          ],
+          "answer": 2,
+          "evidence": ["It is the restless feeling of wanting to do something without knowing what."],
+          "why": "The second paragraph gives a definition, after first saying two things it is not. The right answer is that definition, nearly word for word."
+        },
+        {
+          "id": "rm-p03-q3",
+          "kind": "inference",
+          "stem": "The author would most likely agree with which statement about watching a video while waiting in line?",
+          "choices": [
+            { "text": "It does no harm in itself, but it keeps the mind from wandering somewhere useful." },
+            { "text": "It is the best cure for boredom.", "trap": "opposite", "why": "The author thinks boredom shouldn't be cured so quickly. That is the whole argument." },
+            { "text": "It damages a person's ability to think.", "trap": "extreme", "why": "The author says only that the mind \"has found nothing of its own\" this time. Nothing is said about lasting damage." },
+            { "text": "It should be allowed only after ten minutes of waiting.", "trap": "borrowed", "why": "Ten minutes is in the last paragraph, as something to try. The author makes no rule about it." }
+          ],
+          "answer": 0,
+          "evidence": ["Nothing is wrong with any of these things.", "The mind has been entertained, but it has not gone looking, and so it has found nothing of its own."],
+          "why": "Two sentences in the fourth paragraph give both halves: nothing is wrong with a video, and yet the mind that watches it hasn't gone looking."
+        },
+        {
+          "id": "rm-p03-q4",
+          "kind": "vocab",
+          "stem": "In the third paragraph, the word \"idle\" most nearly means",
+          "focus": "idle",
+          "choices": [
+            { "text": "lazy", "trap": "meaning", "why": "Idle can mean lazy, but the author is praising this mind. Lazy would be an insult, and the sentence says it is busy." },
+            { "text": "unoccupied" },
+            { "text": "worthless", "trap": "meaning", "why": "Idle talk is worthless talk, but the whole paragraph is about how much this mind comes up with." },
+            { "text": "tired", "trap": "unsupported", "why": "Nothing in the paragraph is about being tired. The mind in it is wandering and inventing." }
+          ],
+          "answer": 1,
+          "evidence": ["An idle mind, it turns out, is often a busy one."],
+          "why": "The sentence sets \"idle\" against \"busy\" as a surprise. A mind with nothing given to it to do, unoccupied, turns out to be busy by itself."
+        },
+        {
+          "id": "rm-p03-q5",
+          "kind": "organization",
+          "stem": "The final paragraph differs from the rest of the passage in that it",
+          "choices": [
+            { "text": "admits that the argument was mistaken", "trap": "opposite", "why": "It says what the author is not asking for, but it doesn't take anything back." },
+            { "text": "repeats the definition of boredom", "trap": "borrowed", "why": "The definition is in the second paragraph and isn't given again." },
+            { "text": "offers the reader one specific thing to try" },
+            { "text": "introduces evidence from scientific studies", "trap": "unsupported", "why": "There are no studies anywhere in the passage." }
+          ],
+          "answer": 2,
+          "evidence": ["My suggestion is smaller.", "try leaving the screen in your pocket for ten minutes"],
+          "why": "The first four paragraphs explain and argue. The last one turns to \"you\" and asks for something: ten minutes with the screen in your pocket."
+        },
+        {
+          "id": "rm-p03-q6",
+          "kind": "tone",
+          "stem": "The author compares a screen to \"a handful of candy\" in order to show that a screen",
+          "choices": [
+            { "text": "is enjoyed mostly by children", "trap": "literal", "why": "Candy makes you think of children, but the comparison is about hunger, not about who likes it." },
+            { "text": "stops the feeling of boredom without giving the mind what it needs" },
+            { "text": "is unhealthy in large amounts", "trap": "unsupported", "why": "True of candy, but the passage says nothing about how much screen is too much." },
+            { "text": "costs little and is easy to find", "trap": "unsupported", "why": "Price and how easy it is to get are never mentioned." }
+          ],
+          "answer": 1,
+          "evidence": ["they answer the signal without satisfying it, the way a handful of candy quiets hunger without feeding anyone"],
+          "why": "Read the whole comparison: candy \"quiets hunger without feeding anyone.\" The hunger stops but the body got nothing. A screen does that to boredom."
+        }
+      ]
+    }
+  ]
+}

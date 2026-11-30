@@ -1,7 +1,7 @@
 import MasonKit
 import SwiftUI
 
-/// The sidebar: a new chat at the top, Classes, Study, Vocab, Math and the
+/// The sidebar: a new chat at the top, Classes, Study, Vocab, Reading, Math and the
 /// house under it, then the chats, with whoever's signed in along the bottom. It's the iPhone's
 /// slide-out menu (iPhone/SideMenu.swift), always out.
 struct MacSidebar: View {
@@ -13,7 +13,7 @@ struct MacSidebar: View {
 
     /// A row that can be the one open.
     private enum Item: Hashable {
-        case dashboard, week, classes, study, vocab, math, house, myVocab, myMath, myHouse
+        case dashboard, week, classes, study, vocab, reading, math, house, myVocab, myReading, myMath, myHouse
         case thread(UUID)
     }
 
@@ -26,6 +26,8 @@ struct MacSidebar: View {
             case .study, .studySet: .study
             case .vocab, .vocabList, .vocabProgress: .vocab
             case .myVocab: .myVocab
+            case .reading: .reading
+            case .myReading: .myReading
             case .math: .math
             case .house: .house
             case .myMath: .myMath
@@ -41,6 +43,8 @@ struct MacSidebar: View {
             case .study: open(.study)
             case .vocab: open(.vocab)
             case .myVocab: open(.myVocab)
+            case .reading: open(.reading)
+            case .myReading: open(.myReading)
             case .math: open(.math)
             case .house: open(.house)
             case .myMath: open(.myMath)
@@ -61,6 +65,7 @@ struct MacSidebar: View {
                     place("Classes", "books.vertical").tag(Item.classes)
                     place("Study", "checklist").tag(Item.study)
                     place("Vocab", "character.book.closed").tag(Item.vocab)
+                    place("Reading", "text.book.closed").tag(Item.reading)
                     place("Math", "figure.run").tag(Item.math)
                     place("House", "house").tag(Item.house)
                 }
@@ -69,6 +74,7 @@ struct MacSidebar: View {
                 // A parent's own practice, apart from the kids'.
                 Section("Yours") {
                     place("Vocab", "character.book.closed").tag(Item.myVocab)
+                    place("Reading", "text.book.closed").tag(Item.myReading)
                     place("Math", "figure.run").tag(Item.myMath)
                     place("House", "house").tag(Item.myHouse)
                 }

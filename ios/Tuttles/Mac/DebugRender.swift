@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import SceneKit
+import SwiftUI
 
 /// For checking how the games look at a Mac window's shape with someone at
 /// the Mac: `--render-run=<file.png>` (Math's run, a few seconds in) or
@@ -14,17 +15,41 @@ enum DebugRender {
     /// True if it was asked for (and the app then quits).
     static func start() {
         let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
-        guard run != nil || town != nil || walk != nil else { return }
+        let reading = Launch.value("render-reading")
+        guard run != nil || town != nil || walk != nil || reading != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
         let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1440, height: 900)
         let owner = UUID(uuidString: "00000000-0000-0000-0000-00000000d0e1")!
         MathStore.shared.open(for: owner, name: "Oscar", level: .lower)
         HouseStore.shared.open(for: owner, name: "Oscar")
+        if let reading { renderReading(to: reading, size: size) }
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
         if let walk { renderWalk(to: walk, size: size) }
         exit(0)
+    }
+
+    /// `--render-reading=<file.png>`: a Reading passage part done, or with `--reading-review` marked and
+    /// open on a miss; `--reading-lower` for the Lower Level's, `--render-question=<n>` to open another
+    /// question, `--dark` in the dark. Drawn without a window, so plain sheets stand in for the glass
+    /// and the passage is plain text rather than the text view, cut off at the bottom instead of scrolling.
+    private static func renderReading(to path: String, size: CGSize) {
+        let level: VocabLevel = CommandLine.arguments.contains("--reading-lower") ? .lower : .middle
+        guard let passage = ReadingBank.passages(level).first else { exit(1) }
+        let attempt = ReadingAttempt.sample(passage, level: level, marked: CommandLine.arguments.contains("--reading-review"))
+        // (As read already: a lesson being typed has nothing in it at the first moment, which is all a picture sees.)
+        attempt.misses.forEach { attempt.markSeen($0) }
+        if let question = Launch.value("render-question").flatMap(Int.init) { attempt.go(to: question - 1) }
+        let dark = CommandLine.arguments.contains("--dark")
+        let view = ReadingSessionView(attempt: attempt, plain: true, close: {})
+            .frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, dark ? .dark : .light)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+        try? png.write(to: URL(fileURLWithPath: path))
     }
 
     /// `--render-walk=<file.png>`: the town with someone walking about it, as the demo has it (a brother's
