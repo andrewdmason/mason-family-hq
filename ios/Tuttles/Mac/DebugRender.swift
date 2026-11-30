@@ -13,8 +13,8 @@ import SceneKit
 enum DebugRender {
     /// True if it was asked for (and the app then quits).
     static func start() {
-        let run = Launch.value("render-run"), town = Launch.value("render-town")
-        guard run != nil || town != nil else { return }
+        let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
+        guard run != nil || town != nil || walk != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
         let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1440, height: 900)
@@ -23,7 +23,94 @@ enum DebugRender {
         HouseStore.shared.open(for: owner, name: "Oscar")
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
+        if let walk { renderWalk(to: walk, size: size) }
         exit(0)
+    }
+
+    /// `--render-walk=<file.png>`: the town with someone walking about it, as the demo has it (a brother's
+    /// house, things left at the door, a pond part paid for). `--render-place=<x>,<z>` puts them down there;
+    /// `--render-go=<across>,<up>,<seconds>;…` holds the keys that way for that long, one after another;
+    /// `--render-use=<n>` then uses whatever's in reach that many times; `--render-far=<metres>` and
+    /// `--render-quarters=<n>` say where it's looked at from; `--render-hour=<h>` the time of day;
+    /// `--render-fill=<n>` builds every room; `--render-parent` plays Dad. What they could reach and what was
+    /// said is printed, on lines starting WALK.
+    private static func renderWalk(to path: String, size: CGSize) {
+        func numbers(_ name: String) -> [[Float]] {
+            (Launch.value(name) ?? "").split(separator: ";").map { $0.split(separator: ",").compactMap { Float($0) } }
+        }
+        let stage = HouseStage()
+        let house = HouseStore.shared
+        let me = owner()
+        var theirs = HouseState()
+        theirs.rooms = ["bedroom", "living", "kitchen"]
+        theirs.settle()
+        theirs.garden = ["bed.0": HousePlant(kind: "tulip", planted: "2020-01-01", watered: ["2020-01-02"]), "bed.2": HousePlant(kind: "carrot", planted: MathStore.day())]
+        let brother = HouseNeighbour(kid: "brother", name: "Sebastian", me: false, state: theirs, look: .sebastian)
+        house.demo(coins: 5000, gems: 40, fill: Launch.value("render-fill").flatMap(Int.init), street: [brother], town: HouseWalkabout.demoTown(me: me, brother: "brother"))
+        stage.setAspect(Float(size.width / size.height))
+        stage.setSky(.at(hour: Launch.value("render-hour").flatMap(Double.init) ?? 15, dayOfYear: 172))
+        stage.setDecorating(true)
+        let walkabout = HouseWalkabout(stage: stage)
+        let grown = CommandLine.arguments.contains("--render-parent")
+        walkabout.begin(playing: true, grown: grown)
+        walkabout.vocabDone = true
+        walkabout.mathDone = true
+        walkabout.words = [.init(word: "abundant", meaning: "More than enough.", example: "The garden had an abundant crop of tomatoes"),
+                           .init(word: "candid", meaning: "honest and direct", example: nil)]
+        var shown = [walkabout.parentsShown(), HouseShown(kid: "brother", name: "Sebastian", mine: false, state: theirs, look: .sebastian)]
+        if !grown { shown.append(HouseShown(kid: me, name: house.name, mine: true, state: house.state, look: MathStore.shared.look)) }
+        stage.show(shown)
+        stage.fly(to: .house(walkabout.home), animated: false)
+        walkabout.refresh()
+        guard let device = MTLCreateSystemDefaultDevice() else { exit(2) }
+        let renderer = SCNRenderer(device: device, options: nil)
+        renderer.scene = stage.scene
+        renderer.pointOfView = stage.cameraNode
+        renderer.delegate = stage
+        var frame = 0
+        let start = CACurrentMediaTime()
+        func run(_ seconds: Float) {
+            for _ in 0..<max(1, Int(seconds * 60)) {
+                renderer.update(atTime: start + Double(frame) / 60)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.0005))
+                frame += 1
+            }
+        }
+        run(0.5)
+        if let at = numbers("render-place").first, at.count == 2 { stage.warp(to: SIMD2(at[0], at[1])) }
+        for leg in numbers("render-go") where leg.count == 3 {
+            stage.steer(SIMD2(leg[0], leg[1]), running: CommandLine.arguments.contains("--render-run-keys"))
+            run(leg[2])
+            stage.steer(.zero)
+            run(0.2)
+            walkabout.refresh()
+            run(0.1)
+            if let w = stage.whereabouts { print(String(format: "WALK leg at=%.2f,%.2f,%.2f house=%@ floor=%d", w.at.x, w.at.y, w.at.z, w.house ?? "-", w.floor)) }
+        }
+        let uses = Launch.value("render-use").flatMap(Int.init) ?? 0
+        for _ in 0..<uses {
+            walkabout.refresh()
+            run(0.2)
+            print("WALK use=\(walkabout.prompt?.label ?? "-")")
+            walkabout.said = nil
+            walkabout.use()
+            run(1.2)
+            if let said = walkabout.said { print("WALK said=\(said.who): \(said.text) [\(said.footnote ?? "")]") }
+            if let toast = walkabout.toast { print("WALK toast=\(toast)") }
+            if let sheet = walkabout.sheet { print("WALK sheet=\(sheet.id)"); walkabout.sheet = nil }
+        }
+        if let far = Launch.value("render-far").flatMap(Float.init) { stage.pinch(by: CGFloat(stage.looking.distance / far)) }
+        if let q = Launch.value("render-quarters").flatMap(Int.init) { for _ in 0..<q { stage.turn(1) } }
+        walkabout.refresh()
+        run(1.0)
+        if let w = stage.whereabouts {
+            print(String(format: "WALK at=%.2f,%.2f,%.2f house=%@ floor=%d doing=%@", w.at.x, w.at.y, w.at.z, w.house ?? "-", w.floor, "\(w.doing)"))
+        }
+        print("WALK prompt=\(walkabout.prompt?.label ?? "-") purse=\(house.coins),\(house.gems)")
+        let image = renderer.snapshot(atTime: start + Double(frame) / 60, with: size, antialiasingMode: .multisampling4X)
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { exit(3) }
+        try? png.write(to: URL(fileURLWithPath: path))
     }
 
     private static func renderRun(to path: String, size: CGSize) {

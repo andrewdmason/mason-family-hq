@@ -141,7 +141,7 @@ enum HouseTown {
         }
         let dad = MathLook(head: "male-e", body: "male-a", hair: "5a3b22", skin: "f1c6a0", top: "3b5b7a", bottom: "3a3f4a", shoes: "f2f2f2")
         let mom = MathLook(head: "female-b", body: "female-a", hair: "8a5a34", skin: "f3c9a8", top: "c9566b", bottom: "2f3b55", shoes: "f2f2f2")
-        return HouseShown(kid: parentsID, name: "Mom & Dad", mine: false, state: state, look: dad, partner: mom)
+        return HouseShown(kid: parentsID, name: "Mom & Dad", mine: false, state: state, look: dad, partner: mom, people: ["Dad", "Mom"])
     }()
 
     // MARK: The land
@@ -427,6 +427,11 @@ enum HouseTown {
 
     // MARK: The big place and the park
 
+    private static let estateTrees: [(Double, Double, Bool)] = [(18.5, -37.5, true), (31, -38, false), (55, -38.5, true), (69, -42, false), (70, -57, true), (18.5, -59.5, true), (60, -46, false)]
+    private static let parkTrees: [(Double, Double, Bool)] = [(81, -55, true), (85, -57, true), (92, -55.5, false), (94, -46, true), (81.5, -46, false), (88, -43, true)]
+    /// The big place's blocks: where each starts, how wide and deep it is, and how high.
+    private static let estateBlocks: [(x: Float, z: Float, w: Float, d: Float, h: Float)] = [(22, -58, 30, 9, 6.4), (22, -49, 9, 9, 3.4), (52, -58, 10, 7, 3.4)]
+
     /// The big place behind the north side of Avalon: long, white, flat-roofed, with a pool.
     private static func estate() -> SCNNode {
         // What lies flat is kept apart from what stands up, which is made one thing and casts a shadow.
@@ -459,9 +464,7 @@ enum HouseTown {
                 y += 3.1
             }
         }
-        block(22, -58, 30, 9, 6.4)
-        block(22, -49, 9, 9, 3.4)
-        block(52, -58, 10, 7, 3.4)
+        for b in estateBlocks { block(b.x, b.z, b.w, b.d, b.h) }
         // The pool, in its terrace.
         lie(MathShape.floor(15, 9.5, flat("e4ddcb")), 43, walkY, -41.5)
         holder.add(MathShape.box(10, 0.12, 5.4, MathMat.color("d9d2c0")), 43, 0.02, -41.5)
@@ -471,8 +474,7 @@ enum HouseTown {
         lie(MathShape.cylinder(4, 0.002, flat("d9d2c0"), segments: 32), 66.5, walkY, -47)
         // A hedge along the front of it.
         holder.add(MathShape.box(wide - 2, 1.1, 0.9, MathMat.color("5f9e4a")), x0 + wide / 2, 0.55, z0 + deep - 0.6)
-        let around: [(Double, Double, Bool)] = [(18.5, -37.5, true), (31, -38, false), (55, -38.5, true), (69, -42, false), (70, -57, true), (18.5, -59.5, true), (60, -46, false)]
-        for (x, z, large) in around {
+        for (x, z, large) in estateTrees {
             all.addChildNode(tree(at: SIMD3(Float(x), 0, Float(z)), large: large, grown: 1, turned: Float(x)))
         }
         let built = holder.flattenedClone()
@@ -500,8 +502,7 @@ enum HouseTown {
         pathNode.position.y = SCNFloat(walkY)
         pathNode.castsShadow = false
         holder.addChildNode(pathNode)
-        let around: [(Double, Double, Bool)] = [(81, -55, true), (85, -57, true), (92, -55.5, false), (94, -46, true), (81.5, -46, false), (88, -43, true)]
-        for (x, z, large) in around {
+        for (x, z, large) in parkTrees {
             holder.addChildNode(tree(at: SIMD3(Float(x), 0, Float(z)), large: large, grown: 1.1, turned: Float(z)))
         }
         for (x, z) in [(86.0, -47.5), (90.5, -50.5)] as [(Double, Double)] {
@@ -584,11 +585,68 @@ enum HouseTown {
         // The big place and the park have their own.
         if x > 15, x < 73, z > -63, z < -33 { return false }
         if hypot(x - 87, z + 50) < 12 { return false }
+        // And the ground kept for the museum and its square, and for the pond in the wood (`Place`).
+        if x > square.lo.x, x < square.hi.x, z > square.lo.y, z < square.hi.y { return false }
+        if hypot(x - Place.pond.at.x, z - Place.pond.at.y) < 7.5 { return false }
         return true
     }
 
-    private static func trees() -> SCNNode {
-        let holder = SCNNode()
+    // MARK: Places
+
+    /// Somewhere in the town that isn't a house: the museum, and where the town's projects go (HouseProjects.swift).
+    enum Place: String, CaseIterable {
+        case museum, pond, fountain, bandstand, tree
+
+        /// Where it is: the middle of it (of its front edge, for the museum, which faces Russell St).
+        var at: SIMD2<Float> {
+            switch self {
+            case .museum: SIMD2(-5, 22)
+            // In the wood behind Mom & Dad's.
+            case .pond: SIMD2(0, -55.5)
+            // In the middle of the turning circle.
+            case .fountain: SIMD2(0, 0)
+            // Either side of the square in front of the museum.
+            case .bandstand: SIMD2(-13, 28.2)
+            case .tree: SIMD2(4.2, 28)
+            }
+        }
+    }
+
+    /// The ground the museum and its square take up, south of the turning circle: no trees on it.
+    static let square: (lo: SIMD2<Float>, hi: SIMD2<Float>) = (SIMD2(-17.5, 9.5), SIMD2(9.5, 32.8))
+
+    /// Just outside each neighbour's front door, on their path: where whoever lives there stands (HouseNeighbours.swift).
+    static let doorsteps: [SIMD2<Float>] = neighbourLots.compactMap { neighbour in
+        let lot = neighbour.lot, S = HouseCatalog.side
+        guard let door = door(of: neighbour.cells) else { return nil }
+        let origin = SIMD2<Float>(lot.x + (lot.wide - 2 * S) / 2, lot.z + (lot.deep - 2 * S) / 2)
+        return SIMD2(origin.x + Float(door[0]) * S + S * 0.3, origin.y + Float(door[2]) * S + S + 1.9)
+    }
+
+    /// What's always in the way of somebody walking about the town: the neighbours' houses, the big
+    /// place and its hedge, and every tree's trunk.
+    static let ground: (posts: [HouseGround.Post], boxes: [HouseGround.Box]) = {
+        var posts: [HouseGround.Post] = [], boxes: [HouseGround.Box] = []
+        let S = HouseCatalog.side
+        for neighbour in neighbourLots {
+            let lot = neighbour.lot
+            let origin = SIMD2<Float>(lot.x + (lot.wide - 2 * S) / 2, lot.z + (lot.deep - 2 * S) / 2)
+            for cell in neighbour.cells where cell[1] == 0 {
+                let lo = origin + SIMD2(Float(cell[0]), Float(cell[2])) * S
+                boxes.append(.init(lo: lo, hi: lo + SIMD2(S, S)))
+            }
+        }
+        for b in estateBlocks { boxes.append(.init(lo: SIMD2(b.x, b.z), hi: SIMD2(b.x + b.w, b.z + b.d))) }
+        // Its hedge, along the front.
+        boxes.append(.init(lo: SIMD2(17, -35.05), hi: SIMD2(71, -34.15)))
+        for (x, z, large) in estateTrees + parkTrees { posts.append(.init(at: SIMD2(Float(x), Float(z)), radius: large ? 0.5 : 0.38)) }
+        for spot in woods { posts.append(.init(at: SIMD2(spot.at.x, spot.at.z), radius: spot.large ? 0.5 : 0.38)) }
+        return (posts, boxes)
+    }()
+
+    /// Every tree of the town that isn't the big place's or the park's: where it stands, and how big it's grown.
+    private static let woods: [(at: SIMD3<Float>, large: Bool, grown: Float, turned: Float)] = {
+        var out: [(at: SIMD3<Float>, large: Bool, grown: Float, turned: Float)] = []
         var seed: UInt64 = 0x5EED_A7A1
         func next() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(seed >> 40) / Float(1 << 24) }
         let step: Float = 5.5, beyond: Float = 26
@@ -603,10 +661,16 @@ enum HouseTown {
                 // Thick past the streets and in the wood behind Mom & Dad's; a few along the verges.
                 let wood = within && ((x < -12 && z < -22) || (x < 14 && z < -40))
                 guard roll < (within ? (wood ? 0.75 : 0.3) : 0.62), clear(x, z) else { continue }
-                holder.addChildNode(tree(at: SIMD3(x, height(at: SIMD2(x, z)), z), large: large, grown: grown, turned: turned))
+                out.append((SIMD3(x, height(at: SIMD2(x, z)), z), large, grown, turned))
             }
             gx += step
         }
+        return out
+    }()
+
+    private static func trees() -> SCNNode {
+        let holder = SCNNode()
+        for spot in woods { holder.addChildNode(tree(at: spot.at, large: spot.large, grown: spot.grown, turned: spot.turned)) }
         holder.name = "trees"
         return holder
     }

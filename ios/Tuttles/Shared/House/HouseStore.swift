@@ -565,10 +565,13 @@ final class HouseStore {
         /// The rev of the website's house that `pending` was done on top of.
         /// Nil: kept by a build from before there was a log.
         var base: Int? = 0
+        /// The town as the website last had it, and what's been done here that it hasn't had yet (HouseTownLog.swift).
+        var town = HouseTownState()
+        var outbox: [HouseTownEvent] = []
 
         init() {}
 
-        enum CodingKeys: String, CodingKey { case rev, state, name, street, pending, base }
+        enum CodingKeys: String, CodingKey { case rev, state, name, street, pending, base, town, outbox }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -578,6 +581,8 @@ final class HouseStore {
             street = try c.decodeIfPresent([HouseNeighbour].self, forKey: .street) ?? []
             pending = (try? c.decodeIfPresent([HouseOp].self, forKey: .pending)) ?? []
             base = c.contains(.base) ? try c.decodeIfPresent(Int.self, forKey: .base) : nil
+            town = (try? c.decodeIfPresent(HouseTownState.self, forKey: .town)) ?? HouseTownState()
+            outbox = (try? c.decodeIfPresent([HouseTownEvent].self, forKey: .outbox)) ?? []
         }
     }
 
@@ -636,6 +641,19 @@ final class HouseStore {
     var others: [HouseNeighbour] { saved.street.filter { !$0.me } }
     /// Everyone's, theirs first, for the parents.
     var street: [HouseNeighbour] { saved.street }
+    /// The town everyone shares, with whatever's been done here and not yet sent counted in.
+    var town: HouseTownState { saved.town.with(saved.outbox) }
+
+    /// Something done to somebody else's house, or to the town: kept until the website has it.
+    /// `to` is the house it was done to; for a treat, the house of whoever gave it.
+    @discardableResult
+    func post(_ kind: String, to: String? = nil, data: HouseTownEvent.Data) -> HouseTownEvent? {
+        guard let owner else { return nil }
+        let event = HouseTownEvent(id: UUID().uuidString.lowercased(), from: owner.uuidString.lowercased(), to: to, kind: kind, data: data, day: MathStore.day())
+        saved.outbox.append(event)
+        save(changed: false)
+        return event
+    }
 
     // MARK: Paying in
 
@@ -788,12 +806,15 @@ final class HouseStore {
         }
         let state: Kept?
         let street: [HouseNeighbour]
+        /// Nil from a website that doesn't keep one yet.
+        let town: HouseTownState?
 
-        enum Keys: String, CodingKey { case state, street }
+        enum Keys: String, CodingKey { case state, street, town }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Keys.self)
             state = try? c.decode(Kept.self, forKey: .state)
+            town = try? c.decode(HouseTownState.self, forKey: .town)
             // A house this build can't read is left out rather than losing the street.
             struct Loose: Decodable {
                 let value: HouseNeighbour?
@@ -818,12 +839,21 @@ final class HouseStore {
         syncing = true
         defer { syncing = false }
         let owner = owner
-        guard let first = await post(nil, with: store), self.owner == owner else { return }
+        // What's been done about the town goes up with the first call, and is taken out of the box once
+        // the website's said it has the town: it keeps each by its id, so one sent twice is kept once.
+        let sending = parents ? [] : saved.outbox
+        guard let first = await post(nil, town: sending, with: store), self.owner == owner else { return }
         saved.street = first.street
+        if let town = first.town {
+            saved.town = town
+            let sent = Set(sending.map(\.id))
+            saved.outbox.removeAll { sent.contains($0.id) }
+        }
         if !parents, let sending = rebased(on: first.state) {
             let sentOps = saved.pending.count
             if let second = await post(sending, with: store), self.owner == owner {
                 saved.street = second.street
+                if let town = second.town { saved.town = town }
                 if let newer = second.state, newer.rev > sending.rev {
                     // Another device got there in between: next time, this is done again on top of that.
                 } else {
@@ -874,12 +904,16 @@ final class HouseStore {
         return .init(rev: saved.rev, json: merged)
     }
 
-    /// One call to the website: a house to keep (or none, just to ask), and what it has back.
-    private func post(_ state: Reply.Kept?, with store: ChatStore) async -> Reply? {
+    /// One call to the website: a house to keep (or none, just to ask), anything done about the town, and what it has back.
+    private func post(_ state: Reply.Kept?, town: [HouseTownEvent] = [], with store: ChatStore) async -> Reply? {
         struct Body: Encodable {
+            struct Town: Encodable {
+                let post: [HouseTownEvent]
+            }
             let state: Reply.Kept?
+            let town: Town?
         }
-        guard let data = try? JSONEncoder().encode(Body(state: store.showingParentView ? nil : state)),
+        guard let data = try? JSONEncoder().encode(Body(state: store.showingParentView ? nil : state, town: town.isEmpty ? nil : .init(post: town))),
               let token = try? await store.client.auth.session.accessToken else { return nil }
         var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/house/sync"))
         request.httpMethod = "POST"
@@ -896,7 +930,8 @@ final class HouseStore {
 
     /// `--house-coins 50000 --house-gems 40`: a full purse, to try the shop.
     /// `--house-fill 0`: every room, with each spot's first thing in it (1: its second, and so on).
-    func demo(coins: Int?, gems: Int?, fill: Int? = nil, street: [HouseNeighbour]) {
+    func demo(coins: Int?, gems: Int?, fill: Int? = nil, street: [HouseNeighbour], town: HouseTownState? = nil) {
+        if let town { saved.town = town }
         if let coins { saved.state.coins = coins }
         if let gems { saved.state.gems = gems }
         if let fill {
@@ -935,6 +970,8 @@ extension ChatStore {
         // What the shelf in their bedroom shows: nothing's taken off it if Vocab can't be read just now.
         var feats = house.state.feats
         feats["mathDays"] = math.goalDays
+        // (For the museum: every boss's prize that's been paid in. `paid` forgets its oldest, so it only ever goes up.)
+        feats["bosses"] = max(feats["bosses"] ?? 0, house.state.paid.filter { $0.hasPrefix("boss:") }.count)
         if let overview = local?.home().overview {
             feats["words"] = max(feats["words"] ?? 0, overview.parts.mastered)
             feats["streak"] = max(overview.streak, math.streak)

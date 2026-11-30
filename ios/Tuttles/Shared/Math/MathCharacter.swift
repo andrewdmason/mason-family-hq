@@ -391,6 +391,9 @@ final class MathCharacter {
 
     func has(_ name: String) -> Bool { body?.clips[name] != nil }
 
+    /// The clip that's playing.
+    var playing: String { clip }
+
     /// Start a clip. One that doesn't loop holds its last frame.
     func play(_ name: String, loop: Bool = true, speed: Float = 1, fade: Float = 0.12, restart: Bool = false) {
         self.speed = speed

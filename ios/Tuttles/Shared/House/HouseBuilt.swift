@@ -98,6 +98,14 @@ final class HouseBuilt {
     private(set) var things: [Thing] = []
     /// The floor in view when it's open; nil when it's shut.
     private(set) var showing: Int?
+    /// Whoever of them is out, walking about the town (HouseWalk.swift): not stood on the step.
+    private var out: Set<Int> = []
+
+    /// Say who's out, by name: they're not shown at the door.
+    func setOut(_ names: Set<String>) {
+        out = Set(shown.dwellers.enumerated().filter { names.contains($0.element) }.map(\.offset))
+        for (i, who) in people.enumerated() where out.contains(i) { who.node.isHidden = true }
+    }
 
     /// The room whose spots have markers on them, and the spot the card's for.
     struct Marked: Equatable {
@@ -951,7 +959,7 @@ final class HouseBuilt {
             }
             who.node.simdPosition = at
             // (With the house open, they're about inside instead, and nowhere else: HouseLife.)
-            who.node.isHidden = !seen || floor != nil
+            who.node.isHidden = !seen || floor != nil || out.contains(i)
         }
     }
 
