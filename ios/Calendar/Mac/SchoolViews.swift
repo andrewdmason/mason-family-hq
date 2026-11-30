@@ -30,8 +30,8 @@ struct SchoolWeekRequest: Equatable {
     var duty: DutyKind?
 }
 
-/// The toolbar's School button, in weeks that have school (or a day off
-/// from it). Opens the week.
+/// The toolbar's School button, beside the week's title, in weeks that
+/// have school (or a day off from it): the cap alone. Opens the week.
 struct SchoolButton: View {
     let days: [Day]
     @Environment(AppModel.self) private var model
@@ -44,7 +44,7 @@ struct SchoolButton: View {
                 window.schoolWeek = SchoolWeekRequest(week: days[0].weekStart())
             } label: {
                 Label("School", systemImage: "graduationcap")
-                    .labelStyle(.titleAndIcon)
+                    .labelStyle(.iconOnly)
             }
             .help("Who's driving to school this week")
             .popover(isPresented: Binding(
