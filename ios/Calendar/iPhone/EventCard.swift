@@ -114,11 +114,14 @@ struct EventCard: View {
             // How it repeats is the whole series' business.
             return kept.repeats == nil ? .askStop : .send(series: true)
         }
-        // The words, the time or the place changed: what an edit to a
-        // repeating event can make to all of them.
+        // The words, the time or the place changed, or who's invited from
+        // outside the family: what an edit to a repeating event can make to
+        // all of them (one Sunday's dinner, or every week's).
         var fields = kept.event
         fields.memberEmail = base.event.memberEmail
-        return fields != base.event ? .askScope : .send(series: false)
+        let (invited, uninvited) = kept.guestChanges(from: base)
+        let guestsChanged = !invited.isEmpty || !uninvited.isEmpty
+        return fields != base.event || guestsChanged ? .askScope : .send(series: false)
     }
 
     /// Putting the card away now needs a question answered first.
@@ -738,6 +741,20 @@ struct EventCard: View {
             && !store.board.parents.isEmpty
     }
 
+    /// Whether people from outside the family can be invited: the family's
+    /// own event on Google (or one that will be), with whoever's it is going.
+    private var canInvite: Bool {
+        guard draft.holderGoing, item?.event.isDrive != true else { return false }
+        if let item { return store.board.invitesOutsiders(item.event) }
+        return onGoogle
+    }
+
+    /// Whose calendar Google sends the invite from: whoever's event it is.
+    private var sender: String {
+        guard let holder, holder.email != me else { return "your calendar" }
+        return "\(holder.firstName)'s calendar"
+    }
+
     /// Whether the event can move to `member`'s calendar: one that can be
     /// edited, and for one already on Google a member with a Google calendar.
     private func canHold(_ member: Member) -> Bool {
@@ -783,6 +800,11 @@ struct EventCard: View {
                         .scrollIndicators(.hidden)
                         // A held face lifts whole, name and all.
                         .scrollClipDisabled()
+                        GuestsSection(
+                            guests: $draft.guests, canInvite: canInvite, sender: sender,
+                            family: store.board.members,
+                            pastGuests: { CalendarRules.pastGuests(Array(store.board.rows.values), family: store.board.family) }
+                        )
                         if !draft.holderGoing, let holder {
                             Text("\(holder.firstName) isn't going, so it's off everyone's calendar.")
                                 .font(.footnote)

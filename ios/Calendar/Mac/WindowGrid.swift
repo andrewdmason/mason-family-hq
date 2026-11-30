@@ -475,6 +475,7 @@ private struct OwnCard: View {
 
     var body: some View {
         let ink = CalendarStyle.ink(item.color)
+        let guests = GuestMark.of(item, in: store.board)
         HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(CalendarStyle.muted(item.color)).frame(width: 3.5)
             VStack(alignment: .leading, spacing: 1) {
@@ -485,6 +486,7 @@ private struct OwnCard: View {
                         .foregroundStyle(ink)
                         .lineLimit(height >= 58 ? 2 : 1)
                     if item.conflict { ConflictMark() }
+                    if height < 38, width >= 70, let guests { GuestMark(mark: guests, compact: true).foregroundStyle(ink.opacity(0.75)) }
                     Spacer(minLength: 0)
                     if height < 38 { trailing(onlyUnset: true) }
                 }
@@ -494,6 +496,10 @@ private struct OwnCard: View {
                             .font(.system(size: 10.5))
                             .foregroundStyle(ink.opacity(0.75))
                             .lineLimit(1)
+                            .layoutPriority(1)
+                        if let guests {
+                            GuestMark(mark: guests, compact: width < 110).foregroundStyle(ink.opacity(0.75))
+                        }
                         Spacer(minLength: 0)
                         trailing(onlyUnset: false)
                     }
@@ -512,6 +518,7 @@ private struct OwnCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(CalendarStyle.wash(item.color))
         .clipShape(.rect(cornerRadius: 6, style: .continuous))
+        .help(ifAny: guests.map { "Invited: \($0.names)" })
     }
 
     @ViewBuilder
@@ -576,10 +583,16 @@ private struct AttendingCard: View {
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(height - legTop - legBottom >= 58 ? 2 : 1)
                     if height - legTop - legBottom >= 38 {
-                        Text(CalendarRules.timeRange(item.event, in: item.calendar()))
-                            .font(.system(size: 10.5))
-                            .opacity(0.85)
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                                .font(.system(size: 10.5))
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            if let guests = GuestMark.of(item, in: store.board) {
+                                GuestMark(mark: guests, compact: false)
+                            }
+                        }
+                        .opacity(0.85)
                     }
                 }
                 .foregroundStyle(.white.opacity(0.96))
@@ -590,8 +603,22 @@ private struct AttendingCard: View {
             .offset(y: legTop)
         }
         .clipShape(.rect(cornerRadius: 6, style: .continuous))
+        .help(ifAny: GuestMark.of(item, in: store.board).map { "Invited: \($0.names)" })
     }
 }
+
+#if DEBUG
+/// For `--render-guests`: the member's own card at a size, as the grid draws it.
+struct OwnCardPreview: View {
+    let item: EventItem
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        OwnCard(item: item, height: height, width: width).frame(width: width, height: height)
+    }
+}
+#endif
 
 /// Week: someone else's event as a thin line in their lane. Solid for their
 /// own; hollow when they're going along to someone else's. When several of

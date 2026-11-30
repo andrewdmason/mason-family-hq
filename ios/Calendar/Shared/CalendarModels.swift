@@ -28,6 +28,29 @@ struct GoogleGuest: Codable, Hashable, Sendable {
     var email: String
     var responseStatus: String
     var displayName: String?
+
+    /// Their answer: "accepted", "tentative", "declined", or "needsAction"
+    /// for one who hasn't said.
+    var declined: Bool { responseStatus == "declined" }
+
+    /// The name to show: Google's, else the email's name ("grandma.mason"
+    /// as "Grandma Mason"), else the email.
+    var name: String {
+        if let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty { return displayName }
+        let local = email.split(separator: "@").first.map(String.init) ?? email
+        let words = local.split(whereSeparator: { ".-_+".contains($0) }).map { $0.capitalized }
+        return words.isEmpty ? email : words.joined(separator: " ")
+    }
+
+    /// "Grandma" from "Grandma Mason".
+    var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
+
+    /// One or two letters for a face without a photo.
+    var initials: String {
+        let words = name.split(separator: " ").filter { $0.first?.isLetter == true }
+        let letters = words.prefix(2).compactMap(\.first).map(String.init).joined()
+        return (letters.isEmpty ? String(email.prefix(1)) : letters).uppercased()
+    }
 }
 
 struct CalEvent: Identifiable, Hashable, Codable, Sendable {
@@ -518,6 +541,19 @@ struct CardDraft: Hashable, Sendable {
     /// A new event to star once it's made (the card's star, or `*` in the
     /// applet's line). An event already made is starred straight away instead.
     var starred = false
+    /// The people from outside the family invited to it, by email: Google
+    /// sends them the invite (or the cancellation) when the card saves.
+    var guests: [GoogleGuest] = []
+
+    /// Who's invited here and wasn't, and who's been taken off.
+    func guestChanges(from base: CardDraft) -> (added: [GoogleGuest], removed: [String]) {
+        let was = Set(base.guests.map { $0.email.lowercased() })
+        let now = Set(guests.map { $0.email.lowercased() })
+        return (
+            guests.filter { !was.contains($0.email.lowercased()) },
+            base.guests.map(\.email).filter { !now.contains($0.lowercased()) }
+        )
+    }
 
     /// This draft carried onto a fresh read of the event: whatever was
     /// changed here stays as changed, and the rest follows the read.
@@ -541,6 +577,13 @@ struct CardDraft: Hashable, Sendable {
         }
         for duty in DutyKind.allCases where duties[duty] != base.duties[duty] {
             out.duties[duty] = duties[duty]
+        }
+        // Guests as read, with whoever was invited or taken off here still so.
+        let (added, removed) = guestChanges(from: base)
+        let gone = Set(removed.map { $0.lowercased() })
+        out.guests.removeAll { gone.contains($0.email.lowercased()) }
+        for guest in added where !out.guests.contains(where: { $0.email.caseInsensitiveCompare(guest.email) == .orderedSame }) {
+            out.guests.append(guest)
         }
         return out
     }

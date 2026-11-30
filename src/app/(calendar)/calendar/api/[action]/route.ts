@@ -5,6 +5,7 @@ import { phoneMember } from "@/lib/workouts/phone";
 import { runCalendarSync } from "@/lib/calendar/sync";
 import { setEventRsvp } from "@/lib/calendar/attendance";
 import { answerInvite, isInviteAnswer } from "@/lib/calendar/invites";
+import { setOutsideGuests, type GuestToAdd } from "@/lib/calendar/guests";
 import { suggestPlaces, placeAddress } from "@/lib/calendar/geocoding";
 import { isGoogleMadeRefusal } from "@/lib/calendar/google";
 import { normalizeCaregiver } from "@/lib/calendar/caregivers";
@@ -48,6 +49,7 @@ export const maxDuration = 60;
  *   school-day    { schoolId, day, change }      → { ok }
  *   rsvp          { id, status }                 → { ok }
  *   respond       { id, status }                 → { ok, warning? }
+ *   guests        { id, add?, remove?, scope? }  → { ok, warning? }
  *   convert       { id }                         → { ok }
  *   places        { query, session? }            → { suggestions }
  *   place         { placeId, label, session? }   → { location }
@@ -58,7 +60,9 @@ export const maxDuration = 60;
  * event's series on the same weekday (null stops it); `duty` with null on a
  * day that has a weekly choice puts that day back to following it.
  * `event.rrule` makes a Google event repeat (null stops it), and
- * `scope: "series"` makes an edit to every occurrence of a repeating one. A
+ * `scope: "series"` makes an edit to every occurrence of a repeating one.
+ * `guests` invites people from outside the family (`add`: [{ email, name? }])
+ * and takes them off (`remove`: [email]); Google emails them. A
  * change the rules refuse answers 400 with { error }, in words fit to show.
  * `convertible: true` on an answer means Google made the event itself and
  * won't have it changed; `convert` swaps it for an ordinary copy that can be.
@@ -176,6 +180,14 @@ export async function POST(
         if (!id || !isInviteAnswer(body.status)) return bad("Which invite, and what answer?");
         return answer(await answerInvite(id, me.email as string, body.status));
       }
+      case "guests": {
+        // People from outside the family, invited by email or taken off.
+        const id = uuid(body.id);
+        const add = guestsToAdd(body.add);
+        const remove = emails(body.remove);
+        if (!id || !add || !remove) return bad("Which event, and who?");
+        return answer(await setOutsideGuests(id, add, remove, body.scope === "series" ? "series" : "this"));
+      }
       case "convert": {
         const id = uuid(body.id);
         if (!id) return bad("Which event?");
@@ -287,6 +299,29 @@ function eventInput(value: unknown): ManualEventInput | null {
     endTime: instant(v.endTime),
     allDay: v.allDay,
   };
+}
+
+/** Who's being invited; null when it isn't a list of them. Left out is nobody. */
+function guestsToAdd(value: unknown): GuestToAdd[] | null {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > 50) return null;
+  const out: GuestToAdd[] = [];
+  for (const v of value) {
+    if (!v || typeof v !== "object") return null;
+    const email = text((v as Record<string, unknown>).email);
+    if (!email) return null;
+    const name = text((v as Record<string, unknown>).name);
+    out.push({ email, name: name ? name.slice(0, 200) : null });
+  }
+  return out;
+}
+
+/** Emails to take off; null when it isn't a list of them. Left out is nobody. */
+function emails(value: unknown): string[] | null {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > 50) return null;
+  const out = value.map(text);
+  return out.every((e): e is string => e !== null) ? out : null;
 }
 
 /** `undefined` when it isn't a duty state at all; `null` clears the duty. */

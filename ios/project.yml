@@ -455,6 +455,8 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         ITSAppUsesNonExemptEncryption: false
+        # Asked the first time the event card's Invite card opens.
+        NSContactsUsageDescription: "Calendar suggests people from your Contacts when you invite someone to an event, and shows their photos."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.mason.calendar
@@ -539,6 +541,8 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         # Starts as the menubar item alone; the Dock icon comes with the window.
         LSUIElement: true
+        # Asked the first time the event card's Invite field opens.
+        NSContactsUsageDescription: "Family Calendar suggests people from your Contacts when you invite someone to an event, and shows their photos."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.mason.calendar

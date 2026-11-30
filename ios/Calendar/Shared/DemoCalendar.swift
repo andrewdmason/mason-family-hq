@@ -132,6 +132,23 @@ enum DemoCalendar {
             ]
         }
         _ = add(andrew, "Dentist", day: 1, h(9, 30), h(10, 15), at: "Rockridge Dental")
+        // People from outside the family: invited to Andrew's dinner (the
+        // grid's 👥 and the card's chips), and on a meeting someone else
+        // organized (shown on the card, not counted on the grid).
+        _ = add(andrew, "Dinner with Grandma & Grandpa", day: 2, h(18), h(20), at: "Oliveto, 5655 College Ave") {
+            $0.organizerEmail = andrew
+            $0.guests = [
+                GoogleGuest(email: "grandma.mason@example.com", responseStatus: "accepted", displayName: "Grandma Mason"),
+                GoogleGuest(email: "grandpa.mason@example.com", responseStatus: "needsAction"),
+                GoogleGuest(email: "aunt.kate@example.com", responseStatus: "declined", displayName: "Kate Lee"),
+            ]
+        }
+        _ = add(andrew, "Quarterly planning", day: 3, h(10), h(11)) {
+            $0.organizerEmail = "dana@work.example.com"
+            $0.guests = ["dana", "sam", "priya", "lee", "ahmed", "jo", "kim", "ray", "tess"].map {
+                GoogleGuest(email: "\($0)@work.example.com", responseStatus: "accepted")
+            } + [GoogleGuest(email: andrew, responseStatus: "accepted")]
+        }
         // Stands in for an event Google made from an email, which it won't
         // let anyone change: adding someone, or editing it, offers the swap.
         _ = add(andrew, "Flight to San José (UA 2312)", day: 1, h(11), h(17, 20), at: "San Francisco SFO") {

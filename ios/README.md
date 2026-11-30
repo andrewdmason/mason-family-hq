@@ -635,6 +635,15 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
   blocks the website draws between a duty tap and the server catching up; the
   app reads again a few seconds after a change, which is when the real ones
   arrive.
+- **People from outside the family** (`iPhone/GuestViews.swift`; the faces,
+  chips, the 👥 mark and the Contacts search are shared with the Mac's, in
+  `Shared/GuestFaces.swift`, and the Mac section below has the whole of it).
+  Under the family's faces in "Who's going", a chip per guest with their
+  answer; holding one emails them, copies the address or removes them.
+  **+ Invite** opens a card like the location's: people invited before, then
+  Contacts (asked the first time; all of them or the ones picked), or an
+  address as typed. Day's cards and Schedule's rows show 👥 and how many
+  haven't said no on the family's own events.
 - Touch and hold an event to hide it from your own view (`iPhone/Hiding.swift`):
   nobody else's calendar changes. A Google repeating event offers every
   occurrence or just this one; anything else is hidden one at a time. A hidden
@@ -911,6 +920,24 @@ is whoever signs in.
     `calendar_event_icons` (migration 00235), stored by the list's ids. An
     event's is on that one occurrence and moves onto the Google id as a star
     does. The iPhone has them on its Starred list, trip pages and bands.
+- **People from outside the family** (`GuestViews.swift`, rules in
+  `Shared/CalendarRules.swift`, the website's in `src/lib/calendar/guest-list.ts`
+  and `guests.ts`). On one of the family's own events (theirs on Google, or a
+  TeamSnap or school event the website puts there), **+ Invite** under the
+  family's faces in "Who's going" takes a name or an email: it suggests people
+  invited to the family's events before, then Mac Contacts (asked for the
+  first time the field opens). Each guest is a chip with their answer (✓, ?,
+  ✕ and struck through, or nothing yet); a right-click emails, copies the
+  address or removes them. When the card closes, the website's `guests` action puts them on
+  the Google event and Google emails the invite (or the cancellation) from the
+  calendar of whoever's event it is, a kid's included; the card says whose. A
+  repeating event asks: this one or all of them. On the grid, an event with
+  guests from outside shows 👥 and how many haven't said no (just 👥 when it's
+  narrow, faded when they all have), and the pointer names them. An event
+  someone else organized shows its guests on the card, the first six and
+  "+N more", and nothing on the grid. `--render-guests <folder>` draws the
+  grid's cards and the chips into pictures without opening anything. The
+  phone has it too (above); the website doesn't yet.
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a
   popover off whatever was clicked (or beside the applet): a draft until its ✓
   (⌘Return; Return in a new event's title). Its star (⇧⌘L) stars it at once. What it asks (discard, this one or

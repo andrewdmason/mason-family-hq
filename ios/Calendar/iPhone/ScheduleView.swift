@@ -187,11 +187,17 @@ struct ScheduleRow: View {
                             .multilineTextAlignment(.leading)
                         if item.conflict { ConflictMark() }
                     }
-                    if let place = CalendarRules.whereLine(item.event) {
-                        Text(place.text)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    let place = CalendarRules.whereLine(item.event)
+                    let guests = GuestMark.of(item, in: store.board)
+                    if place != nil || guests != nil {
+                        HStack(spacing: 6) {
+                            if let place {
+                                Text(place.text).lineLimit(1)
+                            }
+                            if let guests { GuestMark(mark: guests, compact: false) }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     if item.duties != nil {
                         DutyGlyphs(item: item)

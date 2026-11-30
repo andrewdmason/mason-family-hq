@@ -28,6 +28,7 @@ import {
   type GoogleCredential,
 } from "./google";
 import { isDwdConfigured } from "./google-dwd";
+import type { GoogleAttendee } from "./types";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -194,22 +195,35 @@ interface LedgerRow extends CoreFields {
 const LEDGER_COLUMNS =
   "id, external_id, title, description, location, start_time, end_time, all_day, is_canceled, dismissed, owner_not_going, google_event_id, google_sync_hash";
 
-/** The native guest list for an event, from the "going" toggles. Used only when
- * (re)creating an event — patches omit attendees so a guest's response and
- * manual changes are preserved (Google patch is a partial update). */
+/** The native guest list for an event, from the "going" toggles, plus the
+ * people outside the family invited to it (as of the last sync, with their
+ * answers). Used only when (re)creating an event — patches omit attendees so a
+ * guest's response and manual changes are preserved (Google patch is a
+ * partial update). Reviving a kid's event they weren't going to brings the
+ * grandparent or coach invited to it back with everyone else. */
 async function guestList(
   supabase: AdminClient,
   eventId: string,
-): Promise<Array<{ email: string; responseStatus: string }>> {
-  const { data } = await supabase
-    .from("event_attendees")
-    .select("member_email")
-    .eq("event_id", eventId)
-    .eq("going", true);
-  return (data ?? []).map((r) => ({
-    email: r.member_email as string,
-    responseStatus: "accepted",
-  }));
+): Promise<Array<{ email: string; responseStatus: string; displayName?: string }>> {
+  const [{ data }, { data: row }, { data: family }] = await Promise.all([
+    supabase.from("event_attendees").select("member_email").eq("event_id", eventId).eq("going", true),
+    supabase.from("calendar_events").select("google_attendees").eq("id", eventId).maybeSingle(),
+    supabase.from("family_members").select("email"),
+  ]);
+  const list: Array<{ email: string; responseStatus: string; displayName?: string }> = (data ?? []).map(
+    (r) => ({ email: r.member_email as string, responseStatus: "accepted" }),
+  );
+  const familyEmails = new Set((family ?? []).map((m) => (m.email as string).toLowerCase()));
+  for (const g of (row?.google_attendees ?? []) as GoogleAttendee[]) {
+    const email = g.email.toLowerCase();
+    if (familyEmails.has(email) || list.some((a) => a.email.toLowerCase() === email)) continue;
+    list.push({
+      email: g.email,
+      responseStatus: g.responseStatus,
+      ...(g.displayName ? { displayName: g.displayName } : {}),
+    });
+  }
+  return list;
 }
 
 /** Create / patch / soft-cancel one event's real Google counterpart. */
@@ -504,7 +518,7 @@ export async function credForMember(
  * importer's copy on the owner's primary calendar, or — for an event read in
  * from a Google calendar — the native event on that calendar (impersonating its
  * owner). Null when there's no Google event to write. */
-async function googleTargetFor(
+export async function googleTargetFor(
   supabase: AdminClient,
   ev: {
     member_email: string | null;
@@ -560,7 +574,7 @@ async function googleTargetFor(
   return { googleEventId, calendarId, cred };
 }
 
-const TARGET_COLUMNS =
+export const TARGET_COLUMNS =
   "id, member_email, source_type, external_id, calendar_source_id, google_event_id, google_calendar_id, organizer_email, owner_not_going";
 
 export async function reconcileEventGuests(
@@ -616,7 +630,7 @@ export async function reconcileEventGuests(
  * TeamSnap/ICS event that the full sync hasn't materialized yet, so the invite is
  * immediate rather than waiting for the next sync. Idempotent via the
  * deterministic id (a later full sync 409s and patches the same event). */
-async function materializeEventById(
+export async function materializeEventById(
   supabase: AdminClient,
   eventId: string,
 ): Promise<void> {

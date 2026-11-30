@@ -631,6 +631,7 @@ final class CalendarStore {
     func cardDraft(for item: EventItem) -> CardDraft {
         let event = item.event
         var draft = CardDraft(event: draft(for: event), going: item.attendees, duties: snapshot.shownDuties[event.id] ?? [:])
+        draft.guests = board.outsideGuests(event)
         if CalendarRules.repeats(event) {
             draft.repeats = event.rrule.map { CalendarRules.repeats(from: $0) } ?? Repeat(every: .other(""))
         } else if let rule = event.rrule {
@@ -664,9 +665,11 @@ final class CalendarStore {
         let local = event.id
         if !draft.going.isEmpty { snapshot.going[local] = draft.going }
         if !draft.duties.isEmpty { snapshot.duties[local] = draft.duties }
+        if !draft.guests.isEmpty { mutate(local) { $0.guests = draft.guests } }
         if draft.starred { star(event, report: report) }
         release(shown)
-        guard !isDemo, let making = creating[local], !(draft.going.isEmpty && draft.duties.isEmpty) else { return }
+        guard !isDemo, let making = creating[local], !(draft.going.isEmpty && draft.duties.isEmpty && draft.guests.isEmpty)
+        else { return }
         sending += 1
         Task { [weak self] in
             guard let self else { return }
@@ -694,6 +697,14 @@ final class CalendarStore {
                 } _: {
                     try await CalendarAPI.post("duty", ["id": id, "duty": duty.rawValue, "state": CalendarAPI.body(state)])
                 }
+            }
+            if !draft.guests.isEmpty {
+                let reply = await self.part(sent, "Nobody was invited to “\(event.title)”", report) {
+                    self.mutate(local) { $0.guests = nil }
+                } _: {
+                    try await CalendarAPI.post("guests", ["id": id, "add": Self.guestsBody(draft.guests)])
+                }
+                if let warning = reply?.warning { report(warning) }
             }
             self.refreshSoon()
         }
@@ -727,6 +738,8 @@ final class CalendarStore {
         let answersTeamsnap = now.rsvp != nil
         let rsvpChanged = answersTeamsnap && was.rsvp != now.rsvp
         let holderGoingChanged = !answersTeamsnap && was.holderGoing != now.holderGoing
+        let (guestsAdded, guestsRemoved) = now.guestChanges(from: was)
+        let guestsChanged = !guestsAdded.isEmpty || !guestsRemoved.isEmpty
 
         // Show all of it now, as one change.
         let shown = hold()
@@ -801,6 +814,19 @@ final class CalendarStore {
                 $0.ownerNotGoing = row.ownerNotGoing
             }
         }
+        // Who's invited: this occurrence, or the whole series with the rest.
+        let guestRows = [row] + siblings
+        let guestsBefore = Dictionary(guestRows.map { ($0.id, $0.guests) }, uniquingKeysWith: { a, _ in a })
+        if guestsChanged {
+            for r in guestRows {
+                mutate(r.id) { $0.guests = CalendarRules.mergedGuests($0.guests, adding: guestsAdded, removing: guestsRemoved) }
+            }
+        }
+        let putGuestsBack = {
+            self.batch {
+                for (rid, guests) in guestsBefore { self.mutate(rid) { $0.guests = guests } }
+            }
+        }
         // A day set to what its weekly choice says, or cleared while it has
         // one, goes back to following it: no row of its own here, and null
         // to the website, which fills the day back in from the weekly choice.
@@ -839,6 +865,7 @@ final class CalendarStore {
                         self.snapshot.going[id] = goingBefore
                         putAnswerBack()
                         for duty in dutyChanges { self.snapshot.duties[id, default: [:]][duty] = ownBefore[duty] }
+                        putGuestsBack()
                     }
                     self.conversion = Conversion(event: row, save: save)
                     return
@@ -895,9 +922,23 @@ final class CalendarStore {
                     )
                 }
             }
+            if guestsChanged {
+                var body: [String: Any] = ["id": sid, "add": Self.guestsBody(guestsAdded), "remove": guestsRemoved]
+                if whole { body["scope"] = "series" }
+                let reply = await self.part(
+                    sent, "Couldn't change who's invited to “\(title)”", report, revert: putGuestsBack
+                ) {
+                    try await CalendarAPI.post("guests", body)
+                }
+                if let warning = reply?.warning { report(warning) }
+            }
             self.save()
             self.refreshSoon()
         }
+    }
+
+    private static func guestsBody(_ guests: [GoogleGuest]) -> [[String: Any]] {
+        guests.map { ["email": $0.email, "name": $0.displayName as Any? ?? NSNull()] }
     }
 
     /// Whether a save's parts are still worth sending: once one finds the
