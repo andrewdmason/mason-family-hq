@@ -213,7 +213,7 @@ enum Snapshot {
             write(SuggestionCard(key: first.key, scrolls: false), width: 370, "suggestion-card.png")
         }
         // An event's When page, as its card turns to it: a weekly one, then all day.
-        if let timed = store.board.items.first(where: { !$0.event.allDay && !$0.event.isDrive }) {
+        if let timed = store.board.items.first(where: { !$0.event.allDay && !$0.event.isDrive && !$0.event.isSchool }) {
             var draft = store.cardDraft(for: timed)
             draft.repeats = Repeat(every: .week, until: nil)
             write(WhenPageMac(draft: .constant(draft), clock: .current, zoneNote: nil, canRepeat: true,

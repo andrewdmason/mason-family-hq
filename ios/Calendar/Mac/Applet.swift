@@ -11,7 +11,13 @@ struct AppletRoot: View {
         GeometryReader { geo in
             let room = geo.size.height - AppletController.margin * 2
             HStack(alignment: .top, spacing: AppletController.gap) {
-                if let card = state.card, model.ready {
+                if let card = state.card, model.ready, let school = model.store.schoolDrive(card.itemID) {
+                    // A school day's drive block: that day's School card.
+                    SchoolDayCard(day: school.day.day, focus: school.duty, report: { state.report($0) })
+                        .frame(width: AppletController.cardWidth)
+                        .paperGlass()
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else if let card = state.card, model.ready {
                     EventCardMac(
                         request: card, me: model.me, maxHeight: room, escapes: state.escapes, leaves: state.leaves,
                         report: { state.report($0) }, close: { state.card = nil },

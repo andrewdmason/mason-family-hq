@@ -987,3 +987,171 @@ private func event(
         #expect(board.item(id(2))?.duties?[.pickup] == .unset)
     }
 }
+
+// School (School.swift): set up once, changed a day at a time; the website's
+// side is src/lib/calendar/school-days.ts.
+@Suite struct SchoolRules {
+    private let andrew = Member(email: "andrew@x.io", name: "Andrew Mason", role: .owner, color: "#2563eb")
+    private let jenny = Member(email: "jenny@x.io", name: "Jenny Mason", role: .parent, color: "#db2777")
+    private let oscar = Member(email: "oscar@x.io", name: "Oscar Mason", role: .kid, color: "#ea580c")
+    private let seb = Member(email: "seb@x.io", name: "Sebastian Mason", role: .kid, color: "#16a34a")
+    private let schoolID = id(900)
+
+    /// Mon–Fri 8–3; Andrew drops off Tuesdays and Thursdays, Jenny the rest.
+    private var school: School {
+        var s = School(id: schoolID)
+        s.kids = ["oscar@x.io", "seb@x.io"]
+        s.location = "Crowden School"
+        for weekday in 1...5 {
+            s.hours[weekday] = .usual
+            s.plan[weekday] = [
+                .dropoff: [2, 4].contains(weekday) ? .parent("andrew@x.io") : .parent("jenny@x.io"),
+                .pickup: .parent("jenny@x.io"),
+            ]
+        }
+        s.lastDay = Day(year: 2027, month: 6, day: 10)
+        s.daysOff = [SchoolDayOff(first: Day(year: 2026, month: 12, day: 21), last: Day(year: 2027, month: 1, day: 1), label: "Winter break")]
+        return s
+    }
+
+    /// A kid's hidden school day on Wednesday the 18th, 8 to 3.
+    private func schoolDay(_ n: Int, _ kid: String, from: Int = 8 * 60, to: Int = 15 * 60) -> CalEvent {
+        event(n, kid, from: from, to: to) {
+            $0.title = "School"
+            $0.schoolID = schoolID
+            $0.schoolDay = day.description
+        }
+    }
+
+    @Test func weekdaysRunMondayToSunday() {
+        #expect(Day(year: 2026, month: 11, day: 30).weekday == 1)
+        #expect(day.weekday == 3)
+        #expect(Day(year: 2026, month: 12, day: 6).weekday == 7)
+    }
+
+    @Test func schoolDaysAreInTheYearOnWeekdaysWithHoursAndNotOff() {
+        #expect(school.hours(on: day) == .usual)
+        #expect(school.hours(on: Day(year: 2026, month: 11, day: 21)) == nil) // Saturday
+        let breakDay = Day(year: 2026, month: 12, day: 22)
+        #expect(school.hours(on: breakDay) == nil)
+        #expect(school.isDayOff(breakDay))
+        #expect(!school.isDayOff(Day(year: 2026, month: 12, day: 26))) // Saturday in the break: no school anyway
+        #expect(school.hours(on: Day(year: 2027, month: 6, day: 14)) == nil) // after the last day
+        #expect(!school.isDayOff(Day(year: 2027, month: 6, day: 14)))
+    }
+
+    @Test func takingOneDayOutOfABreakSplitsIt() {
+        let split = school.removingDayOff(Day(year: 2026, month: 12, day: 23), in: pacific)
+        #expect(split.map(\.first.description) == ["2026-12-21", "2026-12-24"])
+        #expect(split.map(\.last.description) == ["2026-12-22", "2027-01-01"])
+        #expect(split.allSatisfy { $0.label == "Winter break" })
+        // A day already off isn't added twice; a new one is, in order.
+        #expect(school.addingDayOff(Day(year: 2026, month: 12, day: 22)).count == 1)
+        let added = school.addingDayOff(Day(year: 2026, month: 11, day: 27))
+        #expect(added.map(\.first.description) == ["2026-11-27", "2026-12-21"])
+    }
+
+    @Test func aDayShowsThePlanUntilAKidDiffers() {
+        let events = [schoolDay(1, "oscar@x.io"), schoolDay(2, "seb@x.io")]
+        let plain = Schools.day(day, schools: [school], events: events, duties: [:], calendar: pacific)
+        #expect(plain?.kids.map(\.dropoff) == [.parent("jenny@x.io"), .parent("jenny@x.io")])
+        #expect(plain?.joined(.dropoff) == true)
+        #expect(plain?.differs == false)
+
+        // Oscar's dentist: Jenny gets him at 1.
+        let early = [schoolDay(1, "oscar@x.io", to: 13 * 60), schoolDay(2, "seb@x.io")]
+        let own: [UUID: [DutyKind: DutyState]] = [id(1): [.pickup: .parent("jenny@x.io")], id(2): [.pickup: .parent("andrew@x.io")]]
+        let dentist = Schools.day(day, schools: [school], events: early, duties: own, calendar: pacific)
+        #expect(dentist?.kids.map(\.pickupTime) == [13 * 60, 15 * 60])
+        #expect(dentist?.joined(.pickup) == false)
+        #expect(dentist?.joined(.dropoff) == true)
+        #expect(dentist?.differs == true)
+    }
+
+    @Test func aDayOffHasNoKids() {
+        let off = Schools.day(Day(year: 2026, month: 12, day: 22), schools: [school], events: [], duties: [:], calendar: pacific)
+        #expect(off?.off == true)
+        #expect(off?.kids.isEmpty == true)
+        #expect(Schools.day(Day(year: 2026, month: 11, day: 21), schools: [school], events: [], duties: [:]) == nil)
+    }
+
+    @Test func schoolDaysWithoutARowShowThePlan() {
+        let events = [schoolDay(1, "oscar@x.io"), event(3, "oscar@x.io")]
+        let shown = Schools.shown([id(3): [.dropoff: .notNeeded]], events: events, schools: [school])
+        #expect(shown[id(1)]?[.dropoff] == .parent("jenny@x.io"))
+        #expect(shown[id(1)]?[.pickup] == .parent("jenny@x.io"))
+        #expect(shown[id(3)]?[.dropoff] == .notNeeded)
+        let own = Schools.shown([id(1): [.dropoff: .caregiver("Marina")]], events: events, schools: [school])
+        #expect(own[id(1)]?[.dropoff] == .caregiver("Marina"))
+    }
+
+    @Test func theFirstSchoolComesFromTheKidsSchoolSeries() {
+        let now = day.at(minutes: 6 * 60, in: pacific)
+        let events = [
+            event(1, "oscar@x.io", from: 8 * 60, to: 15 * 60) { $0.title = "School"; $0.recurringEventID = "osc"; $0.location = "Crowden" },
+            event(2, "seb@x.io", from: 8 * 60, to: 15 * 60) { $0.title = "School"; $0.recurringEventID = "seb" },
+            event(3, "seb@x.io") { $0.title = "Piano"; $0.recurringEventID = "piano" },
+        ]
+        let weekly = [
+            WeeklyDuty(seriesID: "osc", memberEmail: "oscar@x.io", weekday: 3, duty: .dropoff, state: .parent("andrew@x.io")),
+            WeeklyDuty(seriesID: "seb", memberEmail: "seb@x.io", weekday: 3, duty: .dropoff, state: .parent("jenny@x.io")),
+            WeeklyDuty(seriesID: "seb", memberEmail: "seb@x.io", weekday: 3, duty: .pickup, state: .notNeeded),
+        ]
+        let (seed, retire) = Schools.seed(events: events, weekly: weekly, members: [andrew, jenny, oscar, seb], now: now, calendar: pacific)
+        #expect(Set(retire) == ["osc", "seb"])
+        #expect(seed.kids == ["oscar@x.io", "seb@x.io"])
+        #expect(seed.location == "Crowden")
+        #expect(seed.hours[3] == .usual)
+        #expect(seed.plan[3]?[.dropoff] == .parent("andrew@x.io")) // the first kid's wins
+        #expect(seed.plan[3]?[.pickup] == .notNeeded)
+
+        let blank = Schools.seed(events: [], weekly: [], members: [andrew, oscar, seb], now: now)
+        #expect(blank.retire.isEmpty)
+        #expect(blank.school.kids == ["oscar@x.io", "seb@x.io"])
+        #expect(blank.school.hours.keys.sorted() == [1, 2, 3, 4, 5])
+    }
+
+    @Test func schoolDaysAreLeftOffTheBoardButStillClash() {
+        var snapshot = CalendarSnapshot()
+        snapshot.members = [andrew, jenny, oscar]
+        snapshot.schools = [school]
+        snapshot.events = [
+            schoolDay(1, "oscar@x.io"),
+            event(2, "oscar@x.io", from: 13 * 60, to: 14 * 60) { $0.title = "Dentist" },
+        ]
+        let board = Board.build(snapshot, me: "andrew@x.io", in: pacific)
+        #expect(board.events(on: day, showHidden: true).map(\.event.title) == ["Dentist"])
+        #expect(board.conflictPairs.count == 1)
+        #expect(board.item(id(1))?.event.isSchool == true)
+    }
+
+    @Test func aSchoolReadsAndWritesAsTheWebsiteKeepsIt() throws {
+        let json = """
+        {"id":"00000000-0000-0000-0000-000000000900","name":"School","location":"Crowden","member_emails":["Oscar@x.io"],
+         "first_day":null,"last_day":"2027-06-10","hours":{"1":{"start":"08:00","end":"15:00"}},
+         "plan":{"1":{"dropoff":{"assignee":"jenny@x.io","isNa":false,"caregiver":null}}},
+         "days_off":[{"first":"2026-12-21","last":"2027-01-01","label":"Winter break"}]}
+        """
+        let s = try JSONDecoder().decode(School.self, from: Data(json.utf8))
+        #expect(s.kids == ["oscar@x.io"])
+        #expect(s.hours[1] == .usual)
+        #expect(s.plan[1]?[.dropoff] == .parent("jenny@x.io"))
+        #expect(s.lastDay == Day(year: 2027, month: 6, day: 10))
+        #expect(s.daysOff.first?.label == "Winter break")
+        let again = try JSONDecoder().decode(School.self, from: JSONEncoder().encode(s))
+        #expect(again == s)
+        let hours = s.body["hours"] as? [String: [String: String]]
+        #expect(hours?["1"] == ["start": "08:00", "end": "15:00"])
+    }
+
+    @Test func aDayChangeSaysOnlyWhatChanged() {
+        let change = SchoolDayChange(kids: ["oscar@x.io"], drivers: [.pickup: .state(.parent("jenny@x.io"))], times: [.pickup: .at(13 * 60)])
+        let body = change.body
+        #expect(body["kids"] as? [String] == ["oscar@x.io"])
+        #expect(body["pickupTime"] as? String == "13:00")
+        #expect((body["pickup"] as? [String: Any])?["assignee"] as? String == "jenny@x.io")
+        #expect(body["dropoff"] == nil)
+        #expect(SchoolDayChange(drivers: [.dropoff: .plan], times: [.dropoff: .plan]).body["dropoffTime"] as? String == "plan")
+        #expect(SchoolDayChange(off: true).body["off"] as? Bool == true)
+    }
+}

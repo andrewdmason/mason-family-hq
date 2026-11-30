@@ -160,10 +160,19 @@ struct Board: Sendable {
 
     func item(_ id: UUID) -> EventItem? { items.first { $0.id == id } }
 
-    /// The event a tap opens: a drive block opens the kid's event it's for.
+    /// The items by day, as the views draw them: a kid's school day (School)
+    /// is never drawn, though it counts for conflicts and its drive blocks
+    /// show.
+    static func days(_ items: [EventItem]) -> [Day: [EventItem]] {
+        Dictionary(grouping: items.filter { !$0.event.isSchool }, by: \.day)
+    }
+
+    /// The event a tap opens: a drive block opens the kid's event it's for,
+    /// except a school day's, which opens as itself (the Mac shows the day's
+    /// School popover for it).
     func opened(_ item: EventItem) -> EventItem {
-        guard let source = item.event.driveSourceEventID else { return item }
-        return self.item(source) ?? item
+        guard let source = item.event.driveSourceEventID, let kid = self.item(source), !kid.event.isSchool else { return item }
+        return kid
     }
 
     /// A day's events, hidden ones left out unless asked for.
@@ -367,7 +376,7 @@ struct Board: Sendable {
             if sa != sb { return sa < sb }
             return a.event.title < b.event.title
         }
-        board.byDay = Dictionary(grouping: board.items, by: \.day)
+        board.byDay = Board.days(board.items)
         // A trip is days away from home, not from wherever the device's
         // clock is: in Costa Rica, a week back in LA isn't a trip.
         let home = CalendarRules.familyZone
@@ -378,7 +387,7 @@ struct Board: Sendable {
             me: me, today: Day.today(in: calendar), home: CalendarRules.familyZone
         )
         Trips.fold(&board.items, trips: board.trips.map(\.trip), suggestions: board.suggestions)
-        board.byDay = Dictionary(grouping: board.items, by: \.day)
+        board.byDay = Board.days(board.items)
         return board
     }
 }

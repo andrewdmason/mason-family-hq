@@ -151,6 +151,8 @@ final class WindowState {
     var deletingTrip: UUID?
     /// A trip or event whose icon is being picked, from Change Icon….
     var iconFor: IconSubject?
+    /// The day whose School popover is open, off the icon in its header.
+    var schoolDay: Day?
 
     /// A trip dialog is up: a new trip, a trip being edited, a piece,
     /// attaching, an icon being picked.
@@ -189,6 +191,14 @@ final class WindowState {
         peek = nil
         ghost = nil
         let opened = store.board.opened(item)
+        // A kid's school day (from a conflict in the sidebar): its day, with
+        // School's popover open off the header.
+        if opened.event.isSchool {
+            card = nil
+            day = opened.day
+            schoolDay = opened.day
+            return
+        }
         cardAnchor = anchor
         card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting)
     }
