@@ -324,7 +324,10 @@ struct Board: Sendable {
             let source = e.sourceID.flatMap { board.sources[$0] }
             let isHidden = hidden(e)
             let kid = e.driveSourceEventID.flatMap { board.rows[$0]?.memberEmail }
-            let color = kid.flatMap { colors[$0] } ?? colors[e.memberEmail] ?? CalendarRules.hashColor(e.memberEmail)
+            // A school run is all the kids': School's colour, not one kid's.
+            let school = e.driveSourceEventID.flatMap { board.rows[$0] }?.isSchool == true
+            let color = school ? CalendarRules.schoolColor
+                : kid.flatMap { colors[$0] } ?? colors[e.memberEmail] ?? CalendarRules.hashColor(e.memberEmail)
             var duties: [DutyKind: DutyChip]?
             if !e.allDay, !isHidden, !e.isDrive, roles[e.memberEmail] == .kid,
                !CalendarRules.isHome(e.location, homeAddress: snapshot.logistics.homeAddress),

@@ -19,6 +19,7 @@ extension Board {
         let colors = Dictionary(members.map { ($0.email, $0.color) }, uniquingKeysWith: { a, _ in a })
         let order = Dictionary(members.enumerated().map { ($1.email, $0) }, uniquingKeysWith: { a, _ in a })
         func color(_ e: CalEvent) -> String {
+            if let source = e.driveSourceEventID, now[source]?.isSchool == true { return CalendarRules.schoolColor }
             let owner = e.driveSourceEventID.flatMap { now[$0]?.memberEmail } ?? e.memberEmail
             return colors[owner] ?? CalendarRules.hashColor(owner)
         }
