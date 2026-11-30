@@ -937,7 +937,7 @@ is whoever signs in.
   someone else sent shows its organizer first ("organizer"), then the first
   six guests and "+N more", and nothing on the grid. It takes **+ Invite** too
   when its organizer lets guests invite (Google's `guestsCanInviteOthers`,
-  synced into `calendar_events.guests_can_invite`, migration 00238), as Google
+  synced into `calendar_events.guests_can_invite`, migration 00239), as Google
   Calendar's "Add Invitees": the invite goes from your own copy, and only the
   organizer can take anyone off. `--render-guests <folder>` draws the
   grid's cards and the chips into pictures without opening anything. The
