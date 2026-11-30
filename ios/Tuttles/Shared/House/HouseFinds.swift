@@ -113,7 +113,7 @@ enum HouseFinds {
     static func spots(for who: String, day: String) -> [Spot] {
         var rng = MathRNG(seed: seed(who, day))
         var out: [Spot] = []
-        let posts = HouseTown.ground.posts
+        let posts = HouseTown.ground.posts, boxes = HouseTown.ground.boxes
         for n in 0..<most {
             // Somewhere open: off the streets and the lots, clear of the trees, and not on top of another.
             var at: SIMD2<Float>?
@@ -121,7 +121,7 @@ enum HouseFinds {
                 let x = HouseTown.west + 5 + Float(rng.unit()) * (HouseTown.east - HouseTown.west - 10)
                 let z = HouseTown.north + 5 + Float(rng.unit()) * (HouseTown.south - HouseTown.north - 10)
                 let p = SIMD2(x, z)
-                guard HouseTown.clear(x, z), !posts.contains(where: { simd_distance($0.at, p) < $0.radius + 1.1 }),
+                guard HouseTown.clear(x, z), !posts.contains(where: { simd_distance($0.at, p) < $0.radius + 1.1 }), !boxes.contains(where: { $0.holds(p, by: 0.9) }),
                       !out.contains(where: { simd_distance($0.at, p) < 7 }) else { continue }
                 at = p
                 break

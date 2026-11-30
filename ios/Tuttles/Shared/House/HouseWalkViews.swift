@@ -543,7 +543,7 @@ struct HouseBookSheet: View {
                         }
                     }
                     let museum = walkabout.museumFilled
-                    Text("The museum has \(museum.have) of its \(museum.of) plinths filled. It's in the square, south of the turning circle.")
+                    Text("The museum has \(museum.have) of its \(museum.of) plinths filled. It's on Russell St, south of the turning circle.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 8)
 
                     houseWalkSection("Sound")

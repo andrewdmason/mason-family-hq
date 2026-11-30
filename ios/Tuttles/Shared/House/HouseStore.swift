@@ -610,6 +610,7 @@ final class HouseStore {
     // MARK: Whose
 
     func open(for owner: UUID, name: String?) {
+        stamp += 1
         if self.owner != owner {
             self.owner = owner
             saved = (try? Data(contentsOf: file(owner))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
@@ -636,7 +637,11 @@ final class HouseStore {
         save(changed: changed)
     }
 
+    /// Goes up whenever anything kept here changes: for whoever works things out from it to know theirs is stale.
+    @ObservationIgnored private(set) var stamp = 0
+
     private func save(changed: Bool = true) {
+        stamp += 1
         if changed { saved.rev += 1 }
         guard let owner, let data = try? JSONEncoder().encode(saved) else { return }
         let url = file(owner)
@@ -944,6 +949,7 @@ final class HouseStore {
     /// `--house-coins 50000 --house-gems 40`: a full purse, to try the shop.
     /// `--house-fill 0`: every room, with each spot's first thing in it (1: its second, and so on).
     func demo(coins: Int?, gems: Int?, fill: Int? = nil, street: [HouseNeighbour], town: HouseTownState? = nil) {
+        stamp += 1
         if let town { saved.town = town }
         if let coins { saved.state.coins = coins }
         if let gems { saved.state.gems = gems }

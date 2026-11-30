@@ -25,6 +25,13 @@ import SwiftUI
 // roof, the walls, the door, what's on the roof and the lawn, with the house
 // shut while the card's up. And the street keeps the time of day
 // (HouseSky.swift), looked at again every minute.
+//
+// And whoever's playing walks about it (HouseWalk.swift): the keys on the
+// Mac, a stick for a thumb on the phone, with the camera going along until
+// the town's dragged somewhere else. Whatever's in reach has a button over
+// the bottom of the screen (E on the Mac), what somebody says comes up in a
+// card there, and the things that take choosing have cards of their own
+// (HouseWalkViews.swift). What there is to do is HouseWalkabout's.
 
 /// Coins and gems, wherever they're shown: a pill each, or, in a bar, the
 /// two together with the bar's own glass round them.
@@ -476,6 +483,16 @@ struct HouseHomeView: View {
             walkabout.refresh()
             ready = true
             HouseMusic.shared.start(hour: Self.hour())
+            // How to walk, said the first few times.
+            let hinted = UserDefaults.standard.integer(forKey: "house.walk.hinted")
+            if playing, hinted < 3 {
+                UserDefaults.standard.set(hinted + 1, forKey: "house.walk.hinted")
+                #if os(macOS)
+                walkabout.tell("Walk with W A S D or the arrow keys (Shift runs). E uses whatever's near.")
+                #else
+                walkabout.tell("Push the stick to walk. The button uses whatever's near.")
+                #endif
+            }
             // Pets aren't bought any more: said the once, to whoever had one.
             if let gems = house.petsReturned {
                 house.petsReturned = nil
@@ -682,7 +699,8 @@ struct HouseHomeView: View {
             stage.poke(kid, roomID, spotID)
             MathAudio.shared.play("tap", volume: 0.5)
         case .person(let name):
-            stage.life.greet(name)
+            // (Their own figure waves back.)
+            if playing, name == walkabout.myName { stage.emote(0) } else { stage.life.greet(name) }
             MathAudio.shared.play("equip", volume: 0.5)
         case .room(let kid, let roomID):
             if moving, kid == me {

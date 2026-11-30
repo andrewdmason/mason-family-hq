@@ -32,7 +32,7 @@ enum DebugRender {
     /// `--render-go=<across>,<up>,<seconds>;…` holds the keys that way for that long, one after another;
     /// `--render-use=<n>` then uses whatever's in reach that many times; `--render-far=<metres>` and
     /// `--render-quarters=<n>` say where it's looked at from; `--render-hour=<h>` the time of day;
-    /// `--render-fill=<n>` builds every room; `--render-parent` plays Dad. What they could reach and what was
+    /// `--render-fill=<n>` builds every room; `--render-parent` plays Dad; `--render-pond` has the pond paid for. What they could reach and what was
     /// said is printed, on lines starting WALK.
     private static func renderWalk(to path: String, size: CGSize) {
         func numbers(_ name: String) -> [[Float]] {
@@ -47,6 +47,11 @@ enum DebugRender {
         theirs.garden = ["bed.0": HousePlant(kind: "tulip", planted: "2020-01-01", watered: ["2020-01-02"]), "bed.2": HousePlant(kind: "carrot", planted: MathStore.day())]
         let brother = HouseNeighbour(kid: "brother", name: "Sebastian", me: false, state: theirs, look: .sebastian)
         house.demo(coins: 5000, gems: 40, fill: Launch.value("render-fill").flatMap(Int.init), street: [brother], town: HouseWalkabout.demoTown(me: me, brother: "brother"))
+        if CommandLine.arguments.contains("--render-pond") {
+            for project in HouseProjects.all { house.post("chip", data: .init(project: project.id, coins: project.cost)) }
+            _ = house.perform(.tool("rod", coins: 0))
+            _ = house.perform(.tool("net", coins: 0))
+        }
         stage.setAspect(Float(size.width / size.height))
         stage.setSky(.at(hour: Launch.value("render-hour").flatMap(Double.init) ?? 15, dayOfYear: 172))
         stage.setDecorating(true)
@@ -78,6 +83,14 @@ enum DebugRender {
         }
         run(0.5)
         if let at = numbers("render-place").first, at.count == 2 { stage.warp(to: SIMD2(at[0], at[1])) }
+        // `--render-near=<id>`: put down beside the first thing to use whose id starts that way ("talk:", "sign:pond").
+        if let near = Launch.value("render-near") {
+            if let target = stage.usable.first(where: { $0.id.hasPrefix(near) }) {
+                stage.warp(to: SIMD2(target.at.x, target.at.z) + SIMD2(0.7, 0.7))
+            } else {
+                print("WALK nothing to use called \(near): \(Set(stage.usable.map { String($0.id.prefix(while: { $0 != ":" })) }).sorted())")
+            }
+        }
         for leg in numbers("render-go") where leg.count == 3 {
             stage.steer(SIMD2(leg[0], leg[1]), running: CommandLine.arguments.contains("--render-run-keys"))
             run(leg[2])

@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         #if DEBUG
         DebugRender.start()
+        DebugRenderProps.start()
         DebugSnapshot.start()
         #endif
     }

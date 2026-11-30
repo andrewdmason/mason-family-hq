@@ -143,14 +143,31 @@ final class HouseWalkabout {
         }
     }
 
+    /// The town and the family as last worked out, and what the store's stamp was then: both are asked for
+    /// many times over in one look at the town, and neither changes unless the store does.
+    @ObservationIgnored private var known: (stamp: Int, role: String, town: HouseTownState, people: [Person])?
+
+    /// The town everyone shares, with what's waiting here counted in.
+    private var town: HouseTownState { fresh().town }
+
     /// Everyone in the family the town knows of: the kids on the street, and Mom and Dad.
-    var people: [Person] {
+    var people: [Person] { fresh().people }
+
+    private func fresh() -> (town: HouseTownState, people: [Person]) {
+        if let known, known.stamp == house.stamp, known.role == role + me { return (known.town, known.people) }
+        let town = house.town
+        let people = family(town)
+        known = (house.stamp, role + me, town, people)
+        return (town, people)
+    }
+
+    private func family(_ town: HouseTownState) -> [Person] {
         var out: [Person] = []
         for kid in house.street {
             let mine = kid.kid == me || kid.me
             out.append(Person(id: kid.kid, name: mine ? myName : kid.name, home: kid.kid, state: mine && playing ? house.state : kid.state, look: mine ? MathStore.shared.look : kid.look))
         }
-        let parents = house.town.parents
+        let parents = town.parents
         for parent in parents {
             // (A parent the town knows by another id, the demo's, is still them: there's one Dad and one Mom.)
             let mine = parent.kid == me || (role == parent.role && !parents.contains { $0.kid == me })
@@ -182,7 +199,7 @@ final class HouseWalkabout {
         var shown = HouseTown.parents
         for parent in people where parent.home == HouseTown.parentsID {
             guard let look = parent.look else { continue }
-            let first = parent.name == "Dad" || (house.town.parents.isEmpty && role == "owner")
+            let first = parent.name == "Dad" || (town.parents.isEmpty && role == "owner")
             if first { shown.look = look } else { shown.partner = look }
         }
         return shown
@@ -202,7 +219,7 @@ final class HouseWalkabout {
             earn(today)
             fold(today)
         }
-        let town = house.town
+        let town = self.town
         var homes: [String: String] = [:]
         for (pet, name) in [("charlie", "Charlie"), ("pippy", "Pippy")] { if let at = town.pets[pet]?.home { homes[name] = at } }
         stage.setPets(homes)
@@ -288,7 +305,7 @@ final class HouseWalkabout {
 
     /// Anything somebody else has watered in their plots goes into their own house's account of them, so it's kept.
     private func fold(_ today: String) {
-        for event in house.town.events(to: home, kind: "water") {
+        for event in town.events(to: home, kind: "water") {
             guard let plot = event.data.plot, event.from != me, house.state.garden[plot] != nil else { continue }
             house.perform(.water(plot: plot, day: event.day, by: event.from))
         }
@@ -330,7 +347,7 @@ final class HouseWalkabout {
             let model = HouseGarden.model(plant, today: today, also: more.days, friends: more.friends)
             let over = HouseGarden.over(plant, today: today)
             props.append(HouseProp(key: "\(id):\(wet ? "wet" : "dry")", model: wet ? "plot:wet" : "plot", at: spot))
-            props.append(HouseProp(key: "\(id):\(model)", model: model, at: spot + SIMD3(0, 0.07, 0), pops: true))
+            props.append(HouseProp(key: "\(id):\(model)", model: model, at: spot + SIMD3(0, HouseTownProps.plotSoil, 0), pops: true))
             guard playing else { continue }
             let ready = HouseGarden.stage(plant, today: today, also: more.days) >= 3
             if key == home, mine(n) {
@@ -371,7 +388,7 @@ final class HouseWalkabout {
             MathAudio.shared.play("tap", volume: 0.4)
             return
         }
-        let more = waterings(key, plot, since: plant.planted, house.town)
+        let more = waterings(key, plot, since: plant.planted, town)
         if HouseGarden.over(plant, today: today) {
             house.perform(.harvest(plot: plot, coins: 0, day: today))
             MathAudio.shared.play("tap", volume: 0.5)
@@ -460,7 +477,7 @@ final class HouseWalkabout {
 
     private func useFind(_ rest: String) {
         let today = MathStore.day()
-        guard let n = Int(rest), let spot = out(house.town, today).first(where: { $0.n == n }) else { return }
+        guard let n = Int(rest), let spot = out(town, today).first(where: { $0.n == n }) else { return }
         if let tool = spot.sort.tool, !house.state.tools.contains(tool) {
             MathAudio.shared.play("deny", volume: 0.5)
             let name = HouseFinds.tools.first { $0.id == tool }?.name.lowercased() ?? tool
@@ -574,7 +591,7 @@ final class HouseWalkabout {
 
     /// Open a present or a note left at their door.
     private func open(_ id: String) {
-        guard let event = house.town.events.first(where: { $0.id == id }) else { return }
+        guard let event = town.events.first(where: { $0.id == id }) else { return }
         let from = name(of: event.from).capitalizedFirst
         let key = "got:\(id)"
         MathAudio.shared.play("goal", volume: 0.6)
@@ -604,7 +621,7 @@ final class HouseWalkabout {
 
     /// See to a surprise on their lawn.
     private func shoo(_ id: String) {
-        guard let event = house.town.events.first(where: { $0.id == id }) else { return }
+        guard let event = town.events.first(where: { $0.id == id }) else { return }
         house.perform(.receive(item: nil, key: "got:\(id)"))
         MathAudio.shared.play("equip", volume: 0.6)
         tell("Off they go. \(name(of: event.from).capitalizedFirst) will be pleased with that.")
@@ -614,7 +631,7 @@ final class HouseWalkabout {
     /// The things from the catalogue that could be given to a house: for rooms it has, not what they have already, and nothing that's gems.
     func presents(for key: String) -> [(room: HouseRoom, items: [(spot: HouseSpot, item: HouseItem)])] {
         guard key != HouseTown.parentsID, let state = people.first(where: { $0.home == key })?.state else { return [] }
-        let given = Set(house.town.events(to: key, kind: "gift").compactMap(\.data.item))
+        let given = Set(town.events(to: key, kind: "gift").compactMap(\.data.item))
         return HouseCatalog.everything.filter { state.has(room: $0.id) }.compactMap { room in
             let items = room.spots.flatMap { spot in
                 spot.items.filter { $0.coins > 0 && $0.gems == 0 && !state.owns($0) && !given.contains($0.id) }.map { (spot, $0) }
@@ -634,7 +651,7 @@ final class HouseWalkabout {
     /// Whether they've left a surprise at a house today already: one a day for each.
     func surprised(_ key: String) -> Bool {
         let today = MathStore.day()
-        return house.town.events(to: key, kind: "surprise").contains { $0.from == me && $0.day == today }
+        return town.events(to: key, kind: "surprise").contains { $0.from == me && $0.day == today }
     }
 
     private func left(_ what: String, at key: String) {
@@ -722,7 +739,7 @@ final class HouseWalkabout {
             return
         }
         house.perform(.pocket(what: "treat", by: -1))
-        let lives = house.town.pets[name.lowercased()]?.home ?? HouseTown.parentsID
+        let lives = town.pets[name.lowercased()]?.home ?? HouseTown.parentsID
         house.post("treat", to: home, data: .init(pet: name.lowercased()))
         if lives == home {
             tell("\(name)'s staying right here.")
@@ -747,7 +764,7 @@ final class HouseWalkabout {
         for project in HouseProjects.all {
             let have = town.projects[project.id] ?? 0
             let at = SIMD3(project.place.at.x, 0, project.place.at.y)
-            let sign = at + SIMD3(2.5, 0, 2.5)
+            let sign = at + SIMD3(project.place.sign.x, 0, project.place.sign.y)
             if have >= project.cost {
                 if HouseProjects.shown(project, season: season) {
                     props.append(HouseProp(key: "built:\(project.id)", model: project.model, at: at, pops: true))
@@ -767,7 +784,7 @@ final class HouseWalkabout {
 
     /// How a project stands: what it's had, and who's put in what lately.
     func standing(of project: HouseProjects.Project) -> (have: Int, givers: [(name: String, coins: Int)]) {
-        let town = house.town
+        let town = self.town
         var by: [String: Int] = [:]
         for event in town.events where event.kind == "chip" && event.data.project == project.id { by[event.from, default: 0] += event.data.coins ?? 0 }
         let givers = by.map { (name(of: $0.key).capitalizedFirst, $0.value) }.sorted { ($0.1, $1.0) > ($1.1, $0.0) }
@@ -776,7 +793,7 @@ final class HouseWalkabout {
 
     /// Put coins towards a project: no more than it still wants.
     func chip(_ coins: Int, into project: HouseProjects.Project) {
-        let have = house.town.projects[project.id] ?? 0
+        let have = town.projects[project.id] ?? 0
         let share = min(coins, project.cost - have, house.coins)
         guard share > 0, house.perform(.spend(coins: share)) else {
             MathAudio.shared.play("deny", volume: 0.6)
@@ -806,7 +823,7 @@ final class HouseWalkabout {
 
     /// What's going on in the town, for a neighbour to pass on.
     private func news() -> [String] {
-        let town = house.town
+        let town = self.town
         var lines: [String] = []
         for project in HouseProjects.all {
             let have = town.projects[project.id] ?? 0
@@ -856,8 +873,12 @@ final class HouseWalkabout {
                 let at = places[i]
                 let won = family.contains { $0.state.map { HouseMuseum.has(exhibit, $0) } ?? false }
                 props.append(HouseProp(key: "plinth:\(exhibit.id)", model: "plinth", at: at))
-                props.append(HouseProp(key: "plinth:\(exhibit.id):\(won)", model: won ? exhibit.model : "exhibit:none", at: at + SIMD3(0, 0.8, 0), pops: won))
-                targets.append(HouseTarget(id: "plinth:\(exhibit.id)", at: at, label: won ? "Look at \u{201C}\(exhibit.title)\u{201D}" : "Read the card", reach: 1.35, symbol: "building.columns.fill"))
+                // (A find's under glass, and made a little smaller to fit.)
+                let find = won && hall == "finds"
+                props.append(HouseProp(key: "plinth:\(exhibit.id):\(won)", model: won ? exhibit.model : "exhibit:none", at: at + SIMD3(0, HouseTownProps.plinthTop, 0),
+                                       scale: find ? 0.62 : 1, pops: won))
+                if find { props.append(HouseProp(key: "plinth:\(exhibit.id):case", model: "case", at: at + SIMD3(0, HouseTownProps.plinthTop, 0))) }
+                targets.append(HouseTarget(id: "plinth:\(exhibit.id)", at: at, label: won ? "Look at \u{201C}\(exhibit.title)\u{201D}" : "Read the card", reach: 1.15, symbol: "building.columns.fill"))
             }
         }
     }

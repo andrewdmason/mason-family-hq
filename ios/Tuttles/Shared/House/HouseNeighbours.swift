@@ -97,7 +97,7 @@ enum HouseNeighbours {
                          "The moss says \u{201C}{word}\u{201D} means {meaning}. Moss is rarely wrong."],
                  uses: ["It's written on a stone by the path: \u{201C}{example}\u{201D} Somebody took a while over that.",
                         "\u{201C}{example}\u{201D} There's a \u{201C}{word}\u{201D} in there, if you look."]),
-        Resident(id: "ellie", name: "Professor Ellie", animal: "animal-elephant", tall: 1.3, doorstep: nil, at: HouseTown.Place.museum.at + SIMD2(3.4, 1.6),
+        Resident(id: "ellie", name: "Professor Ellie", animal: "animal-elephant", tall: 1.3, doorstep: nil, at: HouseTown.Place.museum.at + SIMD2(2.5, 0.75),
                  chatter: ["Welcome to the museum. Everything in it, one of you did.",
                            "I never forget a plinth. The empty ones are only waiting.",
                            "The Finds hall wants a fossil. I'm told they're in the ground. Most things are."],

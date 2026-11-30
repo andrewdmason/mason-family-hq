@@ -597,23 +597,37 @@ enum HouseTown {
     enum Place: String, CaseIterable {
         case museum, pond, fountain, bandstand, tree
 
-        /// Where it is: the middle of it (of its front edge, for the museum, which faces Russell St).
+        /// Where it is: the middle of it (of its front edge, for the museum).
         var at: SIMD2<Float> {
             switch self {
-            case .museum: SIMD2(-5, 22)
+            // On Russell St, its steps down to the pavement. It's tall, and the town's looked at from the
+            // south-east, so it stands at the south edge of things: all it hides is the grass behind it.
+            case .museum: SIMD2(0.3, 31.5)
             // In the wood behind Mom & Dad's.
             case .pond: SIMD2(0, -55.5)
             // In the middle of the turning circle.
             case .fountain: SIMD2(0, 0)
-            // Either side of the square in front of the museum.
-            case .bandstand: SIMD2(-13, 28.2)
-            case .tree: SIMD2(4.2, 28)
+            // On the green beside the museum.
+            case .bandstand: SIMD2(-13.2, 26)
+            // In Monkey Island Park, clear of its path.
+            case .tree: SIMD2(88.5, -53)
             }
         }
+
+        /// Where its sign stands while it's being paid for, from the middle of it.
+        var sign: SIMD2<Float> { self == .tree ? SIMD2(-2.7, 2.4) : SIMD2(2.5, 2.5) }
     }
 
+    /// The floors of the town that are raised off the ground, and how high each is: the museum's, and the two steps up to it.
+    static let platforms: [(box: HouseGround.Box, high: Float)] = {
+        let m = Place.museum.at, half = HouseTownProps.museumSize.x / 2, deep = HouseTownProps.museumSize.y
+        return [(.init(lo: m + SIMD2(-half, -deep), hi: m + SIMD2(half, -0.72)), HouseTownProps.museumFloor),
+                (.init(lo: m + SIMD2(-half, -0.72), hi: m + SIMD2(half, -0.36)), 0.3),
+                (.init(lo: m + SIMD2(-half, -0.36), hi: m + SIMD2(half, 0)), 0.15)]
+    }()
+
     /// The ground the museum and its square take up, south of the turning circle: no trees on it.
-    static let square: (lo: SIMD2<Float>, hi: SIMD2<Float>) = (SIMD2(-17.5, 9.5), SIMD2(9.5, 32.8))
+    static let square: (lo: SIMD2<Float>, hi: SIMD2<Float>) = (SIMD2(-17.5, 9.5), SIMD2(10.6, 32.8))
 
     /// Just outside each neighbour's front door, on their path: where whoever lives there stands (HouseNeighbours.swift).
     static let doorsteps: [SIMD2<Float>] = neighbourLots.compactMap { neighbour in
@@ -639,6 +653,15 @@ enum HouseTown {
         for b in estateBlocks { boxes.append(.init(lo: SIMD2(b.x, b.z), hi: SIMD2(b.x + b.w, b.z + b.d))) }
         // Its hedge, along the front.
         boxes.append(.init(lo: SIMD2(17, -35.05), hi: SIMD2(71, -34.15)))
+        // The museum: its back wall and its two sides, the piers they end in, and the columns across its front.
+        let m = Place.museum.at, half = HouseTownProps.museumSize.x / 2, deep = HouseTownProps.museumSize.y
+        boxes.append(.init(lo: m + SIMD2(-half, -deep), hi: m + SIMD2(half, -deep + 0.4)))
+        for s: Float in [-1, 1] {
+            let x = m.x + s * (half - 0.2)
+            boxes.append(.init(lo: SIMD2(x - 0.2, m.y - deep), hi: SIMD2(x + 0.2, m.y - 0.85)))
+        }
+        for i in 0..<6 { posts.append(.init(at: m + SIMD2((Float(i) - 2.5) * 2.5, -1.3), radius: 0.36)) }
+        for plinth in HouseTownProps.museumPlinths { posts.append(.init(at: m + SIMD2(plinth.at.x, plinth.at.z), radius: 0.3)) }
         for (x, z, large) in estateTrees + parkTrees { posts.append(.init(at: SIMD2(Float(x), Float(z)), radius: large ? 0.5 : 0.38)) }
         for spot in woods { posts.append(.init(at: SIMD2(spot.at.x, spot.at.z), radius: spot.large ? 0.5 : 0.38)) }
         return (posts, boxes)

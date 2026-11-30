@@ -129,13 +129,5 @@ struct HouseTownState: Codable, Equatable {
 
 extension HouseTownEvent {
     /// How many days ago it was done, by the calendar: 0 today.
-    func age(on today: String) -> Int {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyy-MM-dd"
-        guard let a = f.date(from: day), let b = f.date(from: today) else { return 0 }
-        return Int((b.timeIntervalSince(a) / 86_400).rounded())
-    }
+    func age(on today: String) -> Int { HouseGarden.days(from: day, to: today) }
 }

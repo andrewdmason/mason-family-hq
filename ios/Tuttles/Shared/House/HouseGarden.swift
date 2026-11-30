@@ -85,13 +85,20 @@ enum HouseGarden {
         return "plant:\(plant.kind):\(s)" + (gold(plant, also: friends) && s >= 2 ? ":gold" : "")
     }
 
+    /// How many days it is from one day to another, by the calendar ("2026-12-01").
     static func days(from a: String, to b: String) -> Int {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyy-MM-dd"
-        guard let from = f.date(from: a), let to = f.date(from: b) else { return 0 }
-        return Int((to.timeIntervalSince(from) / 86_400).rounded())
+        guard a != b, let from = number(a), let to = number(b) else { return 0 }
+        return to - from
+    }
+
+    /// A day as a count of days, for taking one from another. (Worked out by hand: it's asked for a great deal.)
+    private static func number(_ day: String) -> Int? {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return nil }
+        // Days since a long time ago, as the calendar has gone since 1582.
+        let (y, m, d) = (parts[1] <= 2 ? parts[0] - 1 : parts[0], parts[1], parts[2])
+        let era = (y >= 0 ? y : y - 399) / 400, yoe = y - era * 400
+        let doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1
+        return era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy
     }
 }

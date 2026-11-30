@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-// The museum, in the square south of the turning circle: three halls of
+// The museum, on Russell St south of the turning circle: three halls of
 // plinths, and what's on them is what the family has done. Words: a trophy
 // for bosses beaten in Vocab and a book for words known by heart. Numbers:
 // a cup for days the Math goal's been reached and a flame for days in a row.

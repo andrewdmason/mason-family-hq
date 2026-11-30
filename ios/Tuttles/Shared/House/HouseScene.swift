@@ -689,6 +689,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     func lift(_ kid: String, _ room: String, spot: String) {
         guard let b = built[kid] else { return }
         lock.lock()
+        // (The camera's the card's now, not whoever was walking's.)
+        following = false
         if beforeLift == nil { beforeLift = goal }
         var to = goal
         // How much ground the top half of the screen takes in: what's looked at goes to the middle of that.
@@ -912,16 +914,19 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         ground.built = posts
         ground.bridges = bridges
         self.decks = decks
+        // (A bridge is a jetty: boards a little over the water.)
+        platforms = HouseTown.platforms + bridges.map { ($0, HouseTownProps.pondJettyEnd.y) }
         lock.unlock()
     }
 
-    /// Round places raised off the ground: the bandstand's deck.
+    /// Round places raised off the ground (the bandstand's deck), and square ones (the museum's floor, a jetty).
     private var decks: [(at: SIMD2<Float>, radius: Float, high: Float)] = []
+    private var platforms: [(box: HouseGround.Box, high: Float)] = HouseTown.platforms
 
     /// A moment of everyone's walking, on the renderer's thread. True if the camera's going with whoever's playing.
     private func stroll(_ dt: Float, facing: Float) -> Bool {
         lock.lock()
-        let steer = self.steer, running = self.running, ground = self.ground, houses = standing, decks = self.decks
+        let steer = self.steer, running = self.running, ground = self.ground, houses = standing, decks = self.decks, platforms = self.platforms
         let others = Array(visitors.values), walker = self.walker
         let open = openNow, shown = lifeFloor
         var follow = following
@@ -939,11 +944,11 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         }
         guard let walker, arrived else { return false }
         let moved = walker.step(dt, steer: steer, running: running, facing: facing, ground: ground) { p, _, floor in
-            let under = Self.surface(p, floor, houses, decks)
+            let under = Self.surface(p, floor, houses, decks, platforms)
             return (under.y, under.wet)
         }
         if moved, walker.floor == 0 {
-            walker.house = Self.surface(SIMD2(walker.at.x, walker.at.z), 0, houses, decks).house
+            walker.house = Self.surface(SIMD2(walker.at.x, walker.at.z), 0, houses, decks, platforms).house
         }
         walker.node.isHidden = hidden(walker)
         var began = false
@@ -994,7 +999,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
 
     /// How high the ground is at a point of the town, whether it's water, and which house it's indoors of.
     private static func surface(_ p: SIMD2<Float>, _ floor: Int, _ houses: [(kid: String, built: HouseBuilt)],
-                                _ decks: [(at: SIMD2<Float>, radius: Float, high: Float)]) -> (y: Float, wet: Bool, house: String?) {
+                                _ decks: [(at: SIMD2<Float>, radius: Float, high: Float)],
+                                _ platforms: [(box: HouseGround.Box, high: Float)]) -> (y: Float, wet: Bool, house: String?) {
         guard floor == 0 else { return (Float(floor) * HousePlan.storey, false, nil) }
         for (kid, b) in houses {
             guard let room = b.room(under: p, floor: 0) else { continue }
@@ -1008,6 +1014,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             return (0, false, shape.outdoor ? nil : kid)
         }
         for deck in decks where simd_distance(p, deck.at) < deck.radius { return (deck.high, false, nil) }
+        for platform in platforms where platform.box.holds(p) { return (platform.high, false, nil) }
         return (0, false, nil)
     }
 
@@ -1258,8 +1265,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         if prop.glows {
             // A glint over it, so it's seen from across the street.
             if let glint = HouseTownProps.made("glint") {
-                glint.simdPosition = SIMD3(0, 0.75, 0)
-                glint.constraints = [SCNBillboardConstraint()]
+                glint.simdPosition = SIMD3(0, 0.8, 0)
                 glint.castsShadow = false
                 glint.enumerateHierarchy { n, _ in n.geometry?.materials.forEach { $0.lightingModel = .constant } }
                 node.addChildNode(glint)
@@ -1283,6 +1289,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         floor = p.floor
         weigh()
         lock.lock()
+        following = false
         goal.target = b.middle + SIMD3(0, 0.8 + Float(p.floor) * HousePlan.storey, 0)
         goal.distance = min(max(goal.distance, 40), opens - 6)
         lock.unlock()
