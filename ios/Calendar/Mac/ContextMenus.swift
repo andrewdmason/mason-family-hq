@@ -129,6 +129,13 @@ struct EventMenu: View {
         if let trip = trip(of: opened) {
             Button("Show “\(trip.trip.name)”", systemImage: "suitcase") { actions.showTrip(trip.id) }
         }
+        if !drive, store.showTravel, Travel.applies(event) {
+            Menu {
+                TravelChoices(item: opened, report: actions.report)
+            } label: {
+                Label("Travel Time", systemImage: "car")
+            }
+        }
 
         if !drive, hasAttendance(opened) {
             Divider()

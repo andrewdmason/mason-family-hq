@@ -928,11 +928,12 @@ private struct MineRow: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// When to leave, when the member's driving; else where it is.
+    /// When to leave, when the member's driving or it has travel time; else
+    /// where it is.
     private var detail: String? {
         let clock = row.item.calendar()
         var parts: [String] = []
-        if let leave = row.leaves[.dropoff] { parts.append("Leave \(MacStyle.compactClock(leave, in: clock))") }
+        if let leave = row.leaves[.dropoff] ?? row.travelLeave { parts.append("Leave \(MacStyle.compactClock(leave, in: clock))") }
         if let back = row.leaves[.pickup] { parts.append("Pick up: leave \(MacStyle.compactClock(back, in: clock))") }
         if parts.isEmpty, let place = CalendarRules.whereLine(row.item.event) { parts.append(place.text) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

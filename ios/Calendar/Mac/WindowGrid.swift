@@ -248,6 +248,10 @@ private struct DayStripe: View {
                 .frame(width: metrics.style == .week ? metrics.dayWidth : metrics.cardsWidth)
 
             if let mine = layout.columns.first {
+                // Travel time first, so the cards sit over it.
+                ForEach(mine.blocks) { block in
+                    CardTravel(block: block, day: day, member: mine.member.email, metrics: metrics)
+                }
                 ForEach(mine.blocks) { block in
                     BlockCard(block: block, day: day, days: days, metrics: metrics)
                 }
@@ -255,11 +259,21 @@ private struct DayStripe: View {
             switch metrics.style {
             case .week:
                 ForEach(layout.weekLines) { line in
+                    LineTravel(
+                        travel: store.board.travel(line.members[0].email, line.item.id), from: line.from, to: line.to,
+                        color: line.members[0].color, x: metrics.laneX(line.lane) + MacStyle.lane / 2, hidden: line.item.hidden
+                    )
+                }
+                ForEach(layout.weekLines) { line in
                     FamilyLine(line: line, day: day, x: metrics.laneX(line.lane), gridX: metrics.x(index) + metrics.laneX(line.lane))
                 }
             case .day:
                 ForEach(Array(layout.columns.dropFirst().enumerated()), id: \.element.id) { n, column in
                     ForEach(column.blocks.filter { showsPin($0) }) { block in
+                        LineTravel(
+                            travel: store.board.travel(column.member.email, block.item.id), from: block.start, to: block.end,
+                            color: block.item.color, x: metrics.pinX(n) + MacStyle.pinColumn / 2, hidden: block.item.hidden
+                        )
                         FamilyPin(block: block, day: day, member: column.member, x: metrics.pinX(n))
                     }
                 }
@@ -530,22 +544,17 @@ private struct OwnCard: View {
     }
 }
 
-/// A drive: an arrow in the kid's colour.
+/// A drive: travel (`TravelStrip`) in the kid's colour, with its title.
 private struct DriveCard: View {
     let item: EventItem
     let height: CGFloat
     let compact: Bool
 
     var body: some View {
-        Text(compact ? Self.short(item.event.title) : item.event.title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.96))
-            .lineLimit(height < 36 ? 1 : 2)
-            .padding(.leading, item.event.driveDuty == .pickup ? 13 : 6)
-            .padding(.trailing, item.event.driveDuty == .pickup ? 4 : 13)
-            .padding(.vertical, 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: height < 36 ? .leading : .topLeading)
-            .background(CalendarStyle.muted(item.color), in: DriveArrow(duty: item.event.driveDuty ?? .dropoff))
+        TravelStrip(
+            color: item.color, label: compact ? Self.short(item.event.title) : item.event.title, height: height,
+            labelAtBottom: item.event.driveDuty != .pickup, drive: true
+        )
     }
 
     /// "18 min" from "Drop off Sebastian @ 4:30pm (18 min drive)".
@@ -559,7 +568,7 @@ private struct DriveCard: View {
 }
 
 /// Someone else's event the member is going to, with their drives there and
-/// back fused on as lighter ends.
+/// back fused on, drawn as all travel is (`TravelStrip`).
 private struct AttendingCard: View {
     let item: EventItem
     let height: CGFloat
@@ -567,47 +576,99 @@ private struct AttendingCard: View {
     let legBottom: CGFloat
     @Environment(CalendarStore.self) private var store
 
+    /// The seam between a drive and the event, as between any two cards.
+    private static let seam: CGFloat = 1.5
+
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            CalendarStyle.muted(item.color)
-            VStack(spacing: 0) {
-                Rectangle().fill(.white.opacity(0.28)).frame(height: legTop)
-                Spacer(minLength: 0)
-                Rectangle().fill(.white.opacity(0.28)).frame(height: legBottom)
-            }
-            HStack(alignment: .top, spacing: 5) {
-                Avatar(member: store.board.member(item.event.memberEmail), size: 15)
-                    .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text.starred(store.isStarred(item), item.title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(height - legTop - legBottom >= 58 ? 2 : 1)
-                    if height - legTop - legBottom >= 38 {
-                        HStack(spacing: 4) {
-                            Text(CalendarRules.timeRange(item.event, in: item.calendar()))
-                                .font(.system(size: 10.5))
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            if let guests = GuestMark.of(item, in: store.board) {
-                                GuestMark(mark: guests, compact: false)
-                            }
-                        }
-                        .opacity(0.85)
-                    }
-                }
-                .foregroundStyle(.white.opacity(0.96))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2.5)
-            .offset(y: legTop)
+        VStack(spacing: Self.seam) {
+            if legTop > Self.seam + 2 { leg(legTop - Self.seam, atBottom: true) }
+            core
+            if legBottom > Self.seam + 2 { leg(legBottom - Self.seam, atBottom: false) }
         }
-        .clipShape(.rect(cornerRadius: 6, style: .continuous))
         .help(ifAny: GuestMark.of(item, in: store.board).map { "Invited: \($0.names)" })
+    }
+
+    private func leg(_ height: CGFloat, atBottom: Bool) -> some View {
+        let minutes = Int((height + Self.seam) / MacStyle.hourHeight * 60 + 0.5)
+        return TravelStrip(color: item.color, label: Travel.length(minutes), height: height, labelAtBottom: atBottom, drive: true)
+            .frame(height: height)
+    }
+
+    private var core: some View {
+        let room = height - legTop - legBottom
+        return HStack(alignment: .top, spacing: 5) {
+            Avatar(member: store.board.member(item.event.memberEmail), size: 15)
+                .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 1) {
+                Text.starred(store.isStarred(item), item.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(room >= 58 ? 2 : 1)
+                if room >= 38 {
+                    HStack(spacing: 4) {
+                        Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                            .font(.system(size: 10.5))
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        if let guests = GuestMark.of(item, in: store.board) {
+                            GuestMark(mark: guests, compact: false)
+                        }
+                    }
+                    .opacity(0.85)
+                }
+            }
+            .foregroundStyle(.white.opacity(0.96))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2.5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(CalendarStyle.muted(item.color))
+        .clipShape(.rect(cornerRadius: 6, style: .continuous))
     }
 }
 
 #if DEBUG
+/// For `--render-week`: the grid's days from `fromHour` to `toHour`, with no
+/// scroll view, header or now line, so it can be drawn into a picture.
+struct GridPreview: View {
+    let days: [Day]
+    let style: WindowView
+    let width: CGFloat
+    var fromHour = 8
+    var toHour = 21
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+
+    var body: some View {
+        var shown = model.prefs.shown(store.board.members)
+        if let me = model.me, !shown.contains(where: { $0.email == me }), let mine = store.board.member(me) { shown.append(mine) }
+        let members = DayLayout.order(shown, me: model.me)
+        let others = Array(members.dropFirst())
+        let layouts = days.map {
+            DayLayout.build(day: $0, board: store.board, shown: members, me: model.me, showHidden: false, bars: true)
+        }
+        let metrics = GridMetrics(width: width, days: days.count, others: others.count, style: style)
+        return ZStack(alignment: .topLeading) {
+            ForEach(fromHour..<toHour, id: \.self) { hour in
+                Rectangle().fill(CalendarStyle.line).frame(width: width - MacStyle.gutter, height: 1)
+                    .offset(x: MacStyle.gutter, y: GridMetrics.y(hour * 60))
+                Text(CalendarRules.hourLabel(hour)).font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.tertiary)
+                    .offset(x: 6, y: GridMetrics.y(hour * 60) - 7)
+            }
+            ForEach(Array(layouts.enumerated()), id: \.element.day) { index, layout in
+                DayStripe(layout: layout, index: index, days: days, others: others, metrics: metrics, isToday: false)
+                    .frame(width: metrics.dayWidth, height: MacStyle.hourHeight * 24, alignment: .topLeading)
+                    .offset(x: metrics.x(index))
+            }
+        }
+        .frame(width: width, height: MacStyle.hourHeight * 24, alignment: .topLeading)
+        .offset(y: -GridMetrics.y(fromHour * 60) + 10)
+        .frame(width: width, height: GridMetrics.y((toHour - fromHour) * 60) + 10, alignment: .topLeading)
+        .clipped()
+    }
+}
+
 /// For `--render-guests`: the member's own card at a size, as the grid draws it.
 struct OwnCardPreview: View {
     let item: EventItem

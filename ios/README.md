@@ -879,6 +879,9 @@ is whoever signs in.
     `calendar_conflict_keeps` (migration 00233), the family's, so it stops
     warning on the website and the phone too, until one of the two moves. A
     declined invite never clashes.
+  - **Tight** ones too, with travel time on: two of a person's events with
+    less time between them than the drive ("Tight · Wed, Dec 2 · 22 min
+    drive, 15 min"). Keep Both works the same.
   - `--render-sidebar <file.png>` draws the sidebar into a picture and quits,
     opening nothing (`--demo --me andrew` has an invite, a clash and two
     starred events).
@@ -920,6 +923,37 @@ is whoever signs in.
     `calendar_event_icons` (migration 00235), stored by the list's ids. An
     event's is on that one occurrence and moves onto the Google id as a star
     does. The iPhone has them on its Starred list, trip pages and bands.
+- **Travel time** (`TravelViews.swift`, rules in `Shared/Travel.swift`,
+  migration 00241). Every timed event away from home gets a band before it
+  (the drive there) and after it (the drive home), for everyone shown: beside
+  the member's own cards, and as a dotted tail on the family's lines and
+  pins. Only the apps draw it; nothing goes to Google.
+  - **One look for all travel** (`TravelStrip`): a pale band of the event's
+    colour with a dotted bar down its left where a card has a solid one
+    (being there is solid, getting there dotted) and a car with the time.
+    The member's drop-offs and pick-ups, and the drives fused onto an event
+    they're going to, are drawn the same way, a touch stronger.
+  - **The times** are the website's home-to-event drive times
+    (`calendar_events.drive_minutes`). An event with none worked out yet
+    gets no band; neither do calls, events at home, all-day events or a leg
+    a drop-off or pick-up block already drives.
+  - **Straight on.** One person's two away events too close together to go
+    home in between get one band between them, the drive from one place to
+    the other ("7 min from Lunch with Sam"). The website's sync tick works
+    those out for the next two weeks (`src/lib/calendar/drive-legs.ts`,
+    `calendar_drive_legs`); until it has, the two home bands stand.
+  - **By hand.** Right-click an event › Travel Time, or the car row in its
+    card: Auto, None (the neighbours') or 15 to 60 minutes, saved at once
+    in `calendar_event_travel`, the family's. A repeating event's is every
+    occurrence's.
+  - **Tight conflicts** in the sidebar's Conflicts (above).
+  - **The applet** says "Leave 3:35pm" on the member's own event with
+    travel time, as it does for a drive.
+  - **The switch** is Settings › Travel time, on unless switched off. It's
+    the member's (`calendar_member_settings`), not this Mac's, so the iPhone
+    can follow it. The iPhone doesn't draw travel yet.
+  - `--render-week <folder>` draws this week, today and the sidebar into
+    pictures and quits, opening nothing (`--no-travel` with it off).
 - **People from outside the family** (`GuestViews.swift`, rules in
   `Shared/CalendarRules.swift`, the website's in `src/lib/calendar/guest-list.ts`
   and `guests.ts`). On one of the family's own events (theirs on Google, or a

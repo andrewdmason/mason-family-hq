@@ -104,7 +104,18 @@ enum DemoCalendar {
                 snapshot.going[dinner] = [andrew]
             }
             if weekday == 4 {
-                _ = add(oscar, "Swim lesson", day: offset, h(15, 30), h(16, 15), at: "Temescal Pool")
+                // Andrew takes Oscar and stays: his drives fuse onto the lesson.
+                let swim = add(oscar, "Swim lesson", day: offset, h(15, 30), h(16, 15), at: "Temescal Pool")
+                snapshot.going[swim] = [andrew]
+                snapshot.duties[swim] = [.dropoff: .parent(andrew), .pickup: .parent(andrew)]
+                _ = add(andrew, "Drop off Oscar @ 3:30pm (8 min drive)", day: offset, h(15, 17), h(15, 30)) {
+                    $0.driveSourceEventID = swim
+                    $0.driveDuty = .dropoff
+                }
+                _ = add(andrew, "Pick up Oscar @ 4:15pm (8 min drive)", day: offset, h(16, 15), h(16, 28)) {
+                    $0.driveSourceEventID = swim
+                    $0.driveDuty = .pickup
+                }
                 _ = add(andrew, "Tutoring consultation", day: offset, h(13), h(13, 30))
             }
             if weekday == 5 {
@@ -225,6 +236,32 @@ enum DemoCalendar {
         let isee = add(sebastian, "ISEE test", day: 19, h(8, 30), h(11, 45), at: "Crowden School")
         snapshot.stars = [recital, isee].map { star in
             EventStar(target: star.uuidString.lowercased())
+        }
+        // Travel time: two of Andrew's today close enough together to go
+        // straight from one to the other, and a coffee on Wednesday that
+        // leaves too little time to get to dinner (a Tight conflict).
+        let lunch = "Commis, 3859 Piedmont Ave, Oakland"
+        let barber = "Temescal Alley Barbers, Oakland"
+        let coffee = "Blue Bottle, 300 Webster St, Oakland"
+        _ = add(andrew, "Lunch with Sam", day: 0, h(12), h(13), at: lunch)
+        _ = add(andrew, "Haircut", day: 0, h(13, 20), h(14), at: barber)
+        _ = add(andrew, "Coffee with Priya", day: 2, h(16, 45), h(17, 45), at: coffee)
+        snapshot.legs = [
+            DriveLeg(from: lunch, to: barber, minutes: 7),
+            DriveLeg(from: coffee, to: "Oliveto, 5655 College Ave", minutes: 22),
+        ]
+        // Every away place's drive from home, as the website works it out.
+        let drives = [
+            "CrossFit Oakland": 14, "Park Day School": 12, "Pizzaiolo": 9, "Bushrod Park": 11, "Temescal": 8,
+            "Rockridge Dental": 10, "Oliveto": 11, "Witter Field": 16, "Studio Grow": 6, "Grace Church": 7,
+            "The Pilates Room": 9, "Sequoia Diner": 13, "San Francisco SFO": 38, "Hertz Hall": 8, "Crowden School": 6,
+            "Commis": 12, "Blue Bottle": 20,
+        ]
+        for i in snapshot.events.indices {
+            let e = snapshot.events[i]
+            guard e.driveMinutes == nil, Travel.applies(e), e.locationZone == nil, let place = e.location,
+                  let minutes = drives.first(where: { place.hasPrefix($0.key) })?.value else { continue }
+            snapshot.events[i].driveMinutes = minutes
         }
         snapshot.fetchedAt = Date()
         return snapshot

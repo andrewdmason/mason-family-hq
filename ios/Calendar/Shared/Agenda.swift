@@ -21,6 +21,9 @@ struct Agenda: Sendable {
         var people: [String]
         /// When the member's own drive to it leaves, and the one back.
         var leaves: [DutyKind: Date] = [:]
+        /// When to leave for it, by its travel time, when the member isn't
+        /// driving it as a drop-off.
+        var travelLeave: Date?
         /// Already finished.
         var over = false
 
@@ -76,6 +79,9 @@ struct Agenda: Sendable {
                 var row = Row(item: item, mine: true, people: inOrder([event.memberEmail] + item.attendees), over: over)
                 for drive in board.rows.values where drive.driveSourceEventID == event.id && drive.memberEmail == me {
                     if let duty = drive.driveDuty { row.leaves[duty] = drive.start }
+                }
+                if row.leaves[.dropoff] == nil, let leg = board.travel(me, event.id)?.before {
+                    row.travelLeave = CalendarRules.blockStart(event).addingTimeInterval(-Double(leg.minutes) * 60)
                 }
                 rows.append(row)
                 continue

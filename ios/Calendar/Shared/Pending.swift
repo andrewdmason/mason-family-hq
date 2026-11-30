@@ -3,13 +3,15 @@ import Foundation
 // What waits on the signed-in member, for the Mac sidebar: invites and
 // TeamSnap RSVPs to answer, and clashes to sort out.
 
-/// One clash, with both of its events as drawn.
+/// One clash, with both of its events as drawn: they overlap, or (Tight)
+/// there's less time between them than the drive.
 struct PendingConflict: Identifiable, Hashable, Sendable {
     var pair: ConflictPair
     var a: EventItem
     var b: EventItem
+    var tight: TightPair?
 
-    var id: String { pair.id }
+    var id: String { tight?.id ?? pair.id }
 }
 
 extension Board {
@@ -28,16 +30,23 @@ extension Board {
     }
 
     /// The clashes on `me`'s calendar and the kids', that haven't ended and
-    /// start in the next `days` days: earliest first.
+    /// start in the next `days` days, the Tight ones with them: earliest
+    /// first.
     func pendingConflicts(me: String, now: Date = Date(), days: Int = 14) -> [PendingConflict] {
         let horizon = now.addingTimeInterval(TimeInterval(days) * 86_400)
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return conflictPairs.compactMap { pair in
+        func pending(_ pair: ConflictPair, tight: TightPair? = nil) -> PendingConflict? {
             guard pair.member == me || member(pair.member)?.role == .kid,
                   let a = byID[pair.a], let b = byID[pair.b] else { return nil }
             let ends = max(a.event.end ?? a.event.start, b.event.end ?? b.event.start)
             guard ends > now, a.event.start < horizon else { return nil }
-            return PendingConflict(pair: pair, a: a, b: b)
+            return PendingConflict(pair: pair, a: a, b: b, tight: tight)
+        }
+        let clashes = conflictPairs.compactMap { pending($0) }
+        let tight = travelPlan.tight.compactMap { pending($0.pair, tight: $0) }
+        guard !tight.isEmpty else { return clashes }
+        return (clashes + tight).sorted { x, y in
+            x.a.event.start == y.a.event.start ? x.id < y.id : x.a.event.start < y.a.event.start
         }
     }
 }
@@ -53,6 +62,7 @@ extension Board {
             return CalendarRules.isHidden(row, source: row.sourceID.flatMap { sources[$0] })
                 || CalendarRules.ownerDeclined(row)
         }
+        travelPlan.tight.removeAll { settled($0.a) || settled($0.b) }
         let before = conflictPairs.count
         conflictPairs.removeAll { settled($0.a) || settled($0.b) }
         guard conflictPairs.count != before else { return }
