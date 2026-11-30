@@ -559,7 +559,8 @@ final class HouseWalkTests: XCTestCase {
                 XCTAssertLessThan(simd_distance(spot.at, HouseFinds.jetty), 2.9)
             }
         }
-        let landKinds = HouseFinds.kinds.filter { $0.sort != .fish }.map(\.id)
+        // (What the tide leaves is on the beach by the Huzz House, not in the town: HuzzTests.)
+        let landKinds = HouseFinds.kinds.filter { $0.sort != .fish && $0.sort != .beach }.map(\.id)
         XCTAssertGreaterThanOrEqual(kinds.intersection(landKinds).count, landKinds.count - 2, "\(Set(landKinds).subtracting(kinds)) never turned up")
         XCTAssertTrue(kinds.contains(HouseFinds.seeds))
         // The book: every kind has a name and something said of it, each tool is for a sort there is.

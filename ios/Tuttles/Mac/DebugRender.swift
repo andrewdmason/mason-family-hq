@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import SceneKit
+import SwiftUI
 
 /// For checking how the games look at a Mac window's shape with someone at
 /// the Mac: `--render-run=<file.png>` (Math's run, a few seconds in) or
@@ -60,8 +61,22 @@ enum DebugRender {
         walkabout.begin(playing: true, grown: grown)
         walkabout.vocabDone = true
         walkabout.mathDone = true
+        walkabout.vocab = [
+            HuzzWord(word: "swift", meaning: "moving very fast", example: "The swift rabbit darted into the bushes.", right: "fast",
+                     wrong: [.init(text: "slow", why: "Slow is the opposite of swift."), .init(text: "strong", why: "Strong animals can be powerful, but swift is about speed, not strength."),
+                             .init(text: "active", why: "Active just means busy moving; it does not say how fast.")]),
+            HuzzWord(word: "keen", meaning: "very eager or interested", example: "Maya is keen to join the chess club.", right: "eager",
+                     wrong: [.init(text: "bored", why: "Bored is the opposite of keen; a keen person is excited to do something."), .init(text: "clean", why: "Clean rhymes with keen, but it means not dirty."),
+                             .init(text: "nervous", why: "Nervous is a jumpy feeling too, but it means worried, not eager.")]),
+            HuzzWord(word: "fraud", meaning: "dishonest trickery used to gain money", example: "The online charity turned out to be a fraud.", right: "scam",
+                     wrong: [.init(text: "honesty", why: "Honesty is the opposite of fraud, which is dishonest trickery."), .init(text: "joke", why: "A joke can trick people, but it is harmless fun, not stealing money."),
+                             .init(text: "crime", why: "Fraud is one kind of crime, but crime is far too general.")]),
+            HuzzWord(word: "urgent", meaning: "needing attention right away", example: "The doctor got an urgent phone call.", right: "pressing",
+                     wrong: [.init(text: "unimportant", why: "Unimportant things can wait; urgent things cannot."), .init(text: "loud", why: "Alarms are loud, but urgent means it must be handled now, not noisy.")]),
+        ]
         walkabout.words = [.init(word: "abundant", meaning: "More than enough.", example: "The garden had an abundant crop of tomatoes"),
-                           .init(word: "candid", meaning: "honest and direct", example: nil)]
+                           .init(word: "candid", meaning: "honest and direct", example: nil),
+                           .init(word: "meander", meaning: "To wander with no hurry.", example: nil), .init(word: "frugal", meaning: "Careful with money.", example: nil)]
         var shown = [walkabout.parentsShown(), HouseShown(kid: "brother", name: "Sebastian", mine: false, state: theirs, look: .sebastian)]
         if !grown { shown.append(HouseShown(kid: me, name: house.name, mine: true, state: house.state, look: MathStore.shared.look)) }
         stage.show(shown)
@@ -115,6 +130,90 @@ enum DebugRender {
             if let toast = walkabout.toast { print("WALK toast=\(toast)") }
             if let sheet = walkabout.sheet { print("WALK sheet=\(sheet.id)"); walkabout.sheet = nil }
         }
+        // `--render-huzz=<who>`: speak to one of the Huzz House (or "nana"), wherever they're standing.
+        // `--render-huzz-set=<girl>:<points>:<dates>;…` has things already that far along with her (`:steady`, `:home` after it for more);
+        // `--render-huzz-do=talk,reply:0,give:surfwax,go:pier,steady,dinner,move,part,menu;…` does those in turn, each printed on a HUZZ line;
+        // `--render-card=<file.png>` draws the card as it then stands, and `--render-book=<file.png>` his book.
+        stage.huzz.start()
+        house.forgetHuzz()
+        if let hour = Launch.value("huzz-hour").flatMap(Int.init) { HuzzDesk.forced = hour }
+        for (nth, entry) in (Launch.value("render-huzz-set") ?? "").split(separator: ";").enumerated() {
+            let parts = entry.split(separator: ":").map(String.init)
+            guard parts.count >= 2, let points = Int(parts[1]) else { continue }
+            let day = MathStore.day()
+            _ = house.perform(.huzz(.meet(girl: parts[0], day: "2020-01-01")))
+            // (A heart for every word she's heard him get right: enough of them for the points asked for, and one over.)
+            for n in 0...(points / 100) { _ = house.perform(.huzz(.said(girl: parts[0], word: "word\(n)", right: true, second: false, points: 0, taken: false, day: String(format: "2019-01-%02d", n + 1)))) }
+            for talk in ["t0", "t1", "t2", "e4", "t6", "e8"] where points >= (talk == "e8" ? 800 : talk == "t6" ? 600 : talk == "e4" ? 400 : 0) {
+                _ = house.perform(.huzz(.talk(girl: parts[0], talk: talk, told: nil, learned: nil, points: 0, taken: false, day: "2020-01-0\(talk.last ?? "0")")))
+            }
+            for n in 0..<(parts.count > 2 ? Int(parts[2]) ?? 0 : 0) { _ = house.perform(.huzz(.date(girl: parts[0], place: "pier", points: 0, coins: 0, taken: false, day: "2020-02-0\(n + 1)"))) }
+            _ = house.perform(.huzz(.favour(girl: parts[0], points: points, taken: false, day: "2020-03-0\(nth + 1)")))
+            if parts.contains("steady") || parts.contains("home") { _ = house.perform(.huzz(.steady(girl: parts[0], coins: 0, day: "2020-04-01"))) }
+            if parts.contains("home") {
+                _ = house.perform(.huzz(.dinner(points: 0)))
+                _ = house.perform(.huzz(.move(coins: 0, day: day)))
+            }
+            print("HUZZ set \(parts[0]) points=\(house.state.hearts.bond(parts[0]).points) stage=\(house.state.hearts.stage(parts[0]))")
+        }
+        if Launch.value("render-huzz-set") != nil {
+            var again = shown.filter { !$0.mine }
+            let partner = walkabout.huzz.partner(of: house.state.huzz)
+            if !grown { again.append(HouseShown(kid: me, name: house.name, mine: true, state: house.state, look: MathStore.shared.look, partner: partner?.look, people: partner.map { [walkabout.myName, $0.name] } ?? [])) }
+            stage.show(again)
+        }
+        walkabout.refresh()
+        run(0.3)
+        if let who = Launch.value("render-huzz") {
+            let desk = walkabout.huzz
+            func report(_ what: String) {
+                guard let card = desk.card else { print("HUZZ \(what): no card"); return }
+                print("HUZZ \(what): [\(card.who)] \(card.text.replacingOccurrences(of: "\n", with: " / "))" + (card.gained.map { " (\($0 > 0 ? "+" : "")\($0))" } ?? "") + (card.note.map { " {\($0)}" } ?? ""))
+                for reply in card.replies { print("HUZZ   \(reply.id): \(reply.text)") }
+            }
+            if let target = stage.usable.first(where: { $0.id == "huzz:\(who)" }) {
+                stage.warp(to: SIMD2(target.at.x, target.at.z) + SIMD2(0.9, 1.1))
+                run(0.4)
+                print("HUZZ reach=\(walkabout.prompt?.label ?? "-")")
+            } else {
+                print("HUZZ nobody called \(who) is out: \(stage.usable.filter { $0.id.hasPrefix("huzz:") }.map(\.id))")
+            }
+            desk.use(who)
+            report("open")
+            if let said = walkabout.said { print("HUZZ said=\(said.who): \(said.text)") }
+            for step in (Launch.value("render-huzz-do") ?? "").split(separator: ",").map(String.init) {
+                let parts = step.split(separator: ":").map(String.init)
+                switch parts[0] {
+                case "talk": desk.talk()
+                case "reply": desk.reply(parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
+                // The reply that shows he knows the word (`know`), or the first that doesn't (`blunder`).
+                case "know", "blunder":
+                    let right = desk.card?.replies.first { reply in walkabout.vocab.contains { reply.text.contains($0.right) && (desk.card?.note ?? "").contains("\u{201C}\($0.word)\u{201D}") } }
+                    let pick = parts[0] == "know" ? right : desk.card?.replies.first { $0.id != right?.id }
+                    if let pick { desk.reply(pick.id) }
+                case "give": if parts.count > 1, let gift = HuzzHouse.gift(parts[1...].joined(separator: ":")) { desk.give(gift) }
+                case "go": if parts.count > 1, let place = HuzzHouse.place(parts[1]) { desk.go(place) }
+                case "back": desk.giveBack()
+                case "steady": desk.askSteady()
+                case "dinner": desk.dinner()
+                case "move": desk.askMove()
+                case "part": desk.part()
+                case "gifts": desk.show(.gifts)
+                case "places": desk.show(.places)
+                case "menu": desk.menu()
+                case "open": desk.use(parts.count > 1 ? parts[1] : who)
+                default: break
+                }
+                report(step)
+                run(0.2)
+            }
+            let hearts = house.state.hearts
+            print("HUZZ state words=\(hearts.bond(who).words) points=\(hearts.bond(who).points) hearts=\(hearts.bond(who).hearts) stage=\(hearts.stage(who)) steady=\(hearts.steady ?? "-") home=\(hearts.home) left=\(desk.talksLeft) mail=\(hearts.mail.count) coins=\(house.coins)")
+            if let path = Launch.value("render-card") { picture(HuzzSheet(walkabout: walkabout, flat: true).frame(width: 540).background(Color(white: 0.96)), to: path) }
+            walkabout.sheet = nil
+        }
+        if let path = Launch.value("render-book") { picture(HuzzBookSheet(walkabout: walkabout, flat: true).frame(width: 540).background(Color(white: 0.96)), to: path) }
+        print("HUZZ out=\(stage.huzz.out.joined(separator: ",")) nodes=\(stage.huzz.node.childNodes.map { "\($0.name ?? "?")@\(Int($0.presentation.simdPosition.x)),\(Int($0.presentation.simdPosition.y)),\(Int($0.presentation.simdPosition.z))\($0.presentation.isHidden ? "H" : "")" }.joined(separator: " "))")
         if let far = Launch.value("render-far").flatMap(Float.init) { stage.pinch(by: CGFloat(stage.looking.distance / far)) }
         if let q = Launch.value("render-quarters").flatMap(Int.init) { for _ in 0..<q { stage.turn(1) } }
         walkabout.refresh()
@@ -126,6 +225,15 @@ enum DebugRender {
         let image = renderer.snapshot(atTime: start + Double(frame) / 60, with: size, antialiasingMode: .multisampling4X)
         guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
               let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { exit(3) }
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// A view of SwiftUI's own (no glass, no scene in it), drawn straight into a picture.
+    private static func picture(_ view: some View, to path: String) {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { print("HUZZ no picture"); return }
         try? png.write(to: URL(fileURLWithPath: path))
     }
 

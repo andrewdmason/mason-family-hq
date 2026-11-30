@@ -184,9 +184,12 @@ struct HouseGround {
                 if fine(SIMD2(p.x, from.y)) { p = SIMD2(p.x, from.y) } else if fine(SIMD2(from.x, p.y)) { p = SIMD2(from.x, p.y) } else { return from }
             }
         }
-        // And never off the edge of the town.
-        let pad: Float = 9
-        return SIMD2(min(max(p.x, HouseTown.west - pad), HouseTown.east + pad), min(max(p.y, HouseTown.north - pad), HouseTown.south + pad))
+        // Never off the edge of the town (or of the way out to the bay), and only a few steps into the water.
+        p = HouseTown.afoot(p)
+        if floor == 0, !HouseBay.afoot(p) {
+            if HouseBay.afoot(SIMD2(p.x, from.y)) { p = SIMD2(p.x, from.y) } else if HouseBay.afoot(SIMD2(from.x, p.y)) { p = SIMD2(from.x, p.y) } else { return from }
+        }
+        return p
     }
 }
 

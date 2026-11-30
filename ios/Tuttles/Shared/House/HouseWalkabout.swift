@@ -33,6 +33,10 @@ final class HouseWalkabout {
         case project(String)
         /// Their book of finds, their pockets and their tools.
         case book
+        /// With one of the girls at the Huzz House, or Nana (HuzzWalk.swift).
+        case huzz(String)
+        /// Their book of who's who out there, and how things stand with each.
+        case hearts
 
         var id: String {
             switch self {
@@ -40,6 +44,8 @@ final class HouseWalkabout {
             case .plant(let plot): "plant:\(plot)"
             case .project(let id): "project:\(id)"
             case .book: "book"
+            case .huzz(let who): "huzz:\(who)"
+            case .hearts: "hearts"
             }
         }
     }
@@ -86,6 +92,8 @@ final class HouseWalkabout {
     @ObservationIgnored var mathDone = false
     /// The words they're learning in Vocab just now, for the neighbours to use.
     @ObservationIgnored var words: [HouseNeighbours.Word] = []
+    /// And for the girls at the Huzz House to use, with what it takes to tell whether he knows them (HuzzWalk.swift).
+    @ObservationIgnored var vocab: [HuzzWord] = []
 
     /// How many things each neighbour has said today.
     @ObservationIgnored private var turns: [String: Int] = [:]
@@ -101,6 +109,11 @@ final class HouseWalkabout {
         let args = CommandLine.arguments
         return args.firstIndex(of: "--house-odd").flatMap { args.count > $0 + 1 ? HouseBustle.Scene(rawValue: args[$0 + 1]) : nil }
     }()
+
+    /// The Huzz House, out on the bay: who's there, how things stand with each of them, and what's said (HuzzWalk.swift).
+    @ObservationIgnored private(set) lazy var huzz = HuzzDesk(self)
+    /// Told when a house has to be shown again: somebody's moved in to one, or out.
+    @ObservationIgnored var reshow: (() -> Void)?
 
     init(stage: HouseStage) {
         self.stage = stage
@@ -141,6 +154,7 @@ final class HouseWalkabout {
         mathDone = MathStore.shared.goalReachedToday
         if CommandLine.arguments.contains("--house-practised") { (vocabDone, mathDone) = (true, true) }
         guard let local else { return }
+        vocab = HuzzWord.list(local)
         // The words still being learned, the ones seen most lately first.
         let learning = local.progress.values.filter { $0.stage < 3 && $0.item.hasPrefix("w:") }.sorted { ($0.lastSeenOn, $0.item) > ($1.lastSeenOn, $1.item) }
         words = learning.prefix(14).compactMap { p in
@@ -153,7 +167,7 @@ final class HouseWalkabout {
     @ObservationIgnored private var known: (stamp: Int, role: String, town: HouseTownState, people: [Person])?
 
     /// The town everyone shares, with what's waiting here counted in.
-    private var town: HouseTownState { fresh().town }
+    var town: HouseTownState { fresh().town }
 
     /// Everyone in the family the town knows of: the kids on the street, and Mom and Dad.
     var people: [Person] { fresh().people }
@@ -232,6 +246,7 @@ final class HouseWalkabout {
         museum(&props, &targets)
         projects(town, &props, &targets)
         residents(&props, &targets)
+        huzz.standing(&props, &targets)
         for key in stage.standingHouses.sorted() {
             doorstep(key, town, today, &props, &targets)
             garden(key, town, today, &props, &targets)
@@ -265,7 +280,7 @@ final class HouseWalkabout {
     }
 
     /// What's been done goes to the website, and the town's looked at again.
-    private func sent() {
+    func sent() {
         refresh()
         guard let store else { return }
         Task { @MainActor [weak self] in
@@ -289,6 +304,7 @@ final class HouseWalkabout {
         case "shoo": shoo(parts[1])
         case "sign": sheet = .project(parts[1]); MathAudio.shared.play("tap", volume: 0.4)
         case "talk": talk(parts[1])
+        case "huzz": huzz.use(parts[1])
         case "plinth": look(parts[1])
         case "pet": pet(parts[1])
         case "odd":
@@ -469,6 +485,8 @@ final class HouseWalkabout {
     private func out(_ town: HouseTownState, _ today: String) -> [HouseFinds.Spot] {
         let all = spots(today)
         var out = Array(all.spots.filter { $0.n < HouseFinds.count(vocabDone: vocabDone, mathDone: mathDone) })
+        // What the tide's left on the beach: a couple whatever happens, and one more for each of the day's goals.
+        out += HouseFinds.beach(for: me, day: today).prefix(HouseFinds.beachCount(vocabDone: vocabDone, mathDone: mathDone))
         if (town.projects["pond"] ?? 0) >= (HouseProjects.project("pond")?.cost ?? .max) { out += all.fish }
         return out.filter { !house.state.did($0.key(today)) }
     }
@@ -480,7 +498,7 @@ final class HouseWalkabout {
             let thing = HouseFinds.kind(spot.kind)?.name.lowercased() ?? "packet of seeds"
             let has = spot.sort.tool.map { house.state.tools.contains($0) } ?? true
             switch spot.sort {
-            case .ground:
+            case .ground, .beach:
                 // (A packet of seeds looks like a seed in the ground with its marker.)
                 props.append(HouseProp(key: "\(id):\(spot.kind)", model: spot.kind == HouseFinds.seeds ? "plant:sunflower:0" : "find:\(spot.kind)", at: at, glows: true))
                 targets.append(HouseTarget(id: id, at: at, label: "Pick up the \(thing)", reach: 1.5, symbol: "hand.point.up.left.fill"))

@@ -87,6 +87,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     let life = HouseLife()
     /// Everyone else: people out walking, the odd car, and the odd thing going on (HouseBustle.swift).
     let bustle = HouseBustle()
+    /// And who lives out at the Huzz House, on the bay (HuzzCast.swift).
+    let huzz = HuzzCast()
     /// The floor of the open house that's shown, for the renderer's thread.
     private var lifeFloor: Int?
 
@@ -216,6 +218,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         ground.posts = HouseTown.ground.posts
         ground.boxes = HouseTown.ground.boxes
         scene.rootNode.addChildNode(bustle.node)
+        scene.rootNode.addChildNode(huzz.node)
         // (Nothing's built until there's a street to show: `show`.)
         frame()
     }
@@ -272,6 +275,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         land.isHidden = under
         propHolder.isHidden = under
         bustle.node.isHidden = under
+        huzz.node.isHidden = under
         // (Nothing else is down there: no street, and nobody else's house.)
         for (kid, b) in built { b.node.isHidden = under && kid != opened }
         scene.background.contents = under ? HouseLook.color("3b2f26") : sky.picture
@@ -544,7 +548,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
 
     func pinch(by scale: CGFloat, about: CGPoint = .zero, height: CGFloat = 1) {
         lock.lock()
-        goal.distance = min(max(goal.distance / Float(scale), Self.closest), fit(HouseTown.reach) * 1.15)
+        goal.distance = min(max(goal.distance / Float(scale), Self.closest), fit(HouseTown.wideReach) * 1.15)
         lock.unlock()
         roamed()
     }
@@ -670,8 +674,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     func flyToTown(animated: Bool = true) {
         lock.lock()
         following = false
-        let m = HouseTown.middle
-        goal = Eye(target: SIMD3(m.x, 0.8, m.z), yaw: goal.yaw, distance: fit(HouseTown.reach))
+        let m = HouseTown.wideMiddle
+        goal = Eye(target: SIMD3(m.x, 0.8, m.z), yaw: goal.yaw, distance: fit(HouseTown.wideReach))
         if !animated { eye = goal }
         lock.unlock()
         moved = true
@@ -956,6 +960,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         }
         // The town goes about its business, whoever's watching; and nobody walks through a car.
         bustle.step(dt, player: walker.flatMap { arrived && $0.floor == 0 ? $0.at : nil })
+        huzz.step(dt, player: walker.flatMap { arrived && $0.floor == 0 ? $0.at : nil })
         ground.moving = bustle.inTheRoad
         guard let walker, arrived else { return false }
         let moved = walker.step(dt, steer: steer, running: running, facing: facing, ground: ground) { p, _, floor in
@@ -1051,6 +1056,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         }
         for deck in decks where simd_distance(p, deck.at) < deck.radius { return (deck.high, false, nil) }
         for platform in platforms where platform.box.holds(p) { return (platform.high, false, nil) }
+        // (In the bay, off the pier: wading.)
+        if HouseBay.depth(p) > 0.6 { return (-HouseBay.wadeDeep, true, nil) }
         // (Up on the big place's hill, or part way up its drive.)
         return (HouseTown.height(at: p) ?? 0, false, nil)
     }
@@ -1233,6 +1240,19 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     func pet(_ name: String) -> SIMD3<Float>? {
         guard let kid = opened, let b = built[kid], let at = life.pet(name) else { return nil }
         return SIMD3(b.lot.x, 0, b.lot.z) + at
+    }
+
+    /// Where somebody who lives in a house is just now, by name: about indoors if that house is the one that's open,
+    /// and otherwise at its front door. Nil if the house isn't standing.
+    func dweller(_ name: String, of kid: String) -> (at: SIMD3<Float>, floor: Int, indoors: Bool)? {
+        guard let b = built[kid] else { return nil }
+        if opened == kid, let at = life.person(name) {
+            let floor = Int(((at.y + 0.25) / HousePlan.storey).rounded(.down))
+            return (SIMD3(b.lot.x, 0, b.lot.z) + at, floor, true)
+        }
+        guard let door = door(of: kid) else { return nil }
+        let at = door.at + door.side * Float(0.9)
+        return (SIMD3(at.x, 0, at.y), 0, false)
     }
 
     private let propHolder = SCNNode()
