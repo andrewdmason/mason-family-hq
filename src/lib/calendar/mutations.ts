@@ -1181,6 +1181,11 @@ export async function setGoing(
       { event_id: eventId, member_email: memberEmail, going },
       { onConflict: "event_id,member_email" },
     );
+  // 23503: the event row is gone (deleted, or replaced elsewhere since the
+  // caller last read the calendar).
+  if (error?.code === "23503") {
+    return { error: "That event isn't on the calendar any more. Refresh to see it as it is now." };
+  }
   if (error) return { error: error.message };
 
   let warning: string | undefined;

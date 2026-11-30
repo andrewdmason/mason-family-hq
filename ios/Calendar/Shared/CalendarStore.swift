@@ -796,7 +796,29 @@ final class CalendarStore {
                 self.snapshot.events += removed.filter { gone in !self.snapshot.events.contains { $0.id == gone.id } }
             }
         }
-        if moved { mutate(id) { $0.memberEmail = now.event.memberEmail } }
+        // The website moves a Google event by making it again on the new
+        // owner's calendar, organized by them, and deleting every other
+        // member's copy of the old one. Show that now: left in, one of those
+        // copies would be taken for the event, and the card's next change
+        // would go to a row that's gone.
+        let copies = moved
+            ? snapshot.events.filter { $0.id != id && CalendarRules.hideTarget($0) == CalendarRules.hideTarget(row) }
+            : []
+        if moved {
+            let gone = Set(copies.map(\.id))
+            snapshot.events.removeAll { gone.contains($0.id) }
+            mutate(id) {
+                $0.memberEmail = now.event.memberEmail
+                if $0.organizerEmail != nil { $0.organizerEmail = now.event.memberEmail }
+            }
+        }
+        let putOwnerBack = {
+            self.mutate(id) {
+                $0.memberEmail = row.memberEmail
+                $0.organizerEmail = row.organizerEmail
+            }
+            self.snapshot.events += copies.filter { copy in !self.snapshot.events.contains { $0.id == copy.id } }
+        }
         let goingBefore = snapshot.going[id]
         if moved || !goingChanges.isEmpty { snapshot.going[id] = now.going }
         let isKids = board.member(now.event.memberEmail)?.role == .kid
@@ -861,7 +883,7 @@ final class CalendarStore {
                     // Nothing saved; offer the swap, which makes this save afterwards.
                     self.batch {
                         putFieldsBack()
-                        self.mutate(id) { $0.memberEmail = row.memberEmail }
+                        putOwnerBack()
                         self.snapshot.going[id] = goingBefore
                         putAnswerBack()
                         for duty in dutyChanges { self.snapshot.duties[id, default: [:]][duty] = ownBefore[duty] }
@@ -878,7 +900,7 @@ final class CalendarStore {
             if moved {
                 // Whoever had it stays on as going, as the website records.
                 let reply = await self.part(sent, "“\(title)” couldn't move calendars", report) {
-                    self.mutate(id) { $0.memberEmail = row.memberEmail }
+                    putOwnerBack()
                     self.snapshot.going[id] = goingBefore
                 } _: {
                     try await CalendarAPI.post("owner", ["id": sid, "memberEmail": now.event.memberEmail])
