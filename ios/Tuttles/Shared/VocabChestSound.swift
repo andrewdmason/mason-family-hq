@@ -7,6 +7,11 @@ import Foundation
 // is made here, in numbers, so there are no files to ship or to credit and the
 // Mac has it too. Like Math's sound it's ambient: it plays over whatever else
 // is playing and keeps quiet when the phone's switch is on silent.
+//
+// Reading's score reveal (ReadingReveal.swift) plays here too: a drumroll
+// while it's marked, a card turned for each answer, a chime climbing the
+// scale for each one right and a thud for each wrong, the slam of the score,
+// a fanfare for every one right, and the gem's shimmer in the chest after.
 
 final class VocabChestSound: @unchecked Sendable {
     static let shared = VocabChestSound()
@@ -15,9 +20,18 @@ final class VocabChestSound: @unchecked Sendable {
         case land, rattle, wind, burst, counted
         /// A coin counted: one of `coinSteps` pitches, low to high.
         case coin(Int)
+        /// A gem, after the coins.
+        case gem
+        /// Reading's reveal: the roll while it's marked, an answer turned over, a miss, the score landing, every one right.
+        case drum, flip, wrong, slam, fanfare
+        /// An answer right: one of `coinSteps` pitches, climbing with each.
+        case right(Int)
 
         static let coinSteps = 6
-        static var allCases: [Sound] { [.land, .rattle, .wind, .burst, .counted] + (0..<coinSteps).map(Sound.coin) }
+        static var allCases: [Sound] {
+            [.land, .rattle, .wind, .burst, .counted, .gem, .drum, .flip, .wrong, .slam, .fanfare]
+                + (0..<coinSteps).map(Sound.coin) + (0..<coinSteps).map(Sound.right)
+        }
     }
 
     static let rate = 44_100.0
@@ -43,7 +57,7 @@ final class VocabChestSound: @unchecked Sendable {
                 try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
                 try? AVAudioSession.sharedInstance().setActive(true)
                 #endif
-                for _ in 0..<12 {
+                for _ in 0..<16 {
                     let voice = AVAudioPlayerNode()
                     engine.attach(voice)
                     engine.connect(voice, to: engine.mainMixerNode, format: Self.format)
@@ -106,6 +120,13 @@ final class VocabChestSound: @unchecked Sendable {
         case .burst: burst()
         case .counted: counted()
         case .coin(let step): coin(step: step)
+        case .gem: gem()
+        case .drum: drum()
+        case .flip: flip()
+        case .wrong: wrong()
+        case .slam: slam()
+        case .fanfare: fanfare()
+        case .right(let step): right(step: step)
         }
     }
 
@@ -239,5 +260,133 @@ final class VocabChestSound: @unchecked Sendable {
             for (index, hz) in run.enumerated() { ring(&out, at: 0.075 * Double(index), hz: hz, decay: 0.22, gain: 0.7) }
             for hz in [523.25, 783.99, 1046.5, 1318.5, 1568] { ring(&out, at: 0.32, hz: hz, decay: 0.5, gain: 0.5) }
         }, peak: 0.8)
+    }
+
+    // MARK: - Reading's reveal
+
+    /// A gem: crystal ringing high and fast, then a shimmer hanging over it.
+    private static func gem() -> [Float] {
+        make(1.6, { out in
+            let run: [Double] = [2093, 2637, 3136, 4186, 5274, 6272]
+            for (index, hz) in run.enumerated() { ring(&out, at: 0.04 * Double(index), hz: hz, decay: 0.35, gain: 0.55) }
+            for hz in [1568.0, 2093, 3136] { ring(&out, at: 0.26, hz: hz, decay: 0.7, gain: 0.35) }
+            var noise = Noise()
+            var phase = 0.0
+            for i in out.indices {
+                let t = Double(i) / rate
+                phase += 2 * .pi * 7 / rate
+                // A fizz of sparkle, rising and falling.
+                out[i] += 0.05 * noise.next() * exp(-t / 0.5) * (0.5 + 0.5 * sin(phase))
+            }
+        }, peak: 0.75)
+    }
+
+    /// The drumroll while it's marked: a snare, quicker and louder, over a low rumble.
+    private static func drum() -> [Float] {
+        let length = 1.5
+        return make(length, { out in
+            var noise = Noise()
+            var at = 0.0, n = 0
+            while at < length - 0.05 {
+                let k = at / length
+                knock(&out, at: at, hz: 190 + 40 * Double(n % 2), length: 0.012, gain: 0.35 + 0.65 * k, noise: &noise)
+                at += 0.07 - 0.035 * k
+                n += 1
+            }
+            var phase = 0.0
+            for i in out.indices {
+                let t = Double(i) / rate, k = t / length
+                phase += 2 * .pi * (70 + 30 * k) / rate
+                out[i] += 0.35 * k * sin(phase)
+            }
+        }, peak: 0.7)
+    }
+
+    /// A card turned over: a quick swish of air and a snap.
+    private static func flip() -> [Float] {
+        make(0.24, { out in
+            var noise = Noise()
+            var low = 0.0
+            for i in out.indices {
+                let t = Double(i) / rate
+                let white = noise.next()
+                low += (0.05 + 0.5 * t / 0.18) * (white - low)
+                out[i] = low * sin(.pi * min(1, t / 0.12)) * 0.9
+            }
+            knock(&out, at: 0.115, hz: 900, length: 0.006, gain: 0.7, noise: &noise)
+        }, peak: 0.55)
+    }
+
+    /// An answer right: a bright chord struck, the root and the fifth an octave up, higher with each.
+    private static func right(step: Int) -> [Float] {
+        let scale: [Double] = [0, 2, 4, 5, 7, 9]
+        let hz = 659.25 * pow(2, scale[max(0, min(scale.count - 1, step))] / 12)
+        return make(0.7, { out in
+            ring(&out, at: 0, hz: hz, decay: 0.25, gain: 0.8)
+            ring(&out, at: 0.012, hz: hz * 1.5, decay: 0.22, gain: 0.55)
+            ring(&out, at: 0.03, hz: hz * 2, decay: 0.3, gain: 0.45)
+            ring(&out, at: 0.06, hz: hz * 4, decay: 0.12, gain: 0.25)
+        }, peak: 0.7)
+    }
+
+    /// An answer wrong: a dull, buzzing bonk that sags.
+    private static func wrong() -> [Float] {
+        make(0.45, { out in
+            var noise = Noise()
+            var phase = 0.0
+            for i in out.indices {
+                let t = Double(i) / rate
+                phase += 2 * .pi * (150 - 60 * min(1, t / 0.3)) / rate
+                // Odd harmonics only: hollow, like a buzzer heard through a wall.
+                let tone = sin(phase) + 0.33 * sin(3 * phase) + 0.2 * sin(5 * phase)
+                out[i] = tone * exp(-t / 0.16)
+            }
+            knock(&out, at: 0, hz: 120, length: 0.03, gain: 0.8, noise: &noise)
+        }, peak: 0.6)
+    }
+
+    /// The score landing: a boom that drops away, a long crash over it, and a low chord.
+    private static func slam() -> [Float] {
+        make(2.2, { out in
+            var noise = Noise()
+            var phase = 0.0, low = 0.0
+            for i in out.indices {
+                let t = Double(i) / rate
+                phase += 2 * .pi * (48 + 190 * exp(-t / 0.05)) / rate
+                low += (0.04 + 0.85 * exp(-t / 0.08)) * (noise.next() - low)
+                out[i] = 1.5 * sin(phase) * exp(-t / 0.45) + 0.8 * low * exp(-t / 0.6)
+            }
+            for hz in [130.81, 196.0, 261.63] { ring(&out, at: 0.01, hz: hz, decay: 0.8, gain: 0.35) }
+        }, peak: 0.9)
+    }
+
+    /// Every one right: a brass-ish call, three short and one long, then the chord held.
+    private static func fanfare() -> [Float] {
+        make(2.6, { out in
+            func horn(_ out: inout [Double], at start: Double, hz: Double, length: Double, gain: Double) {
+                let from = Int(start * rate)
+                guard from < out.count else { return }
+                var phase = 0.0, vibrato = 0.0
+                for i in from..<min(out.count, from + Int((length + 0.5) * rate)) {
+                    let t = Double(i - from) / rate
+                    vibrato += 2 * .pi * 5.5 / rate
+                    phase += 2 * .pi * hz * (1 + 0.004 * sin(vibrato) * min(1, t / 0.3)) / rate
+                    let attack = min(1, t / 0.025)
+                    let body = t < length ? 1 : exp(-(t - length) / 0.12)
+                    // Brassy: a stack of harmonics, the upper ones coming in as it swells.
+                    var tone = 0.0
+                    for h in 1...7 { tone += sin(Double(h) * phase) / Double(h) * (h > 3 ? min(1, t / 0.08) : 1) }
+                    out[i] += gain * attack * body * tone
+                }
+            }
+            let g: Double = 392, c: Double = 523.25, e: Double = 659.25, hiG: Double = 783.99
+            horn(&out, at: 0.00, hz: g, length: 0.11, gain: 0.5)
+            horn(&out, at: 0.15, hz: g, length: 0.11, gain: 0.5)
+            horn(&out, at: 0.30, hz: g, length: 0.11, gain: 0.5)
+            horn(&out, at: 0.45, hz: c, length: 0.55, gain: 0.6)
+            horn(&out, at: 1.05, hz: e, length: 0.14, gain: 0.5)
+            for hz in [c, e, hiG, c * 2] { horn(&out, at: 1.25, hz: hz, length: 0.9, gain: 0.32) }
+            ring(&out, at: 1.25, hz: c * 4, decay: 0.6, gain: 0.3)
+        }, peak: 0.85)
     }
 }

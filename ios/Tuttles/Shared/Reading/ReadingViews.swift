@@ -100,15 +100,22 @@ struct ReadingHomeView: View {
         attempt = ReadingAttempt(passage: next.passage, level: level, number: next.number)
     }
 
+    /// The page: today's three (the goal) up top with the way into the next
+    /// passage, the last two weeks under it, then the passages already done,
+    /// to look over again. The ones still to come aren't listed: only how many.
     private func list(_ level: VocabLevel) -> some View {
         let passages = reading.passages(level)
         let next = reading.next(level)
+        let today = MathStore.day()
+        let todays = reading.done(on: today)
+        let history = reading.history(level)
+        let left = passages.filter { reading.result(for: $0.id) == nil }.count
         return ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Reading Comprehension")
                         .font(.system(.largeTitle, design: .serif).weight(.semibold))
-                    Text("\(level.name). One passage at a time, \(ReadingRules.questions(level)) questions each. On the test you get about \(VocabRules.clock(ReadingRules.paceMs(level))) for a passage and its questions.")
+                    Text("\(level.name). Three passages a day. On the test you get about \(VocabRules.clock(ReadingRules.paceMs(level))) for a passage and its \(ReadingRules.questions(level)) questions.")
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -124,12 +131,19 @@ struct ReadingHomeView: View {
                     }
                 }
                 .padding(.top, 28)
-                .padding(.bottom, 8)
 
-                GlassEffectContainer(spacing: 10) {
-                    VStack(spacing: 10) {
-                        ForEach(Array(passages.enumerated()), id: \.element.id) { index, passage in
-                            row(passage, number: index + 1, level: level, isNext: next?.passage.id == passage.id)
+                ReadingToday(todays: todays, next: next, left: left, today: today,
+                             perDay: reading.perDay, streak: reading.streak(today: today))
+
+                if !history.isEmpty {
+                    Text("Done").font(.title3.weight(.semibold)).padding(.top, 4)
+                    GlassEffectContainer(spacing: 10) {
+                        VStack(spacing: 10) {
+                            ForEach(history, id: \.passage) { result in
+                                if let index = passages.firstIndex(where: { $0.id == result.passage }) {
+                                    doneRow(passages[index], result: result, number: index + 1, level: level)
+                                }
+                            }
                         }
                     }
                 }
@@ -141,9 +155,10 @@ struct ReadingHomeView: View {
         .scrollContentBackground(.hidden)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             Group {
-                if let next {
+                if next != nil {
                     Button { start(level) } label: {
-                        Text("Start passage \(next.number)").font(.headline).frame(maxWidth: .infinity).frame(height: 40)
+                        Text(todays.count < ReadingRules.daily ? "Start passage \(todays.count + 1) of \(ReadingRules.daily) today" : "Read another passage")
+                            .font(.headline).frame(maxWidth: .infinity).frame(height: 40)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(TuttlesLook.accent)
@@ -162,50 +177,175 @@ struct ReadingHomeView: View {
         }
     }
 
-    /// One passage in the list. A done one opens again, to look over; the
-    /// next starts from here or from the button below; the rest wait their turn.
-    private func row(_ passage: ReadingPassage, number: Int, level: VocabLevel, isNext: Bool) -> some View {
-        let result = reading.result(for: passage.id)
+    /// A passage done: open it again to look it over.
+    private func doneRow(_ passage: ReadingPassage, result: ReadingResult, number: Int, level: VocabLevel) -> some View {
+        let chest = ReadingChest.earned(correct: result.correct, total: result.total)
         return Button {
-            if let result {
-                attempt = ReadingAttempt(passage: passage, level: level, number: number, result: result)
-            } else if isNext {
-                start(level)
-            }
+            attempt = ReadingAttempt(passage: passage, level: level, number: number, result: result)
         } label: {
             HStack(spacing: 14) {
-                Text("\(number)")
-                    .font(.headline)
-                    .monospacedDigit()
-                    .foregroundStyle(result != nil ? Color.white : isNext ? TuttlesLook.accent : Color.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(result != nil ? AnyShapeStyle(VocabLook.right) : AnyShapeStyle(Color.primary.opacity(0.07)), in: .circle)
+                VocabChestIcon(look: chest.look, open: true, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    // Its title waits until it's done: a title gives the main idea away.
-                    Text(result != nil ? passage.title : "Passage \(number)").font(.headline)
-                    Text(passage.subject).font(.subheadline).foregroundStyle(.secondary)
+                    Text(passage.title).font(.headline)
+                    Text("\(passage.subject) · \(result.at.formatted(.dateTime.weekday(.wide).month().day()))")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                if let result {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("\(result.correct) of \(result.total)").font(.headline).monospacedDigit()
-                        Text(VocabRules.clock(result.ms)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                } else if isNext {
-                    Text("Next").font(.subheadline.weight(.semibold)).foregroundStyle(TuttlesLook.accent)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(result.correct) of \(result.total)").font(.headline).monospacedDigit()
+                    Text(VocabRules.clock(result.ms)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
                 }
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(result == nil && !isNext)
         .vocabGlass(radius: 22)
-        .opacity(result != nil || isNext ? 1 : 0.6)
         .accessibilityElement(children: .combine)
     }
+}
+
+
+/// The top of Reading's page: today's three, each slot filled with the chest
+/// it won, and the last two weeks of them under it.
+struct ReadingToday: View {
+    let todays: [ReadingResult]
+    let next: (passage: ReadingPassage, number: Int)?
+    /// Passages not done yet, at this level.
+    let left: Int
+    let today: String
+    let perDay: [String: Int]
+    let streak: Int
+    /// Plain sheets for the glass: for a picture of it made without a window.
+    var plain = false
+
+    /// Today: a slot for each of the day's three, filled with the chest each won.
+    var body: some View {
+        VStack(spacing: 20) {
+            todayCard
+            fortnight
+        }
+    }
+
+    private var todayCard: some View {
+        let done = todays.count >= ReadingRules.daily
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Today").font(.title2.weight(.bold))
+                Spacer()
+                Text("\(min(todays.count, ReadingRules.daily)) of \(ReadingRules.daily)")
+                    .font(.title3.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(done ? VocabLook.rightText : .secondary)
+            }
+            HStack(spacing: 12) {
+                ForEach(0..<ReadingRules.daily, id: \.self) { slot in
+                    daySlot(slot < todays.count ? todays[slot] : nil, isNext: slot == todays.count, number: slot + 1)
+                }
+            }
+            Group {
+                if done {
+                    Label {
+                        Text(todays.count > ReadingRules.daily
+                             ? "Today's three are done, and \(todays.count - ReadingRules.daily) more. +\(ReadingPay.dayCoins) coins for the three."
+                             : "Today's three are done. +\(ReadingPay.dayCoins) coins for finishing them.")
+                    } icon: {
+                        Image(systemName: "star.fill").foregroundStyle(VocabLook.gold)
+                    }
+                    .font(.headline)
+                } else if let next {
+                    Text("Next: passage \(next.number), \(next.passage.subject.lowercased()). Finish all three for \(ReadingPay.dayCoins) coins more.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Text(left == 0 ? "Every passage is done." : left == 1 ? "1 passage left." : "\(left) passages left.")
+                .font(.footnote)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(20)
+        .readingGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous), flat: plain)
+    }
+
+    /// One of today's three: the chest it won, or waiting.
+    private func daySlot(_ result: ReadingResult?, isNext: Bool, number: Int) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return VStack(spacing: 8) {
+            if let result {
+                let chest = ReadingChest.earned(correct: result.correct, total: result.total)
+                VocabChestIcon(look: chest.look, open: true, size: 64)
+                Text("\(result.correct) of \(result.total)").font(.headline).monospacedDigit()
+                Text(chest.look.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            } else {
+                Text("\(number)")
+                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .foregroundStyle(isNext ? TuttlesLook.accent : Color.secondary.opacity(0.6))
+                    .frame(height: 64)
+                Text(isNext ? "Next" : "To do").font(.headline).foregroundStyle(isNext ? TuttlesLook.accent : .secondary)
+                Text(" ").font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .background {
+            if result == nil {
+                shape.strokeBorder(isNext ? TuttlesLook.accent.opacity(0.7) : Color.secondary.opacity(0.3), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+            } else {
+                shape.fill(Color.primary.opacity(0.05))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The last two weeks: a dot a day, full for the three done, part full for some, and the run of days going.
+    private var fortnight: some View {
+        let counts = perDay
+        let letters = ["S", "M", "T", "W", "T", "F", "S"]
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("The last two weeks").font(.headline)
+                Spacer()
+                if streak > 0 {
+                    Label(streak == 1 ? "1 day of three" : "\(streak) days in a row", systemImage: "flame.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+            }
+            HStack(spacing: 0) {
+                ForEach((0..<14).reversed(), id: \.self) { back in
+                    let day = VocabDay.add(today, -back)
+                    let count = counts[day] ?? 0
+                    let full = count >= ReadingRules.daily
+                    VStack(spacing: 6) {
+                        ZStack {
+                            Circle().fill(Color.primary.opacity(0.06))
+                            Circle()
+                                .trim(from: 0, to: min(1, Double(count) / Double(ReadingRules.daily)))
+                                .stroke(full ? VocabLook.right : TuttlesLook.accent.opacity(0.7), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                            if full {
+                                Image(systemName: "checkmark").font(.caption.weight(.black)).foregroundStyle(VocabLook.right)
+                            }
+                        }
+                        .frame(width: 26, height: 26)
+                        Text(letters[((VocabDay.number(day) + 4) % 7 + 7) % 7])
+                            .font(.caption2.weight(back == 0 ? .heavy : .regular))
+                            .foregroundStyle(back == 0 ? .primary : .secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(back == 0 ? "Today" : day): \(count) of \(ReadingRules.daily)")
+                }
+            }
+        }
+        .padding(20)
+        .readingGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous), flat: plain)
+    }
+
 }
 
 extension ReadingAttempt {
@@ -237,6 +377,8 @@ struct ReadingSessionView: View {
     var finished: (ReadingResult) -> Void = { _ in }
     let close: () -> Void
     @State private var leaving = false
+    /// It's just been marked: the score and the chest are being shown off (ReadingReveal).
+    @State private var revealing = false
     /// The miss whose lesson has finished typing.
     @State private var typed: Int?
 
@@ -272,6 +414,16 @@ struct ReadingSessionView: View {
             Button("Leave", role: .destructive, action: close)
         } message: {
             Text("Your answers and highlights won't be kept, and the passage starts again from the beginning.")
+        }
+        .overlay {
+            if revealing {
+                ReadingReveal(rights: attempt.passage.questions.indices.map(attempt.isRight), ms: attempt.result?.ms ?? 0,
+                              level: attempt.level, number: attempt.number,
+                              dayDone: attempt.result.map(ReadingStore.shared.finishedTheDay) ?? false) {
+                    withAnimation(.smooth(duration: 0.45)) { revealing = false }
+                }
+                .transition(.opacity)
+            }
         }
         .readingKeys { key in press(key) }
         .onAppear { attempt.startClock() }
@@ -663,7 +815,10 @@ struct ReadingSessionView: View {
             } else {
                 let left = attempt.count - attempt.answered
                 Button {
-                    if let result = attempt.finish() { finished(result) }
+                    if let result = attempt.finish() {
+                        finished(result)
+                        withAnimation(.easeIn(duration: 0.35)) { revealing = true }
+                    }
                 } label: {
                     Text(left == 0 ? "Finish and mark it" : "\(left) left to answer")
                         .font(.headline)
@@ -680,7 +835,7 @@ struct ReadingSessionView: View {
 
     /// 1 to 4 pick a choice; the arrows move between questions.
     private func press(_ key: GameKey) -> Bool {
-        guard !leaving else { return false }
+        guard !leaving, !revealing else { return false }
         switch key {
         case .left:
             attempt.previous()

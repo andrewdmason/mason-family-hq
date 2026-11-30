@@ -13,8 +13,9 @@ import Observation
 // (/tuttles/api/reading/passages, supabase/migrations/00243) and kept on the
 // device for when there's no connection. A level with none yet gets the
 // placeholders the app does ship (Reading/Bank, `source` "placeholder").
-// What's done is kept on this device only (ReadingStore); nothing goes to
-// the website yet.
+// What's done is kept on this device (ReadingStore). Each passage's chest
+// pays into the house's purse, which does go to the website (ReadingReveal.swift).
+
 
 // MARK: - The two levels
 
@@ -27,6 +28,8 @@ enum ReadingRules {
     /// Passages in the section.
     static func passages(_ level: VocabLevel) -> Int { level == .lower ? 5 : 6 }
     static func sectionMinutes(_ level: VocabLevel) -> Int { level == .lower ? 25 : 35 }
+    /// Passages a day: the goal (Andrew, 2026-11-30).
+    static let daily = 3
 
     /// The test's pace for one passage and its questions: 5:00 at Lower Level, 5:50 at Middle.
     static func paceMs(_ level: VocabLevel) -> Int { sectionMinutes(level) * 60_000 / passages(level) }
@@ -458,11 +461,55 @@ final class ReadingStore {
     func result(for passage: String) -> ReadingResult? { saved.results[passage] }
 
     func record(_ result: ReadingResult) {
+        let first = saved.results[result.passage] == nil
         saved.results[result.passage] = result
+        // Its chest's coins go in now, whether or not the chest is watched being opened,
+        // and the day's three done are 50 more.
+        if first, owner != nil, !bankOnly {
+            let chest = ReadingChest.earned(correct: result.correct, total: result.total)
+            HouseStore.shared.pay(key: ReadingPay.key(result.passage), coins: chest.coins, gems: chest.gems, from: "reading")
+            let day = MathStore.day(result.at)
+            if done(on: day).count >= ReadingRules.daily {
+                HouseStore.shared.pay(key: ReadingPay.dayKey(day), coins: ReadingPay.dayCoins, gems: 0, from: "reading")
+            }
+        }
         guard let owner, let data = try? Self.encoder.encode(saved) else { return }
         let url = file(owner)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
+    }
+
+    /// The passages done on a day (the family's, "2026-11-30"), at any level, in the order they were done.
+    func done(on day: String) -> [ReadingResult] {
+        saved.results.values.filter { MathStore.day($0.at) == day }.sorted { $0.at < $1.at }
+    }
+
+    /// This one was the day's third: the one that finished the day's goal.
+    func finishedTheDay(_ result: ReadingResult) -> Bool {
+        let day = done(on: MathStore.day(result.at))
+        return day.count >= ReadingRules.daily && day[ReadingRules.daily - 1].passage == result.passage
+    }
+
+    /// A level's passages done, the newest first.
+    func history(_ level: VocabLevel) -> [ReadingResult] {
+        saved.results.values.filter { $0.level == level }.sorted { $0.at > $1.at }
+    }
+
+    /// How many were done each day.
+    var perDay: [String: Int] {
+        saved.results.values.reduce(into: [:]) { counts, result in counts[MathStore.day(result.at), default: 0] += 1 }
+    }
+
+    /// Days in a row with the day's three done, up to today, or to yesterday while today's aren't done yet.
+    func streak(today: String) -> Int {
+        let counts = perDay
+        var day = (counts[today] ?? 0) >= ReadingRules.daily ? today : VocabDay.add(today, -1)
+        var run = 0
+        while (counts[day] ?? 0) >= ReadingRules.daily {
+            run += 1
+            day = VocabDay.add(day, -1)
+        }
+        return run
     }
 
     /// The first passage of the level not done yet, and which one it is (from 1).
