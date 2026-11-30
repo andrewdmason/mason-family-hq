@@ -27,6 +27,8 @@ struct HuzzWord: Equatable {
         let why: String?
     }
 
+    /// Its id in Vocab ("w:swift"), which its scene goes by (HuzzScenes.swift). None, for one made up for a test.
+    var id = ""
     let word: String
     let meaning: String
     let example: String?
@@ -45,6 +47,7 @@ struct HuzzWord: Equatable {
         let form = item.forms.first { $0.kind == "syn" }
         self.init(word: item.title, meaning: item.meaning, example: item.example, right: form?.answer,
                   wrong: form?.traps.map { Wrong(text: $0.text, why: $0.why) } ?? [])
+        id = item.id
     }
 
     /// The words to talk with: the ones he's still learning, the latest seen first, topped up with ones he knows.
@@ -194,12 +197,15 @@ final class HuzzDesk {
         let hour = Self.hour(), state = self.state
         var places: [String: HuzzHouse.Spot] = [:]
         func ground(_ spot: HuzzHouse.Spot) -> SIMD3<Float> { SIMD3(spot.at.x, 0, spot.at.y) }
-        // Nana's on the porch all day. At night there's only the door to knock at.
-        if HuzzHouse.part(hour: hour) < 3, let spot = HuzzHouse.spots["nana"] {
+        // Nana's on the porch all day. At night she sits up indoors, in her chair by the door.
+        let night = HuzzHouse.part(hour: hour) == 3
+        if let spot = HuzzHouse.spots[night ? "chair" : "nana"] {
             places["nana"] = spot
-            targets.append(HouseTarget(id: "huzz:nana", at: ground(spot), label: "Talk to Nana Huzz", reach: 2.1, symbol: "bubble.left.fill"))
-        } else if let spot = HuzzHouse.spots["knock"] {
-            targets.append(HouseTarget(id: "huzz:knock", at: ground(spot), label: "Knock", reach: 1.6, symbol: "hand.raised.fill"))
+            targets.append(HouseTarget(id: night ? "huzz:knock" : "huzz:nana", at: ground(spot), label: "Talk to Nana Huzz", reach: 2.1, symbol: "bubble.left.fill"))
+        }
+        // Indoors, the things there are to look at.
+        for look in HouseBay.looks {
+            targets.append(HouseTarget(id: "huzz:look:\(look.id)", at: SIMD3(look.at.x, 0, look.at.y), label: look.label, reach: 1.25, symbol: "eye.fill"))
         }
         for girl in HuzzHouse.girls {
             if lives(girl.id) {
@@ -224,6 +230,11 @@ final class HuzzDesk {
                                        symbol: close ? "heart.fill" : "bubble.left.fill"))
         }
         walk.stage.huzz.set(places)
+        // Near the house there's a party on: its music comes in over the town's, and goes again a little further off.
+        if let at = walk.stage.whereabouts?.at {
+            let far = simd_distance(SIMD2(at.x, at.z), (HouseBay.block.lo + HouseBay.block.hi) / 2)
+            if far < 52 { HouseMusic.shared.party(true) } else if far > 66 { HouseMusic.shared.party(false) }
+        }
         guard kid, walk.playing else { return }
         // Something of hers, lying on the sand.
         if let lost, !lost.found {
@@ -248,6 +259,7 @@ final class HuzzDesk {
         if what == "nana" || what == "knock" { nana(asleep: what == "knock"); return }
         if what == "lost" { pickUp(); return }
         if what.hasPrefix("mail:") { read(String(what.dropFirst(5))); return }
+        if what.hasPrefix("look:") { look(String(what.dropFirst(5))); return }
         open(what)
     }
 
@@ -257,6 +269,45 @@ final class HuzzDesk {
         if let brother = away(girl.id) { return "Lives at \(brother.name)'s" }
         guard let found = HuzzHouse.spot(of: girl, hour: Self.hour()) else { return "Gone in for the night" }
         return found.spot.doing.capitalizedFirst
+    }
+
+    // MARK: Indoors
+
+    /// Something indoors has been looked at (or hit).
+    private func look(_ what: String) {
+        func pick(_ lines: [String]) -> String { lines[Int(HouseFinds.seed(what, today) % UInt64(lines.count))] }
+        switch what {
+        case "fridge":
+            // Nana's list of who does what today: it goes round, a day at a time.
+            let jobs = ["Dishes", "Sweep the sand out", "Feed Kevin", "Find the screwdriver", "Hose down the porch", "Apologise to the mailman", "Take the gnome off the roof", "Nothing (earned)"]
+            let turn = Int(HouseFinds.seed("chores", today) % UInt64(jobs.count))
+            let list = HuzzHouse.girls.enumerated().map { "\($0.element.name): \(jobs[($0.offset + turn) % jobs.count].lowercased())" }.joined(separator: ". ")
+            walk.said = .init(who: "On the fridge, in Nana's writing", text: "TODAY. \(list).", symbol: "list.clipboard.fill",
+                              footnote: pick(["Under it, in crayon: \u{201C}Bex did not write this.\u{201D}", "Somebody's added: \u{201C}Nana: nothing (as usual).\u{201D} It's been crossed out, hard.",
+                                              "A note in the corner: \u{201C}WHO ATE THE CAKE. I have a list. It has one name on it.\u{201D}"]))
+        case "stairs":
+            walk.said = .init(who: "The sign", text: "NO BOYS UPSTAIRS. This means YOU. Yes, you, reading this. I can hear you thinking about it. Nana.", symbol: "hand.raised.fill",
+                              footnote: pick(["Underneath, in Bex's writing: \u{201C}And no Nanas downstairs.\u{201D}", "Somebody's drawn a small crab on it. The crab looks disappointed in you.",
+                                              "There's a slipper on the third step. It's a warning."]))
+        case "trophy":
+            walk.said = .init(who: "The trophy", text: "County Arm Wrestling, 1974. First place: N. Huzz. Second place: a marine. It doesn't give his name. Nana says he asked them not to.", symbol: "trophy.fill",
+                              footnote: pick(["It's been polished so often the little gold arm has no fingers left.", "There's a rubber duck sitting in the cup. Nobody's owning up."]))
+        case "shelf":
+            walk.said = .init(who: "Wren's shelf", text: pick([
+                "\u{201C}The Lighthouse Keeper Who Wouldn't Leave.\u{201D} \u{201C}An Uncle in the Well.\u{201D} \u{201C}Seals: A Listener's Guide.\u{201D} And nine dictionaries, all with bookmarks in.",
+                "\u{201C}One Hundred Ways to Say No.\u{201D} \u{201C}The Tide Talks Back.\u{201D} \u{201C}How to Disappear at Parties.\u{201D} And a cookbook, with a note: \u{201C}Coco's. DO NOT read the gravy page.\u{201D}",
+                "\u{201C}Great Silences of History.\u{201D} \u{201C}The Uncle Returns.\u{201D} \u{201C}Words Bex Doesn't Know (Vol. 4).\u{201D} One shelf is just rubber ducks. That isn't Wren's doing."]),
+                              symbol: "books.vertical.fill", footnote: "Every one of them's in alphabetical order. Don't move anything.")
+        case "drums":
+            MathAudio.shared.play("thud", volume: 0.8)
+            walk.said = .init(who: "The drums", text: pick(["BOOM. From upstairs, at once: \u{201C}NOT BEFORE NINE.\u{201D} It's four in the afternoon. Nana doesn't care.",
+                                                             "BOOM. A slipper comes down the stairs on its own, slowly, one step at a time. It stops at your feet.",
+                                                             "BOOM. Somewhere outside, Zadie yells: \u{201C}THAT'S THE WRONG ONE, the good one's on the LEFT.\u{201D}"]),
+                              symbol: "music.quarternote.3")
+        default:
+            return
+        }
+        if what != "drums" { MathAudio.shared.play("tap", volume: 0.5) }
     }
 
     // MARK: Nana
@@ -520,12 +571,17 @@ final class HuzzDesk {
     /// the start of a talk) goes on talking. Wrong, and she's put off: points lost, and no more real talk with her today.
     private func say(_ girl: HuzzGirl, _ voice: HuzzVoice, second: Bool) {
         var rng = MathRNG(seed: HouseFinds.seed(girl.id + me, today + (second ? ":second" : ":word")))
-        // A word she's not heard him get right, if there is one; and never the day's first word again for its second.
-        let fresh = walk.vocab.filter { !state.bond(girl.id).known.contains($0.word) }
-        var pool = fresh.isEmpty ? walk.vocab : fresh
+        // A word there's a scene for that she can say, if there is one; of those, one she's not heard him get right; and
+        // never the day's first word again for its second.
+        let scened = walk.vocab.filter { HuzzScenes.scene(for: $0.id, said: girl.id) != nil }
+        let words = scened.isEmpty ? walk.vocab : scened
+        let fresh = words.filter { !state.bond(girl.id).known.contains($0.word) }
+        var pool = fresh.isEmpty ? words : fresh
         let first = pool[Int(HouseFinds.seed(girl.id + me, today + ":pick") % UInt64(pool.count))]
         if second, pool.count > 1 { pool.removeAll { $0 == first } }
         let asked = second ? pool[rng.int(pool.count)] : first
+        if let scene = HuzzScenes.scene(for: asked.id, said: girl.id) { return play(scene, asked, girl, voice, second: second) }
+        // (A word with no scene: round the sentence Vocab knows it by, with what it means and doesn't to choose between.)
         // Two things it doesn't mean: what Vocab has down as easy to mistake it for, or failing that what other words mean.
         var wrong = asked.wrong.shuffled(using: &rng)
         for other in walk.vocab.shuffled(using: &rng) where wrong.count < 2 && other.word != asked.word && other.right != asked.right {
@@ -558,6 +614,30 @@ final class HuzzDesk {
                 let why = option.why ?? "\u{201C}\(asked.word.capitalizedFirst)\u{201D} means \(Self.tidy(asked.meaning).lowercasedFirst)."
                 self.card = Card(who: girl.id, text: self.said(voice.miss[self.rng(voice.miss.count, girl.id, asked.word)], girl, ["why": why]),
                                  note: meaning + (second ? "" : ". That's the talk with her for today."), gained: won)
+            }
+            self.walk.sent()
+        }
+    }
+
+    /// A word's scene: she says her line, he says one of three things back, and she answers it.
+    private func play(_ scene: HuzzScene, _ asked: HuzzWord, _ girl: HuzzGirl, _ voice: HuzzVoice, second: Bool) {
+        var rng = MathRNG(seed: HouseFinds.seed(girl.id + me, today + asked.id))
+        let options = ([(scene.right, true)] + scene.wrong.map { ($0, false) }).shuffled(using: &rng)
+        card = Card(who: girl.id, text: scene.line, panel: .replies, replies: options.enumerated().map { Reply(id: $0.offset, text: $0.element.0.say) })
+        answer = { [weak self] picked in
+            guard let self, options.indices.contains(picked) else { return }
+            let (reply, right) = options[picked]
+            let points = right ? (second ? HuzzRules.secondRight : HuzzRules.wordRight) : (second ? HuzzRules.secondWrong : HuzzRules.wordWrong)
+            let won = self.gain(girl.id) {
+                self.perform(.said(girl: girl.id, word: asked.word, right: right, second: second, points: points, taken: self.taken(girl.id) != nil, day: self.today))
+            }
+            let meaning = "\u{201C}\(asked.word.capitalizedFirst)\u{201D}: \(Self.tidy(asked.meaning).lowercasedFirst)."
+            if right {
+                self.card = Card(who: girl.id, text: reply.back, note: meaning + (second ? "" : " She's still talking."), gained: won)
+            } else {
+                // What she says to it, and then how she takes it, in her own way.
+                self.card = Card(who: girl.id, text: self.said(voice.miss[self.rng(voice.miss.count, girl.id, asked.word)], girl, ["why": reply.back]),
+                                 note: meaning + (second ? "" : " That's the talk with her for today."), gained: won)
             }
             self.walk.sent()
         }

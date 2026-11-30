@@ -211,7 +211,7 @@ enum HuzzHouse {
                  lovesGifts: ["cookbook", "hotsauce", "plush", "find:starfish"], hatesGifts: ["find:boot", "find:trout"],
                  likesTags: ["food", "cute", "heartfelt", "cozy"], dislikesTags: ["brain", "old", "gross"],
                  lovesPlaces: ["picnic", "bonfire"], dislikesPlaces: ["museum"],
-                 spots: ["swing", "fire", "rail"], perk: .coins, perkLine: "Sells what she bakes on Avalon and gives you a share."),
+                 spots: ["kitchen", "fire", "kitchen"], perk: .coins, perkLine: "Sells what she bakes on Avalon and gives you a share."),
         HuzzGirl(id: "wren", name: "Wren",
                  look: MathLook(head: "female-e", body: "female-a", hair: "6b4a3a", skin: "f6d5bd", top: "8a9bb5", bottom: "5a4635", shoes: "3a2a22"),
                  tagline: "On the pier, with a book.",
@@ -222,7 +222,7 @@ enum HuzzHouse {
                  lovesGifts: ["poems", "pen", "find:oldkey", "find:sanddollar"], hatesGifts: ["whoopee", "volleyball", "airhorn"],
                  likesTags: ["book", "old", "cozy", "heartfelt", "mystery"], dislikesTags: ["joke", "sport", "spicy", "loud", "gross"],
                  lovesPlaces: ["pier", "museum", "study"], dislikesPlaces: ["volleyball", "karaoke"],
-                 spots: ["pier", "pier", "porch"], perk: .word, perkLine: "Reads you a word from your list at breakfast."),
+                 spots: ["pier", "pier", "sofa"], perk: .word, perkLine: "Reads you a word from your list at breakfast."),
         HuzzGirl(id: "luna", name: "Luna",
                  look: MathLook(head: "female-c", body: "female-f", hair: "d9d2e8", skin: "f1d3c0", top: "2f3b6b", bottom: "8f7fe0", shoes: "20242c"),
                  tagline: "Paints the sky. Knows its names.",
@@ -277,7 +277,10 @@ enum HuzzHouse {
         "porch": Spot(at: SIMD2(-122.2, -36.4), high: HouseBay.deckHigh, yaw: 0.2, doing: "on the porch"),
         "ramp": Spot(at: SIMD2(-114.5, -22.5), yaw: 0.4, doing: "by the ramp"),
         "nana": Spot(at: SIMD2(-130.4, -36.2), high: HouseBay.deckHigh, yaw: 0.2, doing: "on the porch"),
-        "knock": Spot(at: SIMD2(HouseBay.door.x, -37.2), high: HouseBay.deckHigh, yaw: 0, doing: "at the door"),
+        // Indoors: in the kitchen, by the sofa, and Nana's chair by the door, where she sits up at night.
+        "kitchen": Spot(at: SIMD2(-125.6, -45.35), high: HouseBay.deckHigh, yaw: 0.1, doing: "in the kitchen"),
+        "sofa": Spot(at: SIMD2(-131.9, -40.2), high: HouseBay.deckHigh, yaw: 0.9, doing: "indoors, by the sofa"),
+        "chair": Spot(at: SIMD2(-130.5, -39.6), high: HouseBay.deckHigh, yaw: 0.6, doing: "indoors, by her chair"),
     ]
 
     /// The part of the day: 0 the morning, 1 the afternoon, 2 the evening, 3 the night (when most of them have gone in).

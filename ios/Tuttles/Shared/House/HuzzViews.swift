@@ -225,10 +225,10 @@ struct HuzzSheet: View {
             let state = desk.state, id = girl.id, stage = state.stage(id), taken = desk.taken(id)
             let kind = desk.talkKind(id)
             HuzzRow(symbol: kind == "word" ? "textformat.abc" : "bubble.left.and.bubble.right.fill",
-                    title: kind == "say" ? "Talk" : kind == "talk" ? "Keep talking" : kind == "word" ? "She's got another word for you" : "Pass the time",
-                    blurb: kind == "say" ? "She'll use one of your Vocab words. Show her you know it, or that's the talk. \(desk.talksLeft) left today."
+                    title: kind == "say" ? "Talk" : kind == "talk" ? "Keep talking" : kind == "word" ? "She's got something else to tell you" : "Pass the time",
+                    blurb: kind == "say" ? "Listen to what she says. There's one of your words in it. \(desk.talksLeft) talks left today."
                         : kind == "talk" ? "You knew the word. Now she's talking."
-                        : kind == "word" ? "Because Vocab's done today. Know it, and it's a word more she's heard from you." : "Just talking. Nothing counts.",
+                        : kind == "word" ? "Because Vocab's done today. There's another of your words in it." : "Just talking. Nothing counts.",
                     action: { desk.talk() })
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("huzz.talk")
@@ -396,7 +396,7 @@ struct HuzzBookSheet: View {
             }
 
             section("How it works")
-            Text("Know your words. Every real talk starts with her saying something that has one of your Vocab words in it: pick the reply that shows you know what it means, and she goes on talking. Get it wrong, and she's put off, and that's the talk for the day. She has a heart for every word she's heard you get right, and no more: presents and outings can't get you past it. After that: listen, be kind, be funny, tell the truth. Each of them warms to different things, and every one has a present she loves and one she can't stand. A hundred points is a heart. At \(HuzzRules.dateHearts) hearts she'll go out somewhere with you, once your practice is done. At \(HuzzRules.steadyHearts), after \(HuzzRules.steadyDates) outings, you can ask her to go steady. At \(HuzzRules.moveHearts), once she's met Mom and Dad, she can move in. Nothing's lost by staying away.")
+            Text("Know your words. Every real talk starts with her telling you something, and there's one of your Vocab words in it. Only one of the things you can say back makes sense if you know the word. Say that, and she goes on talking. Say one of the others, and she's put off, and that's the talk for the day. She has a heart for every word she's heard you get right, and no more: presents and outings can't get you past it. After that: listen, be kind, be funny, tell the truth. Each of them warms to different things, and every one has a present she loves and one she can't stand. A hundred points is a heart. At \(HuzzRules.dateHearts) hearts she'll go out somewhere with you, once your practice is done. At \(HuzzRules.steadyHearts), after \(HuzzRules.steadyDates) outings, you can ask her to go steady. At \(HuzzRules.moveHearts), once she's met Mom and Dad, she can move in. Nothing's lost by staying away.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
         }
         .padding(.horizontal, 14)

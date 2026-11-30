@@ -98,6 +98,12 @@ enum DebugRender {
             HuzzWord(word: "urgent", meaning: "needing attention right away", example: "The doctor got an urgent phone call.", right: "pressing",
                      wrong: [.init(text: "unimportant", why: "Unimportant things can wait; urgent things cannot."), .init(text: "loud", why: "Alarms are loud, but urgent means it must be handled now, not noisy.")]),
         ]
+        // (Each by its id in Vocab, so its scene's played: HuzzScenes.swift.)
+        walkabout.vocab = walkabout.vocab.map { word in
+            var word = word
+            word.id = "w:" + word.word
+            return word
+        }
         walkabout.words = [.init(word: "abundant", meaning: "More than enough.", example: "The garden had an abundant crop of tomatoes"),
                            .init(word: "candid", meaning: "honest and direct", example: nil),
                            .init(word: "meander", meaning: "To wander with no hurry.", example: nil), .init(word: "frugal", meaning: "Careful with money.", example: nil)]
@@ -212,7 +218,10 @@ enum DebugRender {
                 case "reply": desk.reply(parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
                 // The reply that shows he knows the word (`know`), or the first that doesn't (`blunder`).
                 case "know", "blunder":
-                    let right = desk.card?.replies.first { reply in walkabout.vocab.contains { reply.text.contains($0.right) && (desk.card?.note ?? "").contains("\u{201C}\($0.word)\u{201D}") } }
+                    let scene = HuzzScenes.all.values.first { $0.line == desk.card?.text }
+                    let right = desk.card?.replies.first { reply in
+                        scene.map { $0.right.say == reply.text } ?? walkabout.vocab.contains { reply.text.contains($0.right) && (desk.card?.note ?? "").contains("\u{201C}\($0.word)\u{201D}") }
+                    }
                     let pick = parts[0] == "know" ? right : desk.card?.replies.first { $0.id != right?.id }
                     if let pick { desk.reply(pick.id) }
                 case "give": if parts.count > 1, let gift = HuzzHouse.gift(parts[1...].joined(separator: ":")) { desk.give(gift) }

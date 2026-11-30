@@ -34,9 +34,10 @@ import Observation
 // MARK: - The scores
 
 enum HouseMusicScore {
-    /// When a piece suits: the day, the evening as the sun goes, and the night.
+    /// When a piece suits: the day, the evening as the sun goes, and the night. And `party`, which is no time of
+    /// day: it's what's on at the Huzz House, whenever anybody comes near it.
     enum Band: CaseIterable {
-        case day, evening, night
+        case day, evening, night, party
 
         /// By the hour of the day (0 to 24): day from six, evening from five, night from nine.
         static func at(hour: Double) -> Band {
@@ -50,6 +51,8 @@ enum HouseMusicScore {
     /// What the synthesiser can play.
     enum Voice {
         case box, mallet, keys, pluck, flute, pad, bass, shaker, block, brush
+        /// For a party: a bright lead, a kick drum, a clap and a closed hi-hat.
+        case synth, kick, clap, hat
     }
 
     /// What a note is doing in the piece (for mixing, and for listening to one part alone).
@@ -71,7 +74,8 @@ enum HouseMusicScore {
     /// whatever a walking bass would play here, "h" the root if the chord has
     /// just changed and the fifth if not); for a chord part, which notes of
     /// the chord from the bottom ("a" to "d", so "bcd" is the top three
-    /// together); for the percussion "s" a shaker, "w" a woodblock, "b" a brush.
+    /// together); for the percussion "s" a shaker, "w" a woodblock, "b" a brush,
+    /// "k" a kick drum, "c" a clap, "h" a hi-hat.
     struct Hit {
         let at: Double
         let what: String
@@ -453,8 +457,9 @@ enum HouseMusicScore {
                         }
                     }
                     for hit in groove.drums where start + hit.at < to - 0.001 {
-                        let voice: Voice = hit.what == "w" ? .block : hit.what == "b" ? .brush : .shaker
-                        let pan = voice == .shaker ? 0.4 : voice == .block ? -0.35 : 0.2
+                        let voices: [String: Voice] = ["w": .block, "b": .brush, "k": .kick, "c": .clap, "h": .hat]
+                        let voice = voices[hit.what] ?? .shaker
+                        let pan = voice == .shaker ? 0.4 : voice == .block ? -0.35 : voice == .kick ? 0 : voice == .clap ? 0.1 : voice == .hat ? 0.3 : 0.2
                         add(.drums, voice, 60, at: start + hit.at, for: hit.length, velocity: hit.velocity, gain: 1, pan: pan, send: 0.05, loose: 0.003)
                     }
                     start += Double(groove.bars) * bar
@@ -480,8 +485,106 @@ enum HouseMusicScore {
 // MARK: - The pieces
 
 extension HouseMusicScore {
-    /// Every piece there is: four that suit the day, four the evening and three the night (three of them do for two).
-    static let pieces: [Piece] = [morning, strolling, lemonade, puddles, goldenHour, fireflies, goodnight, pastBedtime]
+    /// Every piece there is: four that suit the day, four the evening and three the night (three of them do for two),
+    /// and three for the party at the Huzz House.
+    static let pieces: [Piece] = [morning, strolling, lemonade, puddles, goldenHour, fireflies, goodnight, pastBedtime, bonfireBounce, flamingos, bellyFlop]
+
+    // The party (Andrew, 2026-11-30: "when I get close to the huzz house can you fade in background music tracks
+    // that are more like party music"). Straight, quick, a kick on every beat and a clap on two and four.
+
+    private static let floor = Hit.run("k", to: 4, by: 1, length: 0.2, [1, 0.9]) + [Hit(1, "c", 0.2, 0.8), Hit(3, "c", 0.2, 0.85)]
+    private static let offHats = Hit.run("h", from: 0.5, to: 4, by: 1, length: 0.05, [0.6])
+    private static let allHats = Hit.run("h", to: 4, by: 0.5, length: 0.05, [0.3, 0.6])
+    private static let octaves = zip([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5], ["r", "o", "r", "o", "r", "o", "r", "a"]).map { Hit($0, $1, $1 == "r" ? 0.4 : 0.3, $1 == "r" ? 0.9 : 0.6) }
+    private static let stabs = [Hit(0.5, "bcd", 0.3, 0.55), Hit(1.5, "bcd", 0.3, 0.5), Hit(2.5, "bcd", 0.3, 0.55), Hit(3.5, "bcd", 0.3, 0.5)]
+
+    /// C major, four on the floor: a bright lead with a music box an octave over it, and a marimba for the middle.
+    static let bonfireBounce = Piece(
+        name: "Bonfire Bounce", bands: [.party], tonic: 60, beats: 4, bpm: 122, echo: 0.5,
+        sections: [
+            "I": Section(chords: "1 | 1"),
+            "A": Section(
+                chords: "1 | 6m | 4 | 5 | 1 | 6m | 4 | 5",
+                lead: "5:.5 5:.5 3:.5 5:.5 6:1 5:1 | 3:.5 3:.5 1:.5 3:.5 5:1 -:1 | 6:.5 6:.5 4:.5 6:.5 1':1 6:1 | 5:1.5 4:.5 2:1 -:1 | "
+                    + "5:.5 5:.5 3:.5 5:.5 6:1 1':1 | 1':.5 6:.5 5:.5 3:.5 5:1 -:1 | 6:.5 1':.5 6:.5 4:.5 6:1 4:1 | 5:1 2':1 1':2"),
+            "B": Section(
+                chords: "4 | 5 | 3m | 6m | 4 | 5 | 1 | 1",
+                lead: "1':1 6:.5 1':.5 4:2 | 2':1 7:.5 2':.5 5:2 | 7:1 5:.5 7:.5 3:2 | 1':1 6:.5 1':.5 6:2 | "
+                    + "1':.5 1':.5 6:.5 1':.5 4':1 1':1 | 2':.5 2':.5 7:.5 2':.5 5':1 2':1 | 3':1 1':1 5:1 1':1 | 1':3 -:1"),
+        ],
+        grooves: [
+            "floor": Groove(bass: octaves, layers: [Layer(voice: .keys, pan: -0.25, hits: stabs)], drums: floor + offHats),
+            "lift": Groove(bass: octaves, layers: [Layer(voice: .keys, pan: -0.25, hits: stabs)], pad: 0.5, drums: floor + allHats),
+            "count": Groove(bass: [Hit(0, "r", 0.4, 0.9), Hit(2, "r", 0.4, 0.8)], drums: Hit.run("k", to: 4, by: 1, length: 0.2, [1, 0.9]) + offHats),
+        ],
+        form: [
+            Part("I", "count"),
+            Part("A", "floor", lead: .synth),
+            Part("A", "lift", lead: .synth, double: .box, doubleUp: 1),
+            Part("B", "lift", lead: .mallet, up: 0),
+            Part("A", "lift", lead: .synth, double: .box, doubleUp: 1),
+        ])
+
+    /// G major, a little slower and bouncier, the bass on the off-beat: guitar chops, and a tune that keeps coming back to one note.
+    static let flamingos = Piece(
+        name: "Flamingos on the Lawn", bands: [.party], tonic: 67, beats: 4, bpm: 112, swing: 0.56, echo: 0.75,
+        sections: [
+            "I": Section(chords: "1 | 4"),
+            "A": Section(
+                chords: "1 | 4 | 1 | 5 | 1 | 4 | 2m 5 | 1",
+                lead: "3:.5 3:.5 -:.5 3:.5 5:1 3:1 | 4:.5 4:.5 -:.5 4:.5 6:1 4:1 | 3:.5 3:.5 -:.5 3:.5 5:.5 6:.5 5:1 | 2:1 7,:1 2:2 | "
+                    + "3:.5 3:.5 -:.5 3:.5 5:1 1':1 | 6:.5 6:.5 -:.5 6:.5 1':1 6:1 | 4:.5 6:.5 4:1 2:.5 5:.5 7:1 | 1':2 -:2"),
+            "B": Section(
+                chords: "6m | 4 | 1 | 5 | 6m | 4 | 5 | 5",
+                lead: "6:1 1':1 3':1.5 1':.5 | 6:1 1':1 4':2 | 5:1 1':1 3':1.5 1':.5 | 2':1 7:1 5:2 | "
+                    + "6:1 1':1 3':1.5 1':.5 | 4':1 1':1 6:2 | 5:.5 7:.5 2':1 5:.5 7:.5 2':1 | 2':1 4':1 2':1 7:1"),
+        ],
+        grooves: [
+            "hop": Groove(
+                bass: [Hit(0, "r", 0.4, 0.9), Hit(1.5, "r", 0.4, 0.7), Hit(2, "f", 0.4, 0.8), Hit(3, "r", 0.3, 0.7), Hit(3.5, "a", 0.3, 0.6)],
+                layers: [Layer(voice: .pluck, pan: 0.3, hits: [Hit(1, "bcd", 0.2, 0.6), Hit(2.5, "bcd", 0.2, 0.5), Hit(3, "bcd", 0.2, 0.6)])],
+                drums: floor + offHats + [Hit(2.5, "w", 0.1, 0.4)]),
+            "wide": Groove(
+                bass: octaves,
+                layers: [Layer(voice: .keys, pan: -0.25, hits: stabs), Layer(voice: .pluck, pan: 0.3, hits: [Hit(1, "bcd", 0.2, 0.5), Hit(3, "bcd", 0.2, 0.5)])],
+                pad: 0.5, drums: floor + allHats),
+        ],
+        form: [
+            Part("I", "hop"),
+            Part("A", "hop", lead: .mallet),
+            Part("A", "hop", lead: .mallet, double: .synth),
+            Part("B", "wide", lead: .synth),
+            Part("A", "wide", lead: .mallet, double: .synth, doubleUp: 1),
+        ])
+
+    /// D, with its seventh flattened, and the quickest of the three: one riff, over and over, getting bigger.
+    static let bellyFlop = Piece(
+        name: "Belly Flop", bands: [.party], tonic: 62, mode: .mixolydian, beats: 4, bpm: 128, echo: 0.5,
+        sections: [
+            "I": Section(chords: "1 | 1"),
+            "A": Section(
+                chords: "1 | 1 | 7 | 4 | 1 | 1 | 7 | 4",
+                lead: "1:.5 1:.5 3:.5 5:.5 -:.5 5:.5 6:.5 5:.5 | 1':1 5:.5 3:.5 5:2 | 7:.5 7:.5 2':.5 4':.5 -:.5 4':.5 2':.5 7:.5 | 6:1 4:.5 1:.5 4:2 | "
+                    + "1:.5 1:.5 3:.5 5:.5 -:.5 5:.5 6:.5 5:.5 | 1':1 2':.5 3':.5 5':2 | 4':.5 4':.5 2':.5 7:.5 -:.5 7:.5 2':.5 4':.5 | 3':1 1':1 1':2"),
+            "B": Section(
+                chords: "4 | 4 | 1 | 1 | 4 | 4 | 5 | 5",
+                lead: "6:1.5 1':.5 4':2 | 4':.5 3':.5 1':.5 6:.5 1':2 | 5:1.5 1':.5 3':2 | 3':.5 2':.5 1':.5 5:.5 1':2 | "
+                    + "6:1.5 1':.5 4':2 | 4':.5 5':.5 4':.5 1':.5 6:2 | 5:1 7:1 2':1 5':1 | 5':2 -:2"),
+        ],
+        grooves: [
+            "drive": Groove(bass: Hit.run("r", to: 4, by: 0.5, length: 0.35, [0.9, 0.6]), layers: [Layer(voice: .keys, pan: -0.25, hits: stabs)], drums: floor + allHats),
+            "big": Groove(
+                bass: octaves, layers: [Layer(voice: .keys, pan: -0.25, hits: stabs), Layer(voice: .mallet, pan: 0.3, hits: Hit.run("d", to: 4, by: 1, length: 0.2, [0.5]))],
+                pad: 0.6, drums: floor + allHats + [Hit(3.5, "c", 0.2, 0.5)]),
+            "count": Groove(bass: [Hit(0, "r", 0.4, 0.9)], drums: Hit.run("k", to: 4, by: 1, length: 0.2, [1, 0.9]) + allHats),
+        ],
+        form: [
+            Part("I", "count"),
+            Part("A", "drive", lead: .synth),
+            Part("A", "big", lead: .synth, double: .mallet, doubleUp: 1),
+            Part("B", "big", lead: .synth, double: .box, doubleUp: 1),
+            Part("A", "big", lead: .synth, double: .mallet, doubleUp: 1),
+        ])
 
     private static let quavers = Hit.run("s", to: 4, by: 0.5, length: 0.1, [0.4, 0.7])
 
@@ -930,7 +1033,46 @@ enum HouseSynth {
         case .shaker: return (hiss(velocity, rise: 0.006, fall: 0.028, from: 3800, to: 7500, for: 0.11, out, &noise), 0.6)
         case .brush: return (hiss(velocity, rise: 0.016, fall: 0.07, from: 1300, to: 4200, for: 0.3, out, &noise), 0.7)
         case .block: return (struck(1150, velocity, [(1, 1, 0.02), (1.5, 0.5, 0.012)], out, room, tuned: false), 0.5)
+        case .synth: return (synth(hz, seconds, velocity, out, room), 0.3)
+        case .kick: return (kick(velocity, out, room), 0.95)
+        case .clap: return (hiss(velocity, rise: 0.002, fall: 0.055, from: 900, to: 4600, for: 0.2, out, &noise), 0.75)
+        case .hat: return (hiss(velocity, rise: 0.001, fall: 0.018, from: 6000, to: 11000, for: 0.07, out, &noise), 0.45)
         }
+    }
+
+    /// A bright lead for a party: the first few partials of a buzz, in at once and held, with a little wobble.
+    private static func synth(_ hz: Float, _ seconds: Float, _ velocity: Float, _ out: UnsafeMutablePointer<Float>, _ room: Int) -> Int {
+        let count = min(room, Int((seconds + 0.06) * Float(rate)))
+        let held = min(count, Int(seconds * Float(rate)))
+        guard count > 0 else { return 0 }
+        let step = 2 * Double.pi * Double(hz) / rate
+        var turns = 0.0
+        for i in 0..<count {
+            let t = Double(i) / rate
+            turns += step * (1 + 0.004 * sin(2 * Double.pi * 5.5 * t))
+            var y = 0.0, n = 1.0
+            while n <= 7, Double(hz) * n < 6000 {
+                y += sin(turns * n) / n * (n.truncatingRemainder(dividingBy: 2) == 0 ? 0.6 : 1)
+                n += 1
+            }
+            out[i] = velocity * Float(y * (0.55 + 0.45 * exp(-t / 0.18))) * 0.6
+        }
+        ramp(out, count, rise: 128, fall: max(256, count - held))
+        return count
+    }
+
+    /// A kick drum: a low note that starts higher and drops, and is gone in a third of a second.
+    private static func kick(_ velocity: Float, _ out: UnsafeMutablePointer<Float>, _ room: Int) -> Int {
+        let count = min(room, Int(0.32 * rate))
+        guard count > 0 else { return 0 }
+        var turns = 0.0
+        for i in 0..<count {
+            let t = Double(i) / rate
+            turns += 2 * Double.pi * (48 + 110 * exp(-t / 0.035)) / rate
+            out[i] = velocity * Float(sin(turns) * exp(-t / 0.11))
+        }
+        ramp(out, count, rise: 16, fall: count / 4)
+        return count
     }
 
     /// Brings a note up from nothing over its first samples and down to nothing over its last.
@@ -1203,6 +1345,16 @@ final class HouseMusic {
         since = nil
         player.stop()
     }
+
+    /// Whoever's walking has come near the Huzz House, or gone away from it: the party's pieces fade in over
+    /// whatever was playing, and out again for the town's own.
+    func party(_ near: Bool) {
+        guard near != partying else { return }
+        partying = near
+        player.party(near)
+    }
+
+    @ObservationIgnored private(set) var partying = false
 }
 
 /// The engine, and everything that happens off the main thread: all of it on
@@ -1234,6 +1386,10 @@ private final class HouseMusicPlayer: @unchecked Sendable {
 
     /// The house is on screen and the music's on.
     private var wanted = false
+    /// It's the party's pieces that are wanted, not the time of day's; and the next one's to come in as soon as it's
+    /// ready, over whatever's playing, not when that's done.
+    private var partying = false
+    private var hurry = false
     /// The hour it was when the house came on screen, and when that was.
     private var clock = (hour: 12.0, at: Date())
     /// How far up the whole thing is faded, 0 to 1.
@@ -1287,6 +1443,21 @@ private final class HouseMusicPlayer: @unchecked Sendable {
             wanted = false
             // Nothing's sounding yet: there's nothing to fade.
             if now == nil { rest() }
+        }
+    }
+
+    /// The party's on, or off: whatever's being got ready is dropped, and something of the right kind is got ready
+    /// instead, to cross over to as soon as it's there.
+    func party(_ on: Bool) {
+        queue.async { [self] in
+            guard on != partying else { return }
+            partying = on
+            guard wanted else { return }
+            coming = nil
+            fetching = false
+            turn += 1
+            hurry = now != nil
+            fetch()
         }
     }
 
@@ -1376,6 +1547,7 @@ private final class HouseMusicPlayer: @unchecked Sendable {
         coming = nil
         cross = nil
         fetching = false
+        hurry = false
         turn += 1
         heard?(nil)
     }
@@ -1384,7 +1556,8 @@ private final class HouseMusicPlayer: @unchecked Sendable {
 
     /// Gets the next thing ready: a recording if there are any, or else a piece for this time of day, rendered on the side.
     private func fetch() {
-        while !recordings.isEmpty {
+        // (A party has its own pieces, whatever recordings there are for the town.)
+        while !recordings.isEmpty, !partying {
             if shuffled.isEmpty {
                 shuffled = recordings.shuffled()
                 // Not the one that's just finished, straight away again.
@@ -1394,7 +1567,7 @@ private final class HouseMusicPlayer: @unchecked Sendable {
             if let file = try? AVAudioFile(forReading: url), file.length > 0 {
                 coming = Track(name: url.deletingPathExtension().lastPathComponent, format: file.processingFormat,
                                frames: Double(file.length), buffer: nil, file: file, level: 0.4)
-                if now == nil { advance() }
+                if now == nil || hurry { hurry = false; advance() }
                 return
             }
             // One that can't be read isn't tried again.
@@ -1403,12 +1576,12 @@ private final class HouseMusicPlayer: @unchecked Sendable {
         }
 
         let hour = clock.hour + Date().timeIntervalSince(clock.at) / 3600
-        let band = HouseMusicScore.Band.at(hour: hour)
+        let band = partying ? HouseMusicScore.Band.party : HouseMusicScore.Band.at(hour: hour)
         // Never the one that's just been, and where there are enough to choose from not the one before it either.
         let pool = HouseMusicScore.pieces.filter { $0.bands.contains(band) }
         let lately = history.suffix(max(1, pool.count / 2))
         guard let piece = pool.filter({ !lately.contains($0.name) }).randomElement()
-            ?? HouseMusicScore.pieces.filter({ $0.name != history.last }).randomElement() else { return }
+            ?? pool.filter({ $0.name != history.last }).randomElement() ?? pool.randomElement() else { return }
         fetching = true
         let turn = self.turn
         // The first piece is being waited for; the ones after it have a quarter of a minute in hand, and can take their time.
@@ -1425,7 +1598,7 @@ private final class HouseMusicPlayer: @unchecked Sendable {
                 fetching = false
                 guard let buffer, buffer.frameLength > 0 else { return }
                 coming = Track(name: piece.name, format: Self.rendered, frames: Double(buffer.frameLength), buffer: buffer, file: nil, level: 1)
-                if now == nil { advance() }
+                if now == nil || hurry { hurry = false; advance() }
             }
         }
     }
