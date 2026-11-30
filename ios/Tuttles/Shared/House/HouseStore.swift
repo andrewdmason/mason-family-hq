@@ -24,6 +24,19 @@ struct HousePlant: Codable, Equatable {
     var watered: [String] = []
     /// Whoever else has watered it (their house, as the town knows it): once anyone has, it comes up gold.
     var friends: [String] = []
+
+    init(kind: String, planted: String, watered: [String] = [], friends: [String] = []) {
+        (self.kind, self.planted, self.watered, self.friends) = (kind, planted, watered, friends)
+    }
+
+    // (Never watered, it's kept with nothing said of water: that still reads.)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        planted = try c.decode(String.self, forKey: .planted)
+        watered = (try? c.decode([String].self, forKey: .watered)) ?? []
+        friends = (try? c.decode([String].self, forKey: .friends)) ?? []
+    }
 }
 
 /// A house and its purse: what goes to the website.

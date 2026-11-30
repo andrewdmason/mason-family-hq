@@ -1,0 +1,700 @@
+import SceneKit
+import XCTest
+@testable import Tuttles
+
+/// Walking about the town and what there is to do in it: HouseWalk, HouseWalkabout, and the rules of the
+/// garden, the finds, the town's projects, the museum, the neighbours, and who else is about.
+@MainActor
+final class HouseWalkTests: XCTestCase {
+    private let brother = "brother"
+
+    /// A house with a few rooms on the ground floor and one upstairs.
+    private func home() -> HouseState {
+        var state = HouseState()
+        state.coins = 5_000
+        state.gems = 60
+        for id in ["living", "kitchen"] { XCTAssertTrue(state.unlock(HouseCatalog.room(id)!)) }
+        let den = HouseCatalog.room("den")!
+        if let up = state.place(for: "den", on: 1, near: HousePlot(12, 20, floor: 1)) { XCTAssertTrue(state.unlock(den, at: up)) }
+        return state
+    }
+
+    /// The store opened for a made-up kid, with a brother on the street and the demo's town going on.
+    private func open(_ state: HouseState? = nil, theirs: HouseState = HouseState()) -> String {
+        let house = HouseStore.shared
+        house.open(for: UUID(), name: "Oscar")
+        let me = house.owner!.uuidString.lowercased()
+        house.demo(coins: 5_000, gems: 20, street: [HouseNeighbour(kid: brother, name: "Sebastian", me: false, state: theirs, look: .sebastian)],
+                   town: HouseWalkabout.demoTown(me: me, brother: brother))
+        return me
+    }
+
+    private func stage(_ me: String, mine: HouseState, theirs: HouseState = HouseState()) -> HouseStage {
+        let stage = HouseStage()
+        stage.setAspect(1.6)
+        stage.show([HouseShown(kid: me, name: "Oscar", mine: true, state: mine, look: .oscar),
+                    HouseShown(kid: brother, name: "Sebastian", mine: false, state: theirs, look: .sebastian)])
+        return stage
+    }
+
+    /// Let the town go on for a while, with the keys held one way (across the screen, up it).
+    private func pump(_ stage: HouseStage, _ seconds: Float, steer: SIMD2<Float> = .zero) {
+        stage.steer(steer)
+        for _ in 0..<max(1, Int(seconds * 60)) { stage.tick(1.0 / 60) }
+        stage.steer(.zero)
+        stage.tick(1.0 / 60)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+
+    /// Hold the keys towards a point of the town until they're there, or it's taken too long.
+    @discardableResult
+    private func walk(_ stage: HouseStage, to goal: SIMD2<Float>, within: Float = 0.35) -> Bool {
+        for _ in 0..<600 {
+            guard let at = stage.whereabouts?.at else { return false }
+            let gap = goal - SIMD2(at.x, at.z)
+            if simd_length(gap) < within { break }
+            let yaw = stage.looking.yaw, d = simd_normalize(gap)
+            let away = SIMD2(-sin(yaw), -cos(yaw)), right = SIMD2(cos(yaw), -sin(yaw))
+            stage.steer(SIMD2(simd_dot(d, right), simd_dot(d, away)))
+            stage.tick(1.0 / 60)
+        }
+        stage.steer(.zero)
+        stage.tick(1.0 / 60)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        guard let at = stage.whereabouts?.at else { return false }
+        return simd_distance(SIMD2(at.x, at.z), goal) < within + 0.1
+    }
+
+    // MARK: What's in the way
+
+    func testWallsStopThemAndTheFrontDoorLetsThemIn() throws {
+        let built = HouseBuilt(HouseShown(kid: "h", name: "H", mine: true, state: home(), look: .oscar), on: HouseTown.oscar, sky: .noon)
+        var ground = HouseGround()
+        ground.houses["h"] = HouseGround.storeys(of: built)
+        ground.bounds["h"] = .init(lo: SIMD2(-200, -200), hi: SIMD2(200, 200))
+        let step = try XCTUnwrap(built.step), origin = SIMD2(built.lot.x, built.lot.z)
+        let outside = origin + SIMD2(step.outside.x, step.outside.z), inside = origin + SIMD2(step.inside.x, step.inside.z)
+        let way = simd_normalize(inside - outside)
+        // Straight at the front door, they're through it.
+        var p0 = outside
+        for _ in 0..<30 { p0 = ground.settle(p0 + way * 0.1, from: p0, house: nil, floor: 0) }
+        XCTAssertGreaterThan(simd_dot(p0 - outside, way), 2.5)
+        // Straight at any metre of wall, from either side, they're stopped at it. (The walls alone: nothing
+        // else to nudge them along it.)
+        var bare = HouseGround()
+        var walls = try XCTUnwrap(ground.houses["h"]?[0])
+        walls.posts = []
+        walls.boxes = []
+        bare.houses["h"] = [0: walls]
+        bare.bounds["h"] = ground.bounds["h"]
+        XCTAssertGreaterThan(walls.walls.count, 40)
+        for wall in walls.walls {
+            let mid = (wall.a + wall.b) / 2, along = simd_normalize(wall.b - wall.a)
+            for normal in [SIMD2(-along.y, along.x), SIMD2(along.y, -along.x)] {
+                var q = mid + normal * 0.9
+                for _ in 0..<25 { q = bare.settle(q - normal * 0.1, from: q, house: nil, floor: 0) }
+                XCTAssertGreaterThan(simd_dot(q - mid, normal), HouseGround.reach - 0.03, "walked through the wall at \(mid)")
+            }
+        }
+        // Upstairs there's no walking off the edge of the floor, and the walls up there are their own.
+        let up = try XCTUnwrap(ground.houses["h"]?[1])
+        XCTAssertFalse(up.floored.isEmpty)
+        let cell = try XCTUnwrap(up.floored.first)
+        var p = SIMD2(Float(cell.x) + 0.5, Float(cell.z) + 0.5)
+        for _ in 0..<400 { p = ground.settle(p + SIMD2(0.1, 0), from: p, house: "h", floor: 1) }
+        XCTAssertTrue(up.floored.contains(HouseCell(x: Int(p.x.rounded(.down)), z: Int(p.y.rounded(.down)))), "walked off the upstairs floor to \(p)")
+        // The town's own: a tree's trunk is walked round, not through.
+        var open = HouseGround()
+        open.posts = [.init(at: SIMD2(0, 0), radius: 0.5)]
+        var q = SIMD2<Float>(-2, 0.05)
+        for _ in 0..<60 {
+            q = open.settle(q + SIMD2(0.1, 0), from: q, house: nil, floor: 0)
+            XCTAssertGreaterThanOrEqual(simd_length(q), 0.5 + HouseGround.reach - 0.01)
+        }
+        XCTAssertGreaterThan(q.x, 1.5, "got stuck on the tree")
+        // And the town has its things in the way: every neighbour's house, the big place.
+        XCTAssertGreaterThan(HouseTown.ground.boxes.count, 10)
+        XCTAssertGreaterThan(HouseTown.ground.posts.count, 50)
+    }
+
+    func testWalkingInTheFrontDoorUpTheStairsAndSittingDown() throws {
+        let me = open()
+        let mine = home()
+        let stage = stage(me, mine: mine)
+        stage.setPlayer(look: .oscar, name: "Oscar", home: me)
+        pump(stage, 0.2)
+        // They start on their own front step, out of doors; nobody's stood there as well.
+        let start = try XCTUnwrap(stage.whereabouts)
+        XCTAssertNil(start.house)
+        XCTAssertEqual(start.floor, 0)
+        let door = try XCTUnwrap(stage.door(of: me))
+        XCTAssertLessThan(simd_distance(SIMD2(start.at.x, start.at.z), door.at), 0.1)
+        var doors: [String] = []
+        stage.scene.rootNode.enumerateHierarchy { node, _ in
+            if node.name == "door:\(me)", !node.isHidden { doors.append(node.name!) }
+        }
+        XCTAssertEqual(doors, [], "they're out walking, and also stood at their door")
+        // In through the door: they're in their house, and the camera's gone with them.
+        XCTAssertTrue(walk(stage, to: door.at - door.out * 2.4))
+        XCTAssertEqual(stage.whereabouts?.house, me)
+        XCTAssertTrue(stage.following)
+        XCTAssertEqual(stage.openHouse, me)
+        // To the foot of the stairs, and up: the upstairs is what's shown.
+        let foot = try XCTUnwrap(stage.usable.first { $0.id == "stairs:\(me):up" })
+        XCTAssertTrue(walk(stage, to: SIMD2(foot.at.x, foot.at.z), within: 0.6))
+        pump(stage, 0.1)
+        XCTAssertEqual(stage.within?.label, "Go upstairs")
+        XCTAssertNil(stage.act(), "the stairs are the stage's own to see to")
+        pump(stage, 2.5)
+        XCTAssertEqual(stage.whereabouts?.floor, 1)
+        XCTAssertEqual(stage.floor, 1)
+        XCTAssertEqual(stage.within?.label, "Go downstairs")
+        _ = stage.act()
+        pump(stage, 2.5)
+        XCTAssertEqual(stage.whereabouts?.floor, 0)
+        // Something to sit on: put down beside it, it's in reach; used, they're sitting; any step and they're up.
+        let seat = try XCTUnwrap(stage.usable.first { $0.id.hasPrefix("perch:\(me):") && $0.label.hasPrefix("Sit on") && $0.floor == 0 })
+        stage.warp(to: SIMD2(seat.at.x, seat.at.z) + SIMD2(0.9, 0.9))
+        pump(stage, 0.1)
+        XCTAssertEqual(stage.within?.id, seat.id)
+        XCTAssertNil(stage.act())
+        XCTAssertEqual(stage.whereabouts?.doing, .sitting)
+        pump(stage, 0.3, steer: SIMD2(1, 0))
+        XCTAssertEqual(stage.whereabouts?.doing, .standing)
+        // Dragging the town lets go of them; the next step takes the camera back.
+        stage.drag(by: CGPoint(x: 40, y: 0), height: 800)
+        XCTAssertFalse(stage.following)
+        pump(stage, 0.2, steer: SIMD2(0, -1))
+        XCTAssertTrue(stage.following)
+    }
+
+    func testSomebodyElseAboutIsSeenWalkingAndNotAlsoAtHome() throws {
+        let me = open()
+        let stage = stage(me, mine: home())
+        stage.setPlayer(look: .oscar, name: "Oscar", home: me)
+        // What's sent is read back as it was; nonsense isn't read at all.
+        let there = HouseWhereabouts(id: brother, at: SIMD3(3, 0, -4), yaw: 1.2, house: nil, floor: 0, doing: .bouncing(1.5))
+        XCTAssertEqual(HouseWhereabouts(there.json), there)
+        XCTAssertEqual(HouseWhereabouts(["payload": .object(there.json), "event": .string("at")]), there)
+        XCTAssertNil(HouseWhereabouts(["id": .string(brother), "x": .double(.infinity), "y": .double(0), "z": .double(0), "yaw": .double(0)]))
+        XCTAssertNil(HouseWhereabouts(["id": .string(brother), "x": .double(0), "y": .double(0), "z": .double(0), "yaw": .double(0), "floor": .integer(7)]))
+        XCTAssertNil(HouseWhereabouts(["x": .double(0)]))
+        // Heard, they've a figure in the town; they're not stood at their own door as well.
+        stage.hear(brother, name: "Sebastian", look: .sebastian, grown: false, at: there.at, yaw: there.yaw, house: nil, floor: 0, doing: .standing)
+        XCTAssertEqual(stage.visiting, [brother])
+        pump(stage, 0.2)
+        var seen: [String] = []
+        stage.scene.rootNode.enumerateHierarchy { node, _ in
+            var hidden = false, up: SCNNode? = node
+            while let n = up { hidden = hidden || n.isHidden; up = n.parent }
+            if !hidden, let name = node.name, name == "who:Sebastian" || name == "door:\(self.brother)" { seen.append(name) }
+        }
+        XCTAssertEqual(seen, ["who:Sebastian"])
+        // Word of them somewhere else: they walk there, rather than jumping.
+        stage.hear(brother, name: "Sebastian", look: .sebastian, grown: false, at: there.at + SIMD3(2, 0, 0), yaw: 0, house: nil, floor: 0, doing: .standing)
+        pump(stage, 0.1)
+        // Gone, they're home again.
+        stage.gone(brother, name: "Sebastian")
+        XCTAssertEqual(stage.visiting, [])
+    }
+
+    // MARK: The house's own account
+
+    func testWhatsDoneAboutTheTownIsKeptWithTheHouseAndOnlyOnce() throws {
+        var state = HouseState()
+        state.coins = 300
+        // Pockets never go below nothing; a key's only ever marked the once.
+        state.pocket("treat", by: 2)
+        state.pocket("treat", by: -5)
+        XCTAssertEqual(state.carrying("treat"), 0)
+        XCTAssertNil(state.pockets["treat"])
+        XCTAssertTrue(state.find("acorn", key: "pick:d:0"))
+        XCTAssertFalse(state.find("acorn", key: "pick:d:0"))
+        XCTAssertEqual(state.found, ["acorn": 1])
+        XCTAssertEqual(state.carrying("find:acorn"), 1)
+        XCTAssertTrue(state.earnTreat(key: "treat:math:d"))
+        XCTAssertFalse(state.earnTreat(key: "treat:math:d"))
+        XCTAssertEqual(state.carrying("treat"), 1)
+        // A tool's bought once; with too few coins it isn't.
+        XCTAssertTrue(state.buy(tool: "net", coins: 150))
+        XCTAssertTrue(state.buy(tool: "net", coins: 150), "already theirs")
+        XCTAssertEqual(state.coins, 150)
+        XCTAssertFalse(state.buy(tool: "rod", coins: 300))
+        XCTAssertEqual(state.tools, ["net"])
+        // A seed bought goes in an empty plot; nothing goes in a full one; one from their pockets is free.
+        XCTAssertTrue(state.plant("tulip", in: "bed.0", day: "2026-12-01", coins: 20))
+        XCTAssertFalse(state.plant("rose", in: "bed.0", day: "2026-12-01", coins: 60))
+        XCTAssertFalse(state.plant("rose", in: "bed.1", day: "2026-12-01", coins: 0), "no seed to plant")
+        state.pocket("seed:rose", by: 1)
+        XCTAssertTrue(state.plant("rose", in: "bed.1", day: "2026-12-01", coins: 0))
+        XCTAssertEqual(state.coins, 130)
+        XCTAssertEqual(state.carrying("seed:rose"), 0)
+        // Watered by them and by a friend; the same day twice is once.
+        XCTAssertTrue(state.water("bed.0", day: "2026-12-02"))
+        XCTAssertFalse(state.water("bed.0", day: "2026-12-02"))
+        XCTAssertTrue(state.water("bed.0", day: "2026-12-02", by: brother))
+        XCTAssertFalse(state.water("bed.9", day: "2026-12-02"))
+        XCTAssertEqual(state.garden["bed.0"]?.friends, [brother])
+        // Picked, it pays and the plot's empty.
+        let earned = state.earned
+        XCTAssertTrue(state.harvest("bed.0", coins: 60, day: "2026-12-03"))
+        XCTAssertNil(state.garden["bed.0"])
+        XCTAssertEqual(state.earned, earned + 60)
+        // A present taken in is theirs, the once.
+        XCTAssertTrue(state.receive(item: "bedroom.rug.space", key: "got:e1"))
+        XCTAssertFalse(state.receive(item: "bedroom.rug.space", key: "got:e1"))
+        XCTAssertEqual(state.owned, ["bedroom.rug.space"])
+        // Only so much is remembered, and the newest is what's kept.
+        for n in 0..<(HouseState.remembered + 50) { state.mark("k:\(n)") }
+        XCTAssertEqual(state.done.count, HouseState.remembered)
+        XCTAssertTrue(state.did("k:\(HouseState.remembered + 49)"))
+        // It all reads back, and so does the log of it; done again on another copy it comes to the same.
+        XCTAssertEqual(try JSONDecoder().decode(HouseState.self, from: JSONEncoder().encode(state)), state)
+        let ops: [HouseOp] = [.gems(day: "d"), .petsBack, .spend(coins: 30), .pocket(what: "treat", by: 1), .mark(key: "m"), .find(kind: "shell", key: "pick:d:3"),
+                              .tool("shovel", coins: 200), .plant(kind: "daisy", plot: "bed.2", day: "d", coins: 20), .water(plot: "bed.2", day: "e", by: nil),
+                              .harvest(plot: "bed.2", coins: 0, day: "f"), .receive(item: nil, key: "got:x"), .treat(key: "treat:vocab:d")]
+        XCTAssertEqual(try JSONDecoder().decode([HouseOp].self, from: JSONEncoder().encode(ops)), ops)
+        var a = HouseState(), b = HouseState()
+        a.coins = 1_000; b.coins = 1_000
+        for op in ops { a.apply(op) }
+        for op in ops + ops { b.apply(op) }
+        XCTAssertEqual(a.gems, b.gems, "the gems to start with and the pets' gems are given once")
+        XCTAssertEqual(a.found, b.found)
+        XCTAssertEqual(a.done, b.done)
+        XCTAssertEqual(a.tools, ["shovel"])
+        XCTAssertEqual(a.carrying("treat"), 2)
+    }
+
+    // MARK: The garden
+
+    func testAPlantGrowsForEachDayItsWatered() {
+        var plant = HousePlant(kind: "carrot", planted: "2026-12-01")
+        XCTAssertEqual(HouseGarden.stage(plant, today: "2026-12-01"), 1)
+        XCTAssertTrue(HouseGarden.watered(plant, today: "2026-12-01"), "the day it's planted it's had its water")
+        // Left alone it waits: nothing dies, nothing grows.
+        XCTAssertEqual(HouseGarden.stage(plant, today: "2026-12-20"), 1)
+        XCTAssertFalse(HouseGarden.watered(plant, today: "2026-12-02"))
+        plant.watered = ["2026-12-02"]
+        XCTAssertEqual(HouseGarden.stage(plant, today: "2026-12-02"), 2)
+        // A friend's watering the owner's house hasn't heard of yet counts all the same, and makes it gold.
+        XCTAssertEqual(HouseGarden.stage(plant, today: "2026-12-03", also: ["2026-12-03"]), 3)
+        XCTAssertEqual(HouseGarden.model(plant, today: "2026-12-03", also: ["2026-12-03"], friends: ["b"]), "plant:carrot:3:gold")
+        XCTAssertEqual(HouseGarden.model(plant, today: "2026-12-02"), "plant:carrot:2")
+        XCTAssertEqual(HouseGarden.pays(plant), 60)
+        XCTAssertEqual(HouseGarden.pays(plant, also: ["b"]), 120)
+        // Water from before it was planted, or from days to come, doesn't count.
+        XCTAssertEqual(HouseGarden.stage(plant, today: "2026-12-02", also: ["2026-11-30", "2026-12-09"]), 2)
+        // A flower's out for its ten days and then it's over; a vegetable waits to be picked.
+        let tulip = HousePlant(kind: "tulip", planted: "2026-12-01")
+        XCTAssertFalse(HouseGarden.over(tulip, today: "2026-12-11"))
+        XCTAssertTrue(HouseGarden.over(tulip, today: "2026-12-12"))
+        XCTAssertFalse(HouseGarden.over(plant, today: "2027-03-01"))
+        // Every kind costs something to plant, vegetables pay more than their seed, and flowers pay nothing.
+        for kind in HouseGarden.kinds {
+            XCTAssertGreaterThan(kind.seed, 0, kind.id)
+            XCTAssertEqual(kind.pays > kind.seed, !kind.flower, kind.id)
+            XCTAssertLessThan(kind.pays - kind.seed, 120, "\(kind.id) pays too well for three days' watering")
+        }
+    }
+
+    // MARK: Finds
+
+    func testTheDaysFindsAreTheSameEveryTimeAndComeWithPractice() {
+        let today = HouseFinds.spots(for: "oscar", day: "2026-12-01")
+        XCTAssertEqual(today, HouseFinds.spots(for: "oscar", day: "2026-12-01"))
+        XCTAssertNotEqual(today.map(\.at), HouseFinds.spots(for: "oscar", day: "2026-12-02").map(\.at))
+        XCTAssertNotEqual(today.map(\.at), HouseFinds.spots(for: "sebastian", day: "2026-12-01").map(\.at))
+        XCTAssertGreaterThanOrEqual(today.count, HouseFinds.most - 1)
+        // The first is always something for bare hands.
+        XCTAssertEqual(today.first?.sort, .ground)
+        // A few whatever happens, three more for each goal done.
+        XCTAssertEqual(HouseFinds.count(vocabDone: false, mathDone: false), 4)
+        XCTAssertEqual(HouseFinds.count(vocabDone: true, mathDone: false), 7)
+        XCTAssertEqual(HouseFinds.count(vocabDone: true, mathDone: true), HouseFinds.most)
+        // Over a month: every one is on open ground in the town, clear of the trees and of each other, and
+        // everything that isn't a fish turns up sometime.
+        var kinds = Set<String>()
+        for day in 1...30 {
+            let spots = HouseFinds.spots(for: "oscar", day: String(format: "2026-12-%02d", day))
+            for (i, spot) in spots.enumerated() {
+                XCTAssertTrue(HouseTown.clear(spot.at.x, spot.at.y), "\(spot)")
+                XCTAssertFalse(HouseTown.ground.posts.contains { simd_distance($0.at, spot.at) < $0.radius + 1 }, "\(spot) is in a tree")
+                XCTAssertFalse(HouseTown.ground.boxes.contains { $0.holds(spot.at, by: 0.5) }, "\(spot) is in a house")
+                for other in spots[(i + 1)...] { XCTAssertGreaterThan(simd_distance(spot.at, other.at), 6) }
+                XCTAssertTrue(spot.kind == HouseFinds.seeds || HouseFinds.kind(spot.kind)?.sort == spot.sort, "\(spot)")
+                kinds.insert(spot.kind)
+            }
+            let fish = HouseFinds.fish(for: "oscar", day: String(format: "2026-12-%02d", day))
+            XCTAssertEqual(fish.count, HouseFinds.fishADay)
+            for spot in fish {
+                XCTAssertEqual(HouseFinds.kind(spot.kind)?.sort, .fish)
+                // In the pond, and in reach of the end of the jetty.
+                XCTAssertLessThan(simd_distance(spot.at, HouseTown.Place.pond.at), 3.5)
+                XCTAssertLessThan(simd_distance(spot.at, HouseFinds.jetty), 2.9)
+            }
+        }
+        let landKinds = HouseFinds.kinds.filter { $0.sort != .fish }.map(\.id)
+        XCTAssertGreaterThanOrEqual(kinds.intersection(landKinds).count, landKinds.count - 2, "\(Set(landKinds).subtracting(kinds)) never turned up")
+        XCTAssertTrue(kinds.contains(HouseFinds.seeds))
+        // The book: every kind has a name and something said of it, each tool is for a sort there is.
+        XCTAssertEqual(Set(HouseFinds.kinds.map(\.id)).count, HouseFinds.kinds.count)
+        for kind in HouseFinds.kinds { XCTAssertFalse(kind.name.isEmpty || kind.blurb.isEmpty, kind.id) }
+        XCTAssertEqual(Set(HouseFinds.tools.map(\.id)), Set(HouseFinds.Sort.allCases.compactMap(\.tool)))
+    }
+
+    // MARK: The town everyone shares
+
+    func testTheTownReadsAsTheWebsiteSendsItAndCountsWhatsStillWaiting() throws {
+        // As src/lib/tuttles/town.ts sends it: `to` null for a treat or a share, a parent with no look, one thing it doesn't know.
+        let json = """
+        {"events":[
+          {"id":"e1","from":"k1","to":"k2","kind":"gift","data":{"item":"bedroom.rug.space","note":"hi"},"day":"2026-11-29","at":"2026-11-29T08:01:00.000Z"},
+          {"id":"e2","from":"k1","to":null,"kind":"chip","data":{"project":"pond","coins":200},"day":"2026-11-29","at":"2026-11-29T08:02:00.000Z"},
+          {"id":"e3","from":"p1","to":null,"kind":"treat","data":{"pet":"charlie"},"day":"2026-11-30","at":"2026-11-30T08:02:00.000Z"},
+          {"id":42,"kind":"nonsense"}],
+         "projects":{"pond":1200},
+         "pets":{"charlie":{"home":"parents","from":"p1","at":"2026-11-30T08:02:00.000Z"}},
+         "parents":[{"kid":"p1","name":"Andrew","role":"owner","look":null,"state":{"coins":40,"garden":{"bed.0":{"kind":"rose","planted":"2026-11-28"}}}},
+                    {"kid":"p2","name":"Jenny","role":"parent","look":{"head":"female-b","body":"female-a","hair":"8a5a34","skin":"f3c9a8","top":"c9566b","bottom":"2f3b55","shoes":"f2f2f2","finish":"normal"},"state":null}],
+         "refused":0}
+        """
+        let town = try JSONDecoder().decode(HouseTownState.self, from: Data(json.utf8))
+        XCTAssertEqual(town.events.map(\.id), ["e1", "e2", "e3"], "one it can't read is left out, not the lot")
+        XCTAssertEqual(town.events[0].data.note, "hi")
+        XCTAssertNil(town.events[1].to)
+        XCTAssertEqual(town.projects, ["pond": 1200])
+        XCTAssertEqual(town.pets["charlie"]?.home, "parents")
+        XCTAssertEqual(town.parents.map(\.title), ["Dad", "Mom"])
+        XCTAssertEqual(town.parents[0].state?.garden["bed.0"]?.kind, "rose")
+        XCTAssertNotNil(town.parents[1].look)
+        // What's waiting to go up has happened, as far as this phone's concerned: counted once, and not again once the website has it.
+        let chip = HouseTownEvent(id: "w1", from: "k2", kind: "chip", data: .init(project: "pond", coins: 300), day: "2026-11-30")
+        let treat = HouseTownEvent(id: "w2", from: "k2", to: "k2", kind: "treat", data: .init(pet: "charlie"), day: "2026-11-30")
+        let dup = HouseTownEvent(id: "e2", from: "k1", kind: "chip", data: .init(project: "pond", coins: 200), day: "2026-11-29")
+        let now = town.with([chip, treat, dup])
+        XCTAssertEqual(now.projects["pond"], 1500)
+        XCTAssertEqual(now.pets["charlie"]?.home, "k2")
+        XCTAssertEqual(now.events.count, 5)
+        XCTAssertEqual(now.events(to: "k2", kind: "gift").map(\.id), ["e1"])
+        // What goes up is what the website takes: no `at`, and nothing in `data` that isn't said.
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(chip)) as? [String: Any]
+        XCTAssertEqual(sent?["kind"] as? String, "chip")
+        XCTAssertNil(sent?["to"])
+        XCTAssertNil(sent?["at"])
+        XCTAssertEqual((sent?["data"] as? [String: Any])?.keys.sorted(), ["coins", "project"])
+        XCTAssertEqual(town.events[0].age(on: "2026-12-02"), 3)
+    }
+
+    // MARK: The walkabout
+
+    /// Put them down by something and use it.
+    private func use(_ walkabout: HouseWalkabout, _ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        walkabout.refresh()
+        guard let target = walkabout.stage.usable.first(where: { $0.id == id }) else { return XCTFail("nothing to use called \(id): \(walkabout.stage.usable.map(\.id))", file: file, line: line) }
+        walkabout.stage.warp(to: SIMD2(target.at.x, target.at.z) + SIMD2(0.5, 0.5))
+        pump(walkabout.stage, 0.1)
+        XCTAssertEqual(walkabout.stage.within?.id, id, file: file, line: line)
+        walkabout.use()
+        pump(walkabout.stage, 0.1)
+    }
+
+    func testPresentsNotesAndSurprisesAtTheDoor() throws {
+        let me = open()
+        let house = HouseStore.shared
+        let stage = stage(me, mine: house.state)
+        let walkabout = HouseWalkabout(stage: stage)
+        walkabout.begin(playing: true, grown: false)
+        walkabout.refresh()
+        XCTAssertEqual(walkabout.home, me)
+        XCTAssertEqual(walkabout.myName, "Oscar")
+        // On their own step: two presents and a note to open, and flamingos on the lawn.
+        let waiting = stage.usable.filter { $0.id.hasPrefix("open:") }
+        XCTAssertEqual(waiting.map(\.label).sorted(), ["Open the present from Sebastian", "Open the present from Sebastian", "Read the note from Dad"])
+        XCTAssertNotNil(stage.prop("open:demo-3"))
+        XCTAssertFalse(stage.usable.contains { $0.id == "door:\(me)" }, "nothing to leave at their own door")
+        // The thing for their house is theirs once it's opened, and only once.
+        XCTAssertFalse(house.state.owned.contains("bedroom.rug.space"))
+        use(walkabout, "open:demo-3")
+        XCTAssertTrue(house.state.owned.contains("bedroom.rug.space"))
+        XCTAssertEqual(walkabout.said?.who, "From Sebastian")
+        walkabout.refresh()
+        XCTAssertNil(stage.prop("open:demo-3"))
+        XCTAssertFalse(stage.usable.contains { $0.id == "open:demo-3" })
+        // The note says what was written; the cookies stay by the door once they're unwrapped.
+        use(walkabout, "open:demo-2")
+        XCTAssertEqual(walkabout.said?.text, "Proud of you for yesterday's boss. Dinner's at six.")
+        use(walkabout, "open:demo-1")
+        XCTAssertTrue(walkabout.said?.text.contains("Saved you two") ?? false)
+        walkabout.refresh()
+        XCTAssertNotNil(stage.prop("keep:demo-1"))
+        // The flamingos go when they're shooed.
+        XCTAssertNotNil(stage.prop("shoo:demo-4"))
+        use(walkabout, "shoo:demo-4")
+        walkabout.refresh()
+        XCTAssertNil(stage.prop("shoo:demo-4"))
+
+        // At the brother's door: something can be left. A note costs nothing; a thing for his house costs what it costs.
+        XCTAssertTrue(stage.usable.contains { $0.id == "door:\(brother)" && $0.label == "Leave something for Sebastian" })
+        let before = house.coins
+        walkabout.leave(note: "  See you at the pond  ", at: brother)
+        XCTAssertEqual(house.coins, before)
+        let presents = walkabout.presents(for: brother)
+        XCTAssertFalse(presents.isEmpty)
+        XCTAssertTrue(presents.allSatisfy { entry in entry.items.allSatisfy { $0.item.coins > 0 && $0.item.gems == 0 } })
+        let pair = try XCTUnwrap(presents.first?.items.first)
+        walkabout.leave(item: pair.item, note: "For your room", at: brother)
+        XCTAssertEqual(house.coins, before - pair.item.coins)
+        XCTAssertFalse(walkabout.presents(for: brother).contains { $0.items.contains { $0.item == pair.item } }, "the same thing isn't offered twice")
+        // One surprise a day for each house.
+        XCTAssertFalse(walkabout.surprised(brother))
+        walkabout.leave(surprise: "gnomes", at: brother)
+        XCTAssertTrue(walkabout.surprised(brother))
+        let after = house.coins
+        walkabout.leave(surprise: "flock", at: brother)
+        XCTAssertEqual(house.coins, after, "a second surprise isn't taken")
+        // A bunch from their own garden goes for nothing; with none, flowers are bought.
+        house.perform(.pocket(what: "bouquet", by: 1))
+        walkabout.leave(keepsake: "bouquet", at: brother)
+        XCTAssertEqual(house.coins, after)
+        walkabout.leave(keepsake: "bouquet", at: brother)
+        XCTAssertEqual(house.coins, after - 30)
+        // All of it's there to be seen at his door from here, waiting to go up: wrapped, and his to open.
+        let sent = house.town.events.filter { $0.from == me }
+        XCTAssertEqual(sent.map(\.kind), ["note", "gift", "surprise", "gift", "gift"])
+        XCTAssertEqual(sent.first?.data.text, "See you at the pond")
+        walkabout.refresh()
+        XCTAssertNotNil(stage.prop("shoo:\(sent[2].id)"))
+        XCTAssertFalse(stage.usable.contains { $0.id.hasPrefix("open:\(sent[1].id)") }, "it's his to open, not theirs")
+        // Mom & Dad's has no rooms to give things for.
+        XCTAssertTrue(walkabout.presents(for: HouseTown.parentsID).isEmpty)
+    }
+
+    func testTheGardenTheTownsProjectsAndThePets() throws {
+        var theirs = HouseState()
+        theirs.garden = ["bed.0": HousePlant(kind: "tulip", planted: "2020-01-01")]
+        let me = open(theirs: theirs)
+        let house = HouseStore.shared
+        let stage = stage(me, mine: house.state, theirs: theirs)
+        let walkabout = HouseWalkabout(stage: stage)
+        walkabout.begin(playing: true, grown: false)
+        walkabout.vocabDone = true
+        walkabout.mathDone = true
+        walkabout.refresh()
+        // A treat for each of the day's goals, the once.
+        XCTAssertEqual(house.state.carrying("treat"), 2)
+        walkabout.refresh()
+        XCTAssertEqual(house.state.carrying("treat"), 2)
+
+        // Their own plots are for planting; one planted is watered for today.
+        XCTAssertEqual(stage.usable.filter { $0.id.hasPrefix("plot:\(me):") }.map(\.label), Array(repeating: "Plant something", count: 4))
+        use(walkabout, "plot:\(me):0")
+        XCTAssertEqual(walkabout.sheet, .plant("bed.0"))
+        let coins = house.coins
+        XCTAssertTrue(walkabout.plant(HouseGarden.kind("carrot")!, in: "bed.0"))
+        XCTAssertEqual(house.coins, coins - 30)
+        XCTAssertNil(walkabout.sheet)
+        walkabout.refresh()
+        XCTAssertNotNil(stage.prop("plot:\(me):0:plant:carrot:1"))
+        XCTAssertFalse(stage.usable.contains { $0.id == "plot:\(me):0" }, "nothing more to do to it today")
+        // The brother's tulips want water: given, they're wet from here on, and it's waiting to go up for him.
+        XCTAssertEqual(stage.usable.first { $0.id == "plot:\(brother):0" }?.label, "Water Sebastian's tulips")
+        use(walkabout, "plot:\(brother):0")
+        XCTAssertEqual(house.town.events(to: brother, kind: "water").map(\.data.plot), ["bed.0"])
+        walkabout.refresh()
+        XCTAssertFalse(stage.usable.contains { $0.id == "plot:\(brother):0" })
+        XCTAssertNotNil(stage.prop("plot:\(brother):0:plant:tulip:2:gold"), "a friend's water brings it on, and up gold")
+
+        // The pond's part paid for: a site and a sign. Chipping in spends coins; no more than it wants is taken.
+        let pond = HouseProjects.project("pond")!
+        XCTAssertNotNil(stage.prop("site:pond"))
+        XCTAssertNil(stage.prop("built:pond"))
+        use(walkabout, "sign:pond")
+        XCTAssertEqual(walkabout.sheet, .project("pond"))
+        walkabout.sheet = nil
+        XCTAssertEqual(walkabout.standing(of: pond).have, 1400)
+        let purse = house.coins
+        walkabout.chip(500, into: pond)
+        XCTAssertEqual(house.coins, purse - 500)
+        XCTAssertEqual(walkabout.standing(of: pond).have, 1900)
+        walkabout.chip(500, into: pond)
+        XCTAssertEqual(house.coins, purse - 600, "only the hundred it still wanted")
+        XCTAssertEqual(walkabout.said?.who, "The Pond")
+        walkabout.said = nil
+        walkabout.refresh()
+        XCTAssertNotNil(stage.prop("built:pond"))
+        XCTAssertNil(stage.prop("site:pond"))
+        XCTAssertFalse(stage.usable.contains { $0.id == "sign:pond" })
+        // With the pond there are fish in it, and they want a rod.
+        let fish = try XCTUnwrap(stage.usable.first { $0.id == "find:\(HouseFinds.firstFish)" })
+        XCTAssertTrue(fish.label.contains("rod"))
+        XCTAssertTrue(walkabout.buy(tool: "rod"))
+        walkabout.refresh()
+        XCTAssertEqual(stage.usable.first { $0.id == "find:\(HouseFinds.firstFish)" }?.label, "Cast a line")
+        // The pond's in the way now, but its jetty can be walked out on.
+        let ground = HouseProjects.ground(built: ["pond"])
+        XCTAssertEqual(ground.posts.count, 1)
+        XCTAssertTrue(ground.bridges[0].holds(HouseFinds.jetty))
+
+        // Something lying about is picked up, the once, and it's in the book.
+        let find = try XCTUnwrap(stage.usable.first { $0.id == "find:0" })
+        XCTAssertTrue(find.label.hasPrefix("Pick up the "))
+        use(walkabout, "find:0")
+        XCTAssertEqual(house.state.found.values.reduce(0, +) + house.state.pockets.filter { $0.key.hasPrefix("seed:") }.values.reduce(0, +), 1)
+        walkabout.refresh()
+        XCTAssertFalse(stage.usable.contains { $0.id == "find:0" })
+
+        // Charlie's staying at the brother's. With his house open, Charlie's there to be given a treat, and comes to live here.
+        XCTAssertEqual(house.town.pets["charlie"]?.home, brother)
+        stage.fly(to: .house(brother), animated: false)
+        XCTAssertNotNil(stage.pet("Charlie"))
+        walkabout.refresh()
+        let charlie = try XCTUnwrap(stage.usable.first { $0.id == "pet:Charlie" })
+        XCTAssertEqual(charlie.label, "Give Charlie a treat")
+        stage.warp(to: SIMD2(charlie.at.x, charlie.at.z) + SIMD2(0.4, 0.4))
+        pump(stage, 0.05)
+        // (He may have wandered a step since: whoever's nearest and in reach is used.)
+        if stage.within?.id == "pet:Charlie" {
+            walkabout.use()
+            XCTAssertEqual(house.state.carrying("treat"), 1)
+            XCTAssertEqual(house.town.pets["charlie"]?.home, me)
+        }
+    }
+
+    func testMomAndDadPlayFromTheirOwnHouse() throws {
+        _ = open()
+        let house = HouseStore.shared
+        let stage = HouseStage()
+        stage.setAspect(1.6)
+        let walkabout = HouseWalkabout(stage: stage)
+        walkabout.begin(playing: true, grown: true)
+        // Dad lives at Mom & Dad's, and that's where his figure comes out; there's no house of his own on the street.
+        XCTAssertEqual(walkabout.home, HouseTown.parentsID)
+        XCTAssertEqual(walkabout.myName, "Dad")
+        stage.show([walkabout.parentsShown(), HouseShown(kid: brother, name: "Sebastian", mine: false, state: HouseState(), look: .sebastian)])
+        walkabout.refresh()
+        pump(stage, 0.2)
+        let at = try XCTUnwrap(stage.whereabouts?.at)
+        let door = try XCTUnwrap(stage.door(of: HouseTown.parentsID))
+        XCTAssertLessThan(simd_distance(SIMD2(at.x, at.z), door.at), 0.1)
+        XCTAssertEqual(stage.standingHouses.sorted(), [brother, HouseTown.parentsID].sorted())
+        // He wears his own look, and Mom's still Mom.
+        XCTAssertEqual(walkabout.parentsShown().look, MathStore.shared.look)
+        XCTAssertEqual(walkabout.parentsShown().people, ["Dad", "Mom"])
+        // The two plots on one side of the path are his to plant; the other two are Mom's, and not his.
+        let plots = stage.usable.filter { $0.id.hasPrefix("plot:\(HouseTown.parentsID):") }
+        XCTAssertEqual(plots.map(\.id).sorted(), ["plot:parents:0", "plot:parents:1"])
+        // His coins are for the town and for presents: a share of the pond, something at a kid's door.
+        let coins = house.coins
+        walkabout.chip(200, into: HouseProjects.project("pond")!)
+        walkabout.leave(keepsake: "cookies", at: brother)
+        XCTAssertEqual(house.coins, coins - 240)
+        XCTAssertTrue(stage.usable.contains { $0.id == "door:\(brother)" })
+        // A treat from him brings a pet to Mom & Dad's.
+        house.perform(.pocket(what: "treat", by: 1))
+        house.post("treat", to: walkabout.home, data: .init(pet: "charlie"))
+        XCTAssertEqual(house.town.pets["charlie"]?.home, HouseTown.parentsID)
+        // Somebody only looking (the parents' own view) has no figure and nothing to use, but sees what's there.
+        let looking = HouseStage()
+        let watcher = HouseWalkabout(stage: looking)
+        watcher.begin(playing: false, grown: false)
+        looking.show([HouseShown(kid: brother, name: "Sebastian", mine: false, state: HouseState(), look: .sebastian)])
+        watcher.refresh()
+        XCTAssertNil(looking.whereabouts)
+        XCTAssertTrue(looking.usable.filter { !$0.id.hasPrefix("perch:") && !$0.id.hasPrefix("stairs:") }.isEmpty)
+        XCTAssertNotNil(looking.prop("site:pond"))
+    }
+
+    // MARK: The neighbours and the museum
+
+    func testTheNeighboursUseTheWordsBeingLearned() {
+        let words = [HouseNeighbours.Word(word: "abundant", meaning: "More than enough.", example: "The garden had an abundant crop of tomatoes"),
+                     HouseNeighbours.Word(word: "candid", meaning: "honest and direct", example: nil)]
+        XCTAssertEqual(Set(HouseNeighbours.residents.map(\.id)).count, HouseNeighbours.residents.count)
+        var animals = Set<String>()
+        for resident in HouseNeighbours.residents {
+            // Each has somewhere to stand, off the road, and a model that's in the app.
+            let spot = HouseNeighbours.spot(of: resident)
+            XCTAssertNotNil(spot, resident.id)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: MathModels.folder.appending(path: "pets/\(resident.animal).glb").path), resident.animal)
+            XCTAssertTrue(animals.insert(resident.animal).inserted, "two of \(resident.animal)")
+            XCTAssertFalse(resident.chatter.isEmpty || resident.means.isEmpty || resident.uses.isEmpty, resident.id)
+            for template in resident.means { XCTAssertTrue(template.contains("{word}") && template.contains("{meaning}"), template) }
+            for template in resident.uses { XCTAssertTrue(template.contains("{example}"), template) }
+            // Every other thing they say has one of the words in it, with what it means or the sentence it's known by.
+            var used = Set<String>()
+            for turn in 0..<12 {
+                let line = HouseNeighbours.line(resident, turn: turn, day: "2026-12-01", words: words, news: ["The pond's nearly paid for."])
+                XCTAssertFalse(line.text.contains("{"), line.text)
+                XCTAssertEqual(line.word != nil, turn % 2 == 0, "turn \(turn)")
+                if let word = line.word {
+                    used.insert(word.word)
+                    XCTAssertTrue(line.text.contains(word.word), line.text)
+                    // What it means is said mid-sentence: no capital, no full stop of its own.
+                    XCTAssertFalse(line.text.contains("More than enough."), line.text)
+                    XCTAssertTrue(line.text.contains("more than enough") || line.text.contains("honest and direct") || line.text.contains("crop of tomatoes."), line.text)
+                }
+            }
+            XCTAssertEqual(used, ["abundant", "candid"], resident.id)
+            // With no words (a parent, the demo) it's all their own talk and the town's news.
+            for turn in 0..<6 { XCTAssertNil(HouseNeighbours.line(resident, turn: turn, day: "d", words: [], news: []).word) }
+        }
+        // Nobody stands in a road, in a house or on top of somebody else.
+        let spots = HouseNeighbours.residents.compactMap(HouseNeighbours.spot)
+        for (i, a) in spots.enumerated() {
+            XCTAssertFalse(HouseTown.ground.boxes.contains { $0.holds(a, by: 0.4) }, "\(HouseNeighbours.residents[i].id) is in a house")
+            for b in spots[(i + 1)...] { XCTAssertGreaterThan(simd_distance(a, b), 3) }
+        }
+    }
+
+    func testTheMuseumFillsWithWhatTheFamilyHasDone() throws {
+        // A plinth for every exhibit, hall by hall, each somewhere inside the museum.
+        for hall in ["words", "numbers", "finds"] {
+            let exhibits = HouseMuseum.exhibits.filter { $0.hall == hall }
+            let plinths = HouseTownProps.museumPlinths.filter { $0.hall == hall }
+            XCTAssertEqual(exhibits.count, plinths.count, hall)
+            for plinth in plinths {
+                XCTAssertLessThan(abs(plinth.at.x), HouseTownProps.museumSize.x / 2, hall)
+                XCTAssertTrue((-HouseTownProps.museumSize.y...0).contains(plinth.at.z), hall)
+            }
+        }
+        XCTAssertEqual(Set(HouseMuseum.exhibits.map(\.id)).count, HouseMuseum.exhibits.count)
+        // The museum's ground is kept clear of trees, and it fits between the streets.
+        let at = HouseTown.Place.museum.at, size = HouseTownProps.museumSize
+        XCTAssertFalse(HouseTown.clear(at.x, at.y - size.y / 2))
+        XCTAssertGreaterThan(at.x - size.x / 2, HouseTown.square.lo.x)
+        XCTAssertLessThan(at.x + size.x / 2, HouseTown.square.hi.x)
+        XCTAssertGreaterThan(at.y - size.y, HouseTown.square.lo.y)
+        // What somebody's done fills a plinth, and says who.
+        var state = HouseState()
+        state.feats = ["words": 60, "bosses": 2, "mathDays": 5, "streak": 3]
+        state.found = ["fossil": 1, "acorn": 4]
+        let won = HouseMuseum.exhibits.filter { HouseMuseum.has($0, state) }.map(\.id)
+        XCTAssertEqual(won, ["bosses1", "bosses2", "words15", "words50", "math1", "math5", "streak3", "find:fossil"])
+        XCTAssertEqual(HouseMuseum.names(["Oscar"]), "Oscar")
+        XCTAssertEqual(HouseMuseum.names(["Oscar", "Dad"]), "Oscar and Dad")
+        XCTAssertEqual(HouseMuseum.names(["Sebastian", "Oscar", "Mom"]), "Sebastian, Oscar and Mom")
+        // In the town: the brother's done some of it, so those plinths are filled; looking at one says so.
+        var theirs = HouseState()
+        theirs.feats = ["words": 20]
+        let me = open(theirs: theirs)
+        let stage = stage(me, mine: HouseStore.shared.state, theirs: theirs)
+        let walkabout = HouseWalkabout(stage: stage)
+        walkabout.begin(playing: true, grown: false)
+        walkabout.refresh()
+        XCTAssertNotNil(stage.prop("museum"))
+        XCTAssertNotNil(stage.prop("plinth:words15:true"))
+        XCTAssertNotNil(stage.prop("plinth:words50:false"))
+        // (Dad, in the demo's town, has found a butterfly and reached the Math goal a few times.)
+        XCTAssertNotNil(stage.prop("plinth:find:butterfly:true"))
+        XCTAssertNotNil(stage.prop("plinth:math5:true"))
+        use(walkabout, "plinth:words15")
+        XCTAssertEqual(walkabout.said?.footnote, "Done by Sebastian.")
+        use(walkabout, "plinth:words50")
+        XCTAssertTrue(walkabout.said?.text.contains("50 words") ?? false)
+        // Every project has somewhere to go, and what it's made of is in the app.
+        for project in HouseProjects.all {
+            XCTAssertNotNil(HouseTownProps.made(project.model), project.id)
+            XCTAssertGreaterThan(project.cost, 0)
+        }
+    }
+}

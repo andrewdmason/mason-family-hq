@@ -1411,7 +1411,8 @@ private final class HouseMusicPlayer: @unchecked Sendable {
             ?? HouseMusicScore.pieces.filter({ $0.name != history.last }).randomElement() else { return }
         fetching = true
         let turn = self.turn
-        studio.async { [self] in
+        // The first piece is being waited for; the ones after it have a quarter of a minute in hand, and can take their time.
+        studio.async(qos: now == nil ? .userInitiated : .utility) { [self] in
             let sound = HouseSynth.render(piece)
             let buffer = AVAudioPCMBuffer(pcmFormat: Self.rendered, frameCapacity: AVAudioFrameCount(sound.left.count))
             if let buffer, let channels = buffer.floatChannelData {

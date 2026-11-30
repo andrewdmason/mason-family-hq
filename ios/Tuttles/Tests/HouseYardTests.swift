@@ -467,8 +467,9 @@ final class HouseYardTests: XCTestCase {
             return (about, doors)
         }
         let all: Set<String> = ["me", "b", HouseTown.parentsID]
-        // Each house open in turn has whoever lives there in it: the pets are at home with whoever's phone it is.
-        for (kid, living) in [("me", ["Sebastian", "Charlie", "Pippy"]), ("b", ["Oscar"]), (HouseTown.parentsID, ["Dad", "Mom"]), ("me", ["Sebastian", "Charlie", "Pippy"])] {
+        // Each house open in turn has whoever lives there in it. The pets live with whoever last gave each a
+        // treat: at Mom & Dad's, until anyone has.
+        for (kid, living) in [("me", ["Sebastian"]), ("b", ["Oscar"]), (HouseTown.parentsID, ["Dad", "Mom", "Charlie", "Pippy"]), ("me", ["Sebastian"])] {
             stage.fly(to: .house(kid), animated: false)
             XCTAssertEqual(stage.focus, .house(kid))
             XCTAssertEqual(stage.life.whereabouts.map(\.name), living, kid)
@@ -483,6 +484,12 @@ final class HouseYardTests: XCTestCase {
         XCTAssertTrue(stage.life.whereabouts.isEmpty)
         XCTAssertEqual(seen().about, [])
         XCTAssertEqual(seen().doors, all)
+        // A treat from Oscar and Charlie's at his; one from Sebastian and Pippy's at his. Each is only ever in one house.
+        stage.setPets(["Charlie": "b", "Pippy": "me"])
+        for (kid, living) in [("me", ["Sebastian", "Pippy"]), ("b", ["Oscar", "Charlie"]), (HouseTown.parentsID, ["Dad", "Mom"])] {
+            stage.fly(to: .house(kid), animated: false)
+            XCTAssertEqual(stage.life.whereabouts.map(\.name), living, kid)
+        }
     }
 
     // MARK: The family
@@ -538,8 +545,9 @@ final class HouseYardTests: XCTestCase {
         state.settle()
         stage.show([HouseShown(kid: "me", name: "Sebastian", mine: true, state: state, look: .sebastian)])
         XCTAssertTrue(stage.life.whereabouts.isEmpty || stage.life.whereabouts.allSatisfy { $0.place.isEmpty })
+        stage.setPets(["Charlie": "me", "Pippy": "me"])
         stage.fly(to: .room("me", "bedroom"), animated: false)
-        // Sebastian, and the pets: Mom and Dad are at their own house.
+        // Sebastian, and the pets (they've had their treats from him): Mom and Dad are at their own house.
         XCTAssertEqual(stage.life.whereabouts.map(\.name), ["Sebastian", "Charlie", "Pippy"])
         XCTAssertTrue(stage.life.whereabouts.allSatisfy { !$0.place.isEmpty })
         // And they can be seen: each is under the house's node, not hidden, once a moment's passed.

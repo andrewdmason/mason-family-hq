@@ -364,9 +364,12 @@ struct HouseHomeView: View {
     /// Slid up over Vocab or Math (HouseStatusButton): how to put it away, for the X at the top.
     private let close: (() -> Void)?
     @Environment(ChatStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
     @State private var stage: HouseStage
     /// What there is to do about the town, for whoever's walking round it (HouseWalkabout.swift).
     @State private var walkabout: HouseWalkabout
+    /// Who else is about just now (HousePresence.swift).
+    @State private var presence = HousePresence()
     /// What the camera's on, as the stage has it: it changes as the town's moved.
     @State private var focus = HouseStage.Focus.street
     /// Pulled right back to the whole neighbourhood: the map button goes home from there.
@@ -517,6 +520,8 @@ struct HouseHomeView: View {
             show()
             walkabout.note(store)
             walkabout.refresh()
+            // Whoever else of the family is in the town is seen walking about it. (Nobody is, in the demo.)
+            if !store.isDemo { presence.start(walkabout, client: store.client) }
         }
         // The town's looked at again every second or so: where the pets have got to, what's been picked up or left.
         .task {
@@ -542,11 +547,20 @@ struct HouseHomeView: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+        // With the app put away the music stops, and nobody goes on walking; back again, it picks up.
+        .onChange(of: scenePhase) { _, phase in
+            guard ready else { return }
+            if phase == .active { HouseMusic.shared.start(hour: Self.hour()) } else {
+                HouseMusic.shared.stop()
+                stage.steer(.zero)
+            }
+        }
         // A drag moves the town, so it doesn't also slide the menu out (the ☰ still opens it).
         .onAppear { menu?.locked = true }
         .onDisappear {
             menu?.locked = false
             stage.steer(.zero)
+            presence.stop()
             HouseMusic.shared.stop()
             Task { await house.sync(with: store) }
         }

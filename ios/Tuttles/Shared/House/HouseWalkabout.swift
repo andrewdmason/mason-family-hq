@@ -150,9 +150,11 @@ final class HouseWalkabout {
             let mine = kid.kid == me || kid.me
             out.append(Person(id: kid.kid, name: mine ? myName : kid.name, home: kid.kid, state: mine && playing ? house.state : kid.state, look: mine ? MathStore.shared.look : kid.look))
         }
-        for parent in house.town.parents {
-            let mine = parent.kid == me
-            out.append(Person(id: parent.kid, name: parent.title, home: HouseTown.parentsID, state: mine && playing ? house.state : parent.state,
+        let parents = house.town.parents
+        for parent in parents {
+            // (A parent the town knows by another id, the demo's, is still them: there's one Dad and one Mom.)
+            let mine = parent.kid == me || (role == parent.role && !parents.contains { $0.kid == me })
+            out.append(Person(id: mine ? me : parent.kid, name: parent.title, home: HouseTown.parentsID, state: mine && playing ? house.state : parent.state,
                               look: mine ? MathStore.shared.look : parent.look, grown: true))
         }
         // (Whoever's playing, if the street hasn't heard of them yet: the demo, a first day with no connection.)

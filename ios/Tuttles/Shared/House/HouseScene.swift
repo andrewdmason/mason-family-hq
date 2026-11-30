@@ -766,6 +766,12 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
         let dt = Float(min(max(time - last, 0), 0.1))
         last = time
+        tick(dt)
+    }
+
+    /// A moment of the town, this long: the camera on its way to where it's going, everyone's walking, the
+    /// family's day. (What the renderer does each frame; the tests do it by hand.)
+    func tick(_ dt: Float) {
         lock.lock()
         let ease = 1 - exp(-dt * 8)
         eye.target += (goal.target - eye.target) * ease
@@ -1078,6 +1084,9 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         let all = fixtures.values.flatMap { $0 } + extras
         lock.lock(); targets = all; lock.unlock()
     }
+
+    /// Everything there is to use, anywhere: for the tests.
+    var usable: [HouseTarget] { lock.lock(); defer { lock.unlock() }; return targets }
 
     /// The thing in reach, if there is one.
     var within: HouseTarget? { lock.lock(); defer { lock.unlock() }; return reached }
