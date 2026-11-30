@@ -830,7 +830,7 @@ final class HouseWalkabout {
     private func residents(_ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
         for resident in HouseNeighbours.residents {
             guard let spot = HouseNeighbours.spot(of: resident) else { continue }
-            let at = SIMD3(spot.x, 0, spot.y)
+            let at = SIMD3(spot.x, HouseTown.height(at: spot) ?? 0, spot.y)
             props.append(HouseProp(key: "res:\(resident.id)", model: "resident:\(resident.animal)", at: at, yaw: HouseStage.corner, scale: resident.tall / 0.62))
             targets.append(HouseTarget(id: "talk:\(resident.id)", at: at, label: "Talk to \(resident.name)", reach: 1.9, symbol: "bubble.left.fill"))
         }

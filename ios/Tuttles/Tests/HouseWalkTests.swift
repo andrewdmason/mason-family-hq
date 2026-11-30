@@ -117,6 +117,52 @@ final class HouseWalkTests: XCTestCase {
         XCTAssertGreaterThan(HouseTown.ground.posts.count, 50)
     }
 
+    func testTheBigPlaceIsUpAHillAndTheDriveIsTheWayUp() throws {
+        // The ground's flat everywhere but the hill; its top is flat; its sides are nowhere to stand.
+        XCTAssertEqual(HouseTown.height(at: SIMD2(0, 0)), 0)
+        XCTAssertEqual(HouseTown.height(at: SIMD2(44, -50)), HouseTown.hillHigh)
+        XCTAssertNil(HouseTown.height(at: SIMD2(44, -36)))
+        XCTAssertNil(HouseTown.height(at: SIMD2(19, -50)))
+        // The drive starts on Avalon's pavement, on the flat, and comes out on top; it only ever goes up.
+        let drive = HouseTown.drive
+        XCTAssertEqual(drive.first?.high, 0)
+        XCTAssertEqual(drive.last?.high, HouseTown.hillHigh)
+        XCTAssertEqual(drive.map(\.high), drive.map(\.high).sorted())
+        for point in drive { XCTAssertEqual(HouseTown.height(at: point.at) ?? -1, point.high, accuracy: 0.05, "\(point.at)") }
+        XCTAssertLessThan(abs(drive[0].at.y - HouseTown.avalon(drive[0].at.x)), HouseTown.roadWidth)
+        // Walked: straight at the bank from the back of Sebastian's lot they're stopped at its foot; up the
+        // drive, a point at a time, they're on the top, as high as it is.
+        let me = open()
+        let stage = stage(me, mine: HouseState())
+        stage.setPlayer(look: .oscar, name: "Oscar", home: me)
+        stage.warp(to: SIMD2(60, -32))
+        XCTAssertFalse(walk(stage, to: SIMD2(60, -45)))
+        let stopped = try XCTUnwrap(stage.whereabouts?.at)
+        XCTAssertGreaterThan(stopped.z, HouseTown.hill.hi.y - 0.1, "walked up the bank")
+        XCTAssertEqual(stopped.y, 0)
+        stage.warp(to: drive[0].at)
+        var high: Float = 0
+        for point in drive.dropFirst() {
+            XCTAssertTrue(walk(stage, to: point.at, within: 0.5), "stuck on the drive before \(point.at)")
+            let y = try XCTUnwrap(stage.whereabouts?.at.y)
+            XCTAssertGreaterThanOrEqual(y, high - 0.05)
+            high = y
+        }
+        XCTAssertEqual(stage.whereabouts?.at.y ?? 0, HouseTown.hillHigh, accuracy: 0.05)
+        // On top they can walk about the gravel and up to the house, but not off the edge.
+        XCTAssertTrue(walk(stage, to: SIMD2(56, -43)))
+        XCTAssertFalse(walk(stage, to: SIMD2(56, -30)))
+        XCTAssertEqual(stage.whereabouts?.at.y ?? 0, HouseTown.hillHigh, accuracy: 0.05)
+        // Nothing to find up there or on the drive, and no tree in the way of it.
+        for day in 1...20 {
+            for spot in HouseFinds.spots(for: "oscar", day: String(format: "2027-01-%02d", day)) { XCTAssertEqual(HouseTown.height(at: spot.at), 0, "\(spot)") }
+        }
+        for point in drive { XCTAssertFalse(HouseTown.ground.posts.contains { simd_distance($0.at, point.at) < $0.radius + HouseTown.driveWidth / 2 }, "\(point.at)") }
+        // Sir Reginald's at home, up top.
+        let lion = try XCTUnwrap(HouseNeighbours.residents.first { $0.id == "reginald" }.flatMap(HouseNeighbours.spot))
+        XCTAssertEqual(HouseTown.height(at: lion), HouseTown.hillHigh)
+    }
+
     func testDoorsOpenForWhoeverComesAndShutBehindThem() throws {
         let built = HouseBuilt(HouseShown(kid: "h", name: "H", mine: true, state: home(), look: .oscar), on: HouseTown.oscar, sky: .noon)
         // The front door and one for every doorway between rooms, each shut to start with.

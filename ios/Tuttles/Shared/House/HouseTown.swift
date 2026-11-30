@@ -31,8 +31,12 @@ enum HouseTown {
     static let bulb: Float = 8
     /// The middles of the four streets round the outside.
     static let west: Float = -42, east: Float = 104, north: Float = -68, south: Float = 36
-    /// The footpath from the turning circle out to Kelsey, as Palm Ct's is.
+    /// The footpath from the turning circle out to Kelsey (Avalon Walk), as far south as this; the last of
+    /// it, from here west, is Palm Ct, a stub of street. And how far east Pine Path is, the footpath from
+    /// Avalon down to Russell.
     static let palm: Float = 5
+    static let palmEnd: Float = -31
+    static let pine: Float = 11.3
 
     /// How far south Avalon's middle is, this far east of the turning circle.
     static func avalon(_ x: Float) -> Float { 5 * sin(2 * .pi * x / east) }
@@ -241,7 +245,14 @@ enum HouseTown {
             disc.castsShadow = false
             holder.add(disc, 0, y, 0)
         }
+        // Avalon Walk: the footpath from the turning circle out to Palm Ct, which is a stub of street off Kelsey.
         lay(ribbon([SIMD2(-6, palm), SIMD2(west + roadWidth / 2, palm)], width: 2, closed: false), pave, walkY)
+        let court = [SIMD2(palmEnd, palm), SIMD2(west + roadWidth / 2, palm)]
+        lay(ribbon(court, width: roadWidth + walk * 2, closed: false), pave, walkY + 0.001)
+        lay(ribbon(court, width: roadWidth + 0.24, closed: false), kerb, kerbY)
+        lay(ribbon(court, width: roadWidth, closed: false), tar, roadY)
+        // Pine Path: the footpath from Avalon down to Russell, just east of the turning circle.
+        lay(ribbon([SIMD2(pine, avalon(pine) + roadWidth / 2 + 0.2), SIMD2(pine, south - roadWidth / 2 - 0.2)], width: 1.3, closed: false), pave, walkY)
         for name in names {
             let painted = self.name(name.text)
             painted.position = SCNVector3(name.at.x, paintY + 0.002, name.at.y)
@@ -427,55 +438,155 @@ enum HouseTown {
 
     // MARK: The big place and the park
 
-    private static let estateTrees: [(Double, Double, Bool)] = [(18.5, -37.5, true), (31, -38, false), (55, -38.5, true), (69, -42, false), (70, -57, true), (18.5, -59.5, true), (60, -46, false)]
-    private static let parkTrees: [(Double, Double, Bool)] = [(81, -55, true), (85, -57, true), (92, -55.5, false), (94, -46, true), (81.5, -46, false), (88, -43, true)]
-    /// The big place's blocks: where each starts, how wide and deep it is, and how high.
-    private static let estateBlocks: [(x: Float, z: Float, w: Float, d: Float, h: Float)] = [(22, -58, 30, 9, 6.4), (22, -49, 9, 9, 3.4), (52, -58, 10, 7, 3.4)]
+    // MARK: The big place, on its hill
 
-    /// The big place behind the north side of Avalon: long, white, flat-roofed, with a pool.
+    /// The hill the big place stands on, as it does behind the real Avalon: the ground it takes up, the flat
+    /// top of it, and how high that is. Its sides are too steep to walk up: the way up is the drive.
+    static let hill: (lo: SIMD2<Float>, hi: SIMD2<Float>) = (SIMD2(17, -64.3), SIMD2(71, -34.3))
+    static let hilltop: (lo: SIMD2<Float>, hi: SIMD2<Float>) = (SIMD2(22.5, -60), SIMD2(65.5, -38.8))
+    static let hillHigh: Float = 3.6
+
+    /// The drive up to it: off Avalon between two lots, north along the foot of the hill, then round and
+    /// up its east side to the gravel in front of the house. Each point, and how high the drive is there.
+    static let drive: [(at: SIMD2<Float>, high: Float)] = {
+        let line: [SIMD2<Float>] = [SIMD2(72.6, avalon(72.6) - roadWidth / 2 - walk), SIMD2(72.6, -30), SIMD2(72.3, -34.6), SIMD2(70.8, -38.6),
+                                    SIMD2(68.4, -42.4), SIMD2(65.3, -44.8), SIMD2(60.5, -45.2)]
+        // It climbs from where it meets the hill (the third point) to the top (the sixth), evenly by how far it's come.
+        var far: [Float] = [0]
+        for i in 1..<line.count { far.append(far[i - 1] + simd_distance(line[i], line[i - 1])) }
+        return line.enumerated().map { i, p in (p, hillHigh * min(max((far[i] - far[2]) / (far[5] - far[2]), 0), 1)) }
+    }()
+    static let driveWidth: Float = 2.8
+
+    /// How high the ground is at a point of the town, for somebody on foot: nothing, the top of the hill, or
+    /// part way up the drive. Nil on the hill's sides, where nobody can stand.
+    static func height(at p: SIMD2<Float>) -> Float? {
+        // Nowhere near the hill: the flat.
+        guard p.x > hill.lo.x - 4, p.x < hill.hi.x + 4, p.y > hill.lo.y - 4, p.y < hill.hi.y + 4 else { return 0 }
+        if p.x >= hilltop.lo.x, p.x <= hilltop.hi.x, p.y >= hilltop.lo.y, p.y <= hilltop.hi.y { return hillHigh }
+        // On the drive (which starts to climb a little before it reaches the bank): as high as the drive is
+        // at the nearest point of it.
+        var best: (gap: Float, high: Float)?
+        for i in 1..<drive.count {
+            let a = drive[i - 1], b = drive[i], ab = b.at - a.at
+            let t = min(max(simd_dot(p - a.at, ab) / simd_length_squared(ab), 0), 1)
+            let gap = simd_distance(p, a.at + ab * t)
+            if gap < driveWidth / 2 + 0.25, best == nil || gap < best!.gap { best = (gap, a.high + (b.high - a.high) * t) }
+        }
+        if let best { return best.high }
+        // Off the drive: the flat outside the hill's foot, and nowhere to stand on its sides.
+        let onHill = p.x > hill.lo.x && p.x < hill.hi.x && p.y > hill.lo.y && p.y < hill.hi.y
+        return onHill ? nil : 0
+    }
+
+    private static let estateTrees: [(Double, Double, Bool)] = [(24.5, -40.5, true), (31, -39.8, false), (52, -39.8, true), (63.5, -58, true), (24.2, -58.6, true), (63, -40.4, false)]
+    private static let parkTrees: [(Double, Double, Bool)] = [(81, -55, true), (85, -57, true), (92, -55.5, false), (94, -46, true), (81.5, -46, false), (88, -43, true)]
+    /// The big place's blocks: where each starts, how wide and deep it is, and how high. A U open to the east,
+    /// as the real one is: a tall spine down its west side and a wing out from each end, with a garage apart.
+    private static let estateBlocks: [(x: Float, z: Float, w: Float, d: Float, h: Float)] = [
+        (26, -58, 7, 17, 6.4), (33, -58, 16, 6, 4.6), (33, -47, 19, 6, 4.6), (56.5, -57.5, 6, 5, 3.2),
+    ]
+
+    /// The big place behind the north side of Avalon: long, white, flat-roofed, with a pool in its courtyard,
+    /// up on its hill.
     private static func estate() -> SCNNode {
         // What lies flat is kept apart from what stands up, which is made one thing and casts a shadow.
         let all = SCNNode(), holder = SCNNode()
-        let x0: Float = 16, z0: Float = -62, wide: Float = 56, deep: Float = 28
+        let H = hillHigh
         func lie(_ node: SCNNode, _ x: Float, _ y: Float, _ z: Float) {
             node.castsShadow = false
-            all.add(node, x, y, z)
+            all.add(node, x, H + y, z)
         }
-        lie(MathShape.floor(wide, deep, flat("9ad374")), x0 + wide / 2, lawnY, z0 + deep / 2)
+        // The hill: its flat top, and a bank down to the ground all round.
+        let top = hilltop, foot = hill
+        let mound = HouseMesh()
+        let t = [SIMD3(top.lo.x, H, top.lo.y), SIMD3(top.hi.x, H, top.lo.y), SIMD3(top.hi.x, H, top.hi.y), SIMD3(top.lo.x, H, top.hi.y)]
+        let f = [SIMD3(foot.lo.x, lawnY, foot.lo.y), SIMD3(foot.hi.x, lawnY, foot.lo.y), SIMD3(foot.hi.x, lawnY, foot.hi.y), SIMD3(foot.lo.x, lawnY, foot.hi.y)]
+        mound.quad(t[0], t[3], t[2], t[1])
+        let bank = HouseMesh()
+        for i in 0..<4 {
+            let j = (i + 1) % 4
+            bank.quad(t[i], t[j], f[j], f[i])
+        }
+        let grass = SCNMaterial()
+        grass.lightingModel = .lambert
+        grass.diffuse.contents = MathLookKit.color("9ad374")
+        let slope = SCNMaterial()
+        slope.lightingModel = .lambert
+        slope.diffuse.contents = MathLookKit.color("7fb95c")
+        slope.isDoubleSided = true
+        let lawn = SCNNode(geometry: mound.geometry(grass))
+        lawn.castsShadow = false
+        all.addChildNode(lawn)
+        all.addChildNode(SCNNode(geometry: bank.geometry(slope)))
+
         let wall = MathMat.color("f1ede2"), lid = MathMat.color("b9b3a4"), frame = MathMat.color("f6f1e4"), glass = MathMat.color("a9d6ef")
         /// A flat-roofed block, with rows of windows on the two sides that show.
         func block(_ x: Float, _ z: Float, _ w: Float, _ d: Float, _ h: Float) {
-            holder.add(MathShape.box(w, h, d, wall), x + w / 2, h / 2, z + d / 2)
-            holder.add(MathShape.box(w + 0.5, 0.3, d + 0.5, lid), x + w / 2, h + 0.15, z + d / 2)
+            holder.add(MathShape.box(w, h, d, wall), x + w / 2, H + h / 2, z + d / 2)
+            holder.add(MathShape.box(w + 0.5, 0.3, d + 0.5, lid), x + w / 2, H + h + 0.15, z + d / 2)
             var y: Float = 1.9
             while y + 1 < h {
                 var a: Float = 1.8
                 while a + 1 < w {
-                    holder.add(MathShape.box(1.5, 1.3, 0.1, frame), x + a, y, z + d + 0.03)
-                    holder.add(MathShape.box(1.3, 1.1, 0.1, glass), x + a, y, z + d + 0.06)
+                    holder.add(MathShape.box(1.5, 1.3, 0.1, frame), x + a, H + y, z + d + 0.03)
+                    holder.add(MathShape.box(1.3, 1.1, 0.1, glass), x + a, H + y, z + d + 0.06)
                     a += 3
                 }
                 a = 1.8
                 while a + 1 < d {
-                    holder.add(MathShape.box(0.1, 1.3, 1.5, frame), x + w + 0.03, y, z + a)
-                    holder.add(MathShape.box(0.1, 1.1, 1.3, glass), x + w + 0.06, y, z + a)
+                    holder.add(MathShape.box(0.1, 1.3, 1.5, frame), x + w + 0.03, H + y, z + a)
+                    holder.add(MathShape.box(0.1, 1.1, 1.3, glass), x + w + 0.06, H + y, z + a)
                     a += 3
                 }
                 y += 3.1
             }
         }
         for b in estateBlocks { block(b.x, b.z, b.w, b.d, b.h) }
-        // The pool, in its terrace.
-        lie(MathShape.floor(15, 9.5, flat("e4ddcb")), 43, walkY, -41.5)
-        holder.add(MathShape.box(10, 0.12, 5.4, MathMat.color("d9d2c0")), 43, 0.02, -41.5)
-        holder.add(MathShape.box(9.2, 0.12, 4.6, MathMat.color("49b6e6")), 43, 0.05, -41.5)
-        // A drive in from Garber, to a round of gravel at the door.
-        lie(MathShape.floor(3, 16, flat("d9d2c0")), 66.5, walkY, north + roadWidth / 2 + 8)
-        lie(MathShape.cylinder(4, 0.002, flat("d9d2c0"), segments: 32), 66.5, walkY, -47)
-        // A hedge along the front of it.
-        holder.add(MathShape.box(wide - 2, 1.1, 0.9, MathMat.color("5f9e4a")), x0 + wide / 2, 0.55, z0 + deep - 0.6)
+        // A front door on the spine, facing into the courtyard.
+        holder.add(MathShape.box(0.12, 2.3, 1.4, frame), 33.06, H + 1.15, -49.5)
+        holder.add(MathShape.box(0.12, 2.1, 1.1, MathMat.color("3f5f8a")), 33.1, H + 1.05, -49.5)
+        // The pool, in the courtyard between the wings.
+        lie(MathShape.floor(14, 4.4, flat("e4ddcb")), 41.5, 0.012, -49.5)
+        holder.add(MathShape.box(11, 0.12, 3, MathMat.color("d9d2c0")), 41.5, H + 0.02, -49.5)
+        holder.add(MathShape.box(10.2, 0.12, 2.3, MathMat.color("49b6e6")), 41.5, H + 0.05, -49.5)
+        // Gravel in front of it, where the drive comes up.
+        lie(MathShape.floor(11.5, 9, flat("d9d2c0")), 59.5, 0.014, -45.2)
         for (x, z, large) in estateTrees {
-            all.addChildNode(tree(at: SIMD3(Float(x), 0, Float(z)), large: large, grown: 1, turned: Float(x)))
+            all.addChildNode(tree(at: SIMD3(Float(x), H, Float(z)), large: large, grown: 1, turned: Float(x)))
+        }
+        // The drive: flat from Avalon to the foot of the hill, then up its side with a kerb to each edge.
+        let gravel = SCNMaterial()
+        gravel.lightingModel = .lambert
+        gravel.diffuse.contents = MathLookKit.color("d9d2c0")
+        gravel.isDoubleSided = true
+        let kerb = SCNMaterial()
+        kerb.lightingModel = .lambert
+        kerb.diffuse.contents = MathLookKit.color("b9b3a4")
+        kerb.isDoubleSided = true
+        let way = HouseMesh(), edges = HouseMesh()
+        func across(_ i: Int) -> SIMD2<Float> {
+            let a = drive[max(i - 1, 0)].at, b = drive[min(i + 1, drive.count - 1)].at
+            let along = simd_normalize(b - a)
+            return SIMD2(-along.y, along.x) * (driveWidth / 2)
+        }
+        for i in 1..<drive.count {
+            let a = drive[i - 1], b = drive[i], sa = across(i - 1), sb = across(i)
+            func at(_ p: SIMD2<Float>, _ y: Float) -> SIMD3<Float> { SIMD3(p.x, y + walkY + 0.012, p.y) }
+            way.quad(at(a.at - sa, a.high), at(a.at + sa, a.high), at(b.at + sb, b.high), at(b.at - sb, b.high))
+            // (Its sides drop to the ground, so it reads as a ramp cut into the bank and not a ribbon in the air.)
+            for s: Float in [-1, 1] where b.high > 0 {
+                edges.quad(at(a.at + sa * s, a.high), at(b.at + sb * s, b.high), SIMD3(b.at.x + sb.x * s, lawnY, b.at.y + sb.y * s), SIMD3(a.at.x + sa.x * s, lawnY, a.at.y + sa.y * s))
+            }
+        }
+        let road = SCNNode(geometry: way.geometry(gravel))
+        road.castsShadow = false
+        all.addChildNode(road)
+        all.addChildNode(SCNNode(geometry: edges.geometry(kerb)))
+        // A pair of gateposts where the drive leaves Avalon, so it's plain it goes somewhere.
+        for s: Float in [-1, 1] {
+            holder.add(MathShape.box(0.5, 1.5, 0.5, MathMat.color("d9d2c0")), drive[0].at.x + s * (driveWidth / 2 + 0.4), 0.75, drive[0].at.y - 0.6)
+            holder.add(MathShape.sphere(0.22, MathMat.color("f6f1e4"), segments: 10), drive[0].at.x + s * (driveWidth / 2 + 0.4), 1.7, drive[0].at.y - 0.6)
         }
         let built = holder.flattenedClone()
         built.castsShadow = true
@@ -579,11 +690,13 @@ enum HouseTown {
         let outside = hypot(max(west - x, x - east, 0), max(north - z, z - south, 0))
         if (inside >= 0 ? inside : outside) < verge { return false }
         if min(abs(x - west), abs(x - east)) < 11, min(abs(z - north), abs(z - south)) < 11 { return false }
-        if x > west, x < -5, abs(z - palm) < 2.4 { return false }
+        if x > west, x < -5, abs(z - palm) < (x < palmEnd + 1 ? 4.6 : 2.4) { return false }
+        if abs(x - pine) < 1.6, z > 2, z < south { return false }
         // The lots, and the ground in front of each (east and south of it).
         for lot in everyLot where x > lot.x - 1 && x < lot.x + lot.wide + 5 && z > lot.z + (lot.room ? 0 : lot.back) - 1.5 && z < lot.z + lot.deep + 7 { return false }
-        // The big place and the park have their own.
-        if x > 15, x < 73, z > -63, z < -33 { return false }
+        // The big place's hill and the drive up to it; and the park, which has its own.
+        if x > 15, x < 73, z > -66, z < -33 { return false }
+        if x > 70.5, x < 74.7, z > -34, z < 0 { return false }
         if hypot(x - 87, z + 50) < 12 { return false }
         // And the ground kept for the museum and its square, and for the pond in the wood (`Place`).
         if x > square.lo.x, x < square.hi.x, z > square.lo.y, z < square.hi.y { return false }
@@ -651,8 +764,9 @@ enum HouseTown {
             }
         }
         for b in estateBlocks { boxes.append(.init(lo: SIMD2(b.x, b.z), hi: SIMD2(b.x + b.w, b.z + b.d))) }
-        // Its hedge, along the front.
-        boxes.append(.init(lo: SIMD2(17, -35.05), hi: SIMD2(71, -34.15)))
+        // Its pool, in the courtyard, and the gateposts at the foot of the drive.
+        boxes.append(.init(lo: SIMD2(36, -51), hi: SIMD2(47, -48)))
+        for s: Float in [-1, 1] { posts.append(.init(at: SIMD2(drive[0].at.x + s * (driveWidth / 2 + 0.4), drive[0].at.y - 0.6), radius: 0.3)) }
         // The museum: its back wall and its two sides, the piers they end in, and the columns across its front.
         let m = Place.museum.at, half = HouseTownProps.museumSize.x / 2, deep = HouseTownProps.museumSize.y
         boxes.append(.init(lo: m + SIMD2(-half, -deep), hi: m + SIMD2(half, -deep + 0.4)))

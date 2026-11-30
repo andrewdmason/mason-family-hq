@@ -171,6 +171,17 @@ struct HouseGround {
                 if let nearest = sides.min(by: { $0.0 < $1.0 }) { p = nearest.1 }
             }
         }
+        // The hill's sides are too steep to stand on, and nobody steps up or down more than a kerb: the way
+        // up to the big place is its drive.
+        if floor == 0 {
+            func fine(_ q: SIMD2<Float>) -> Bool {
+                guard let high = HouseTown.height(at: q) else { return false }
+                return abs(high - (HouseTown.height(at: from) ?? high)) < 0.7
+            }
+            if !fine(p) {
+                if fine(SIMD2(p.x, from.y)) { p = SIMD2(p.x, from.y) } else if fine(SIMD2(from.x, p.y)) { p = SIMD2(from.x, p.y) } else { return from }
+            }
+        }
         // And never off the edge of the town.
         let pad: Float = 9
         return SIMD2(min(max(p.x, HouseTown.west - pad), HouseTown.east + pad), min(max(p.y, HouseTown.north - pad), HouseTown.south + pad))

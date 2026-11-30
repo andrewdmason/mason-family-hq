@@ -81,7 +81,7 @@ enum HouseNeighbours {
                          "I've been using \u{201C}{word}\u{201D} all morning. {meaning}. It holds."],
                  uses: ["Says so on the plans: \u{201C}{example}\u{201D} Can't argue with plans.",
                         "\u{201C}{example}\u{201D} See how \u{201C}{word}\u{201D} carries the whole sentence? That's joinery."]),
-        Resident(id: "reginald", name: "Sir Reginald", animal: "animal-lion", tall: 1.2, doorstep: nil, at: SIMD2(44, -31.8),
+        Resident(id: "reginald", name: "Sir Reginald", animal: "animal-lion", tall: 1.2, doorstep: nil, at: SIMD2(56.5, -47.2),
                  chatter: ["The big place has forty rooms. I use two. One's for my hat.",
                            "One does not swim in one's pool. One looks at it.",
                            "Do come by. Not in. By."],

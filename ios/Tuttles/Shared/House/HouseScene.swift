@@ -1043,7 +1043,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         }
         for deck in decks where simd_distance(p, deck.at) < deck.radius { return (deck.high, false, nil) }
         for platform in platforms where platform.box.holds(p) { return (platform.high, false, nil) }
-        return (0, false, nil)
+        // (Up on the big place's hill, or part way up its drive.)
+        return (HouseTown.height(at: p) ?? 0, false, nil)
     }
 
     /// Where each thing that can be sat on or used is, by its target's id.
