@@ -304,7 +304,7 @@ final class VocabChestSound: @unchecked Sendable {
 
     /// A card turned over: a quick swish of air and a snap.
     private static func flip() -> [Float] {
-        make(0.18, { out in
+        make(0.24, { out in
             var noise = Noise()
             var low = 0.0
             for i in out.indices {
