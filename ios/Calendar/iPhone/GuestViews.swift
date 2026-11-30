@@ -6,13 +6,22 @@ import UIKit
 /// **+ Invite**, which opens a card to find someone by name or email. On the
 /// family's own events the chips are the draft's (Google sends the invite or
 /// the cancellation when the card closes); holding one emails them, copies
-/// their address or removes them. On an event someone else organized they're
-/// only shown, the first few and then "+N more". The Mac's is
-/// Mac/GuestViews.swift.
+/// their address or removes them. On an invite someone else sent, its
+/// organizer comes first, the rest show the first few and then "+N more",
+/// and people can be added when the organizer lets guests invite (as Google
+/// Calendar's "Add Invitees") but only the organizer can take anyone off.
+/// The Mac's is Mac/GuestViews.swift.
 struct GuestsSection: View {
     @Binding var guests: [GoogleGuest]
-    /// The family's own event on Google: people can be invited and taken off.
+    /// People can be invited: the family's own event on Google, or someone
+    /// else's that lets guests invite.
     let canInvite: Bool
+    /// The organizer of an invite someone else sent: shown first and named
+    /// as the organizer. Nil on the family's own events.
+    var organizer: String? = nil
+    /// The people already on someone else's event, whom only its organizer
+    /// can take off. Empty on the family's own, where anyone can be.
+    var locked: Set<String> = []
     /// "Sebastian's calendar", or "your calendar": who Google sends it from.
     let sender: String
     let family: [Member]
@@ -55,7 +64,7 @@ struct GuestsSection: View {
             }
             .animation(.snappy, value: guests)
             .sheet(isPresented: $inviting) {
-                InviteCard(guests: guests, family: family, sender: sender, pastGuests: pastGuests) { guest in
+                InviteCard(guests: guests, family: family, sender: sender, remover: theirs ? organizerName : nil, pastGuests: pastGuests) { guest in
                     if !guests.contains(where: { $0.email.caseInsensitiveCompare(guest.email) == .orderedSame }) {
                         guests.append(guest)
                     }
@@ -64,17 +73,38 @@ struct GuestsSection: View {
         }
     }
 
+    private var theirs: Bool { organizer != nil }
+
+    /// The family's own: everyone. Someone else's: the first few, and anyone
+    /// just added, so they can be seen (and taken back off) before saving.
     private var shown: [GoogleGuest] {
-        canInvite || showAll ? guests : Array(guests.prefix(Self.collapsed))
+        guard theirs, !showAll else { return guests }
+        let first = Array(guests.prefix(Self.collapsed))
+        return first + guests.dropFirst(Self.collapsed).filter { !isLocked($0) }
+    }
+
+    private func isLocked(_ guest: GoogleGuest) -> Bool {
+        let email = guest.email.lowercased()
+        return locked.contains(email) || email == organizer?.lowercased()
+    }
+
+    private func isOrganizer(_ guest: GoogleGuest) -> Bool {
+        guest.email.caseInsensitiveCompare(organizer ?? "") == .orderedSame
+    }
+
+    /// "Vera": whoever can take people off someone else's event.
+    private var organizerName: String {
+        guests.first(where: isOrganizer)?.firstName
+            ?? organizer.map { GoogleGuest(email: $0, responseStatus: "accepted", displayName: nil).firstName } ?? "The organizer"
     }
 
     private var hidden: Int { guests.count - shown.count }
 
     private func chip(_ guest: GoogleGuest) -> some View {
-        GuestChipLabel(guest: guest, face: 24, height: 32, font: .footnote.weight(.medium))
+        GuestChipLabel(guest: guest, face: 24, height: 32, font: .footnote.weight(.medium), organizer: isOrganizer(guest))
             .contentShape(.contextMenuPreview, .capsule)
             .contextMenu {
-                Section("\(guest.email) · \(guest.answerLabel)") {
+                Section(isOrganizer(guest) ? "\(guest.email) · Organizer" : "\(guest.email) · \(guest.answerLabel)") {
                     Button("Email \(guest.firstName)", systemImage: "envelope") {
                         if let url = URL(string: "mailto:\(guest.email)") { openURL(url) }
                     }
@@ -82,7 +112,7 @@ struct GuestsSection: View {
                         UIPasteboard.general.string = guest.email
                     }
                 }
-                if canInvite {
+                if canInvite, !isLocked(guest) {
                     Button("Remove \(guest.firstName)", systemImage: "person.badge.minus", role: .destructive) {
                         guests.removeAll { $0.email.caseInsensitiveCompare(guest.email) == .orderedSame }
                     }
@@ -101,6 +131,8 @@ struct InviteCard: View {
     let guests: [GoogleGuest]
     let family: [Member]
     let sender: String
+    /// "Vera": on someone else's event, the one person who can take people off.
+    var remover: String? = nil
     let pastGuests: () -> [GoogleGuest]
     let invite: (GoogleGuest) -> Void
 
@@ -173,6 +205,7 @@ struct InviteCard: View {
 
     private var senderNote: String {
         var words = "Google emails the invite from \(sender) once the event's card closes."
+        if let remover { words += " Only \(remover) can take people off." }
         if contacts.refused {
             words += " Contacts aren't searched: Calendar isn't allowed to read them (Settings › Apps › Calendar › Contacts)."
         }

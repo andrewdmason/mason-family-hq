@@ -600,11 +600,11 @@ enum CalendarRules {
         return e.hasSuffix("resource.calendar.google.com") || e.hasSuffix("group.calendar.google.com")
     }
 
-    /// Whether the family can invite people to it: one of the family's own
-    /// events on Google. A TeamSnap or school event the website puts on a
-    /// family calendar counts; one somebody else organized is theirs to
-    /// invite to, and one only in Family HQ has no Google event to invite to.
-    static func invitesOutsiders(_ event: CalEvent, family: Set<String>) -> Bool {
+    /// Whether it's one of the family's own events on Google: people can be
+    /// invited to it and taken off it, and the grid marks it when they are.
+    /// A TeamSnap or school event the website puts on a family calendar
+    /// counts; one only in Family HQ has no Google event to invite to.
+    static func familyOrganized(_ event: CalEvent, family: Set<String>) -> Bool {
         guard !event.isDrive else { return false }
         switch event.sourceType {
         case .teamsnap, .ics: return true
@@ -615,14 +615,36 @@ enum CalendarRules {
         }
     }
 
+    /// Whether people can be invited to it from here: the family's own, and
+    /// an invite someone else sent whose organizer lets guests invite more
+    /// people, as Google Calendar offers "Add Invitees" then. On someone
+    /// else's, only the organizer can take anyone off (familyOrganized).
+    static func invitesOutsiders(_ event: CalEvent, family: Set<String>) -> Bool {
+        if familyOrganized(event, family: family) { return true }
+        return !event.isDrive && event.sourceType == .google && event.guestsCanInvite
+    }
+
+    /// The organizer of an invite someone outside the family sent, as a
+    /// guest: Google's entry for them when they're on the guest list, else
+    /// one made from the address. Nil on the family's own events.
+    static func outsideOrganizer(_ event: CalEvent, family: Set<String>) -> GoogleGuest? {
+        guard let organizer = event.organizerEmail?.lowercased(), !family.contains(organizer),
+              !isCalendarAddress(organizer), !familyOrganized(event, family: family) else { return nil }
+        return event.guests?.first { $0.email.lowercased() == organizer }
+            ?? GoogleGuest(email: organizer, responseStatus: "accepted", displayName: nil)
+    }
+
     /// The people on the event's Google guest list who aren't family (nor a
-    /// room, nor the organizer), as Google has them in order.
+    /// room), as Google has them in order. On an invite someone outside the
+    /// family sent, its organizer comes first; on the family's own events the
+    /// organizer is family and shows among the faces instead.
     static func outsideGuests(_ event: CalEvent, family: Set<String>) -> [GoogleGuest] {
         let organizer = event.organizerEmail?.lowercased()
-        return (event.guests ?? []).filter { guest in
+        let rest = (event.guests ?? []).filter { guest in
             let email = guest.email.lowercased()
             return !family.contains(email) && email != organizer && !isCalendarAddress(email)
         }
+        return (outsideOrganizer(event, family: family).map { [$0] } ?? []) + rest
     }
 
     /// What the calendar shows on a family event with people from outside
@@ -630,7 +652,7 @@ enum CalendarRules {
     /// then fades rather than going). Nil when there's nothing to show,
     /// including on an event someone else organized, whose guests are theirs.
     static func guestMark(_ event: CalEvent, family: Set<String>) -> (count: Int, allDeclined: Bool)? {
-        guard invitesOutsiders(event, family: family) else { return nil }
+        guard familyOrganized(event, family: family) else { return nil }
         let guests = outsideGuests(event, family: family)
         guard !guests.isEmpty else { return nil }
         let coming = guests.filter { !$0.declined }.count
@@ -671,7 +693,7 @@ enum CalendarRules {
     /// Google last gave them. What the invite field suggests before Contacts.
     static func pastGuests(_ events: [CalEvent], family: Set<String>, now: Date = Date()) -> [GoogleGuest] {
         var nearest: [String: (guest: GoogleGuest, distance: TimeInterval)] = [:]
-        for event in events where invitesOutsiders(event, family: family) {
+        for event in events where familyOrganized(event, family: family) {
             let distance = abs(event.start.timeIntervalSince(now))
             for guest in outsideGuests(event, family: family) {
                 let key = guest.email.lowercased()

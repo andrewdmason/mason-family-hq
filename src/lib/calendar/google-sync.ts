@@ -173,6 +173,7 @@ export async function syncGoogleSource(
         ? (rruleByMasterId.get(ev.recurringEventId) ?? null)
         : null,
       google_attendees: attendeesJson(ev),
+      guests_can_invite: ev.guestsCanInviteOthers !== false,
     });
   }
 

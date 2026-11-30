@@ -5,12 +5,21 @@ import SwiftUI
 /// "Who's going": a chip each, with their answer, and **+ Invite** to add
 /// someone by name or email. On the family's own events the chips are the
 /// draft's, to add to and take off (Google sends the invite or the
-/// cancellation when the card closes); on an event someone else organized they're
-/// only shown, the first few and then "+N more".
+/// cancellation when the card closes). On an invite someone else sent, its
+/// organizer comes first, the rest show the first few and then "+N more",
+/// and people can be added when the organizer lets guests invite (as Google
+/// Calendar's "Add Invitees") but only the organizer can take anyone off.
 struct GuestsRow: View {
     @Binding var guests: [GoogleGuest]
-    /// The family's own event on Google: people can be invited and taken off.
+    /// People can be invited: the family's own event on Google, or someone
+    /// else's that lets guests invite.
     let canInvite: Bool
+    /// The organizer of an invite someone else sent: shown first and named
+    /// as the organizer. Nil on the family's own events.
+    var organizer: String? = nil
+    /// The people already on someone else's event, whom only its organizer
+    /// can take off. Empty on the family's own, where anyone can be.
+    var locked: Set<String> = []
     /// "Sebastian's calendar", or "your calendar": who Google sends it from.
     let sender: String
     let family: [Member]
@@ -69,8 +78,29 @@ struct GuestsRow: View {
         }
     }
 
+    private var theirs: Bool { organizer != nil }
+
+    /// The family's own: everyone. Someone else's: the first few, and anyone
+    /// just added, so they can be seen (and taken back off) before saving.
     private var shown: [GoogleGuest] {
-        canInvite || showAll ? guests : Array(guests.prefix(Self.collapsed))
+        guard theirs, !showAll else { return guests }
+        let first = Array(guests.prefix(Self.collapsed))
+        return first + guests.dropFirst(Self.collapsed).filter { !isLocked($0) }
+    }
+
+    private func isLocked(_ guest: GoogleGuest) -> Bool {
+        let email = guest.email.lowercased()
+        return locked.contains(email) || email == organizer?.lowercased()
+    }
+
+    private func isOrganizer(_ guest: GoogleGuest) -> Bool {
+        guest.email.caseInsensitiveCompare(organizer ?? "") == .orderedSame
+    }
+
+    /// "Vera": whoever can take people off someone else's event.
+    private var organizerName: String {
+        guests.first(where: isOrganizer)?.firstName
+            ?? organizer.map { GoogleGuest(email: $0, responseStatus: "accepted", displayName: nil).firstName } ?? "The organizer"
     }
 
     private var hidden: Int { guests.count - shown.count }
@@ -78,8 +108,8 @@ struct GuestsRow: View {
     // MARK: A chip
 
     private func chip(_ guest: GoogleGuest) -> some View {
-        GuestChipLabel(guest: guest)
-            .help("\(guest.email) · \(guest.answerLabel)")
+        GuestChipLabel(guest: guest, organizer: isOrganizer(guest))
+            .help(isOrganizer(guest) ? "\(guest.email) · Organizer" : "\(guest.email) · \(guest.answerLabel)")
         .contextMenu {
             Button("Email \(guest.firstName)", systemImage: "envelope") {
                 if let url = URL(string: "mailto:\(guest.email)") { openURL(url) }
@@ -88,7 +118,7 @@ struct GuestsRow: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(guest.email, forType: .string)
             }
-            if canInvite {
+            if canInvite, !isLocked(guest) {
                 Divider()
                 Button("Remove \(guest.firstName)", systemImage: "person.badge.minus", role: .destructive) {
                     remove(guest)
@@ -159,6 +189,7 @@ struct GuestsRow: View {
 
     private var senderNote: String {
         var words = "Google emails the invite from \(sender) once the card closes."
+        if theirs { words += " Only \(organizerName) can take people off." }
         if contacts.refused {
             words += " Contacts aren't searched: Family Calendar isn't allowed to read them (System Settings › Privacy & Security › Contacts)."
         }

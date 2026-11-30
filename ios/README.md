@@ -933,9 +933,13 @@ is whoever signs in.
   calendar of whoever's event it is, a kid's included; the card says whose. A
   repeating event asks: this one or all of them. On the grid, an event with
   guests from outside shows 👥 and how many haven't said no (just 👥 when it's
-  narrow, faded when they all have), and the pointer names them. An event
-  someone else organized shows its guests on the card, the first six and
-  "+N more", and nothing on the grid. `--render-guests <folder>` draws the
+  narrow, faded when they all have), and the pointer names them. An invite
+  someone else sent shows its organizer first ("organizer"), then the first
+  six guests and "+N more", and nothing on the grid. It takes **+ Invite** too
+  when its organizer lets guests invite (Google's `guestsCanInviteOthers`,
+  synced into `calendar_events.guests_can_invite`, migration 00239), as Google
+  Calendar's "Add Invitees": the invite goes from your own copy, and only the
+  organizer can take anyone off. `--render-guests <folder>` draws the
   grid's cards and the chips into pictures without opening anything. The
   phone has it too (above); the website doesn't yet.
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a

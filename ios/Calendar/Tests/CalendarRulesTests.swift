@@ -905,18 +905,66 @@ private func event(
         #expect(!CalendarRules.isCalendarAddress("grandma@example.com"))
     }
 
-    @Test func onlyTheFamilysOwnEventsTakeInvites() {
-        func invites(_ type: SourceType, _ organizer: String?) -> Bool {
-            CalendarRules.invitesOutsiders(event(1) { $0.sourceType = type; $0.organizerEmail = organizer }, family: family)
+    @Test func whichEventsAreTheFamilysOwn() {
+        func ours(_ type: SourceType, _ organizer: String?) -> Bool {
+            CalendarRules.familyOrganized(event(1) { $0.sourceType = type; $0.organizerEmail = organizer }, family: family)
         }
-        #expect(invites(.google, nil))
-        #expect(invites(.google, "jenny@x.io"))
-        #expect(invites(.google, "fam@group.calendar.google.com"))
-        #expect(!invites(.google, "boss@work.com"))
+        #expect(ours(.google, nil))
+        #expect(ours(.google, "jenny@x.io"))
+        #expect(ours(.google, "fam@group.calendar.google.com"))
+        #expect(!ours(.google, "boss@work.com"))
+        #expect(ours(.teamsnap, nil))
+        #expect(ours(.ics, nil))
+        #expect(!ours(.manual, nil))
+        #expect(!CalendarRules.familyOrganized(event(1) { $0.sourceType = .google; $0.driveSourceEventID = id(2) }, family: family))
+    }
+
+    @Test func someoneElsesInviteTakesMoreWhenItsOrganizerLetsGuestsInvite() {
+        func invites(_ type: SourceType, _ organizer: String?, allowed: Bool = true) -> Bool {
+            CalendarRules.invitesOutsiders(event(1) {
+                $0.sourceType = type
+                $0.organizerEmail = organizer
+                $0.guestsCanInvite = allowed
+            }, family: family)
+        }
+        #expect(invites(.google, "boss@work.com"))
+        #expect(!invites(.google, "boss@work.com", allowed: false))
+        #expect(invites(.google, "jenny@x.io", allowed: false)) // the family's own, whatever Google says
         #expect(invites(.teamsnap, nil))
-        #expect(invites(.ics, nil))
         #expect(!invites(.manual, nil))
-        #expect(!CalendarRules.invitesOutsiders(event(1) { $0.sourceType = .google; $0.driveSourceEventID = id(2) }, family: family))
+        #expect(!CalendarRules.invitesOutsiders(event(1) { $0.sourceType = .google; $0.organizerEmail = "boss@work.com"; $0.driveSourceEventID = id(2) }, family: family))
+    }
+
+    @Test func someoneElsesOrganizerComesFirst() {
+        var e = event(1) {
+            $0.sourceType = .google
+            $0.organizerEmail = "vera@tabletop.com"
+            $0.guests = [
+                guest("vera@tabletop.com", "accepted"), guest("andrew@x.io", "accepted"),
+                guest("chenvid@gmail.com"), guest("nabeelo@gmail.com"),
+            ]
+        }
+        #expect(CalendarRules.outsideGuests(e, family: family).map(\.email) == ["vera@tabletop.com", "chenvid@gmail.com", "nabeelo@gmail.com"])
+        #expect(CalendarRules.outsideOrganizer(e, family: family)?.responseStatus == "accepted")
+        // Not on the guest list: made from the address, still first.
+        e.guests = [guest("chenvid@gmail.com")]
+        #expect(CalendarRules.outsideGuests(e, family: family).map(\.email) == ["vera@tabletop.com", "chenvid@gmail.com"])
+        #expect(CalendarRules.outsideOrganizer(e, family: family)?.name == "Vera")
+        // Still no mark on the grid: it's not the family's event.
+        #expect(CalendarRules.guestMark(e, family: family) == nil)
+        // The family's own events never have one.
+        e.organizerEmail = "jenny@x.io"
+        #expect(CalendarRules.outsideOrganizer(e, family: family) == nil)
+        #expect(CalendarRules.outsideGuests(e, family: family).map(\.email) == ["chenvid@gmail.com"])
+    }
+
+    @Test func whetherGuestsCanInviteReadsAsTheWebsiteKeepsIt() throws {
+        let base = #"{"id":"00000000-0000-0000-0000-000000000001","member_email":"andrew@x.io","title":"Lunch","start_time":"2026-11-30T20:00:00Z","source_type":"google""#
+        let unsaid = try JSONDecoder().decode(CalEvent.self, from: Data((base + "}").utf8))
+        #expect(unsaid.guestsCanInvite)
+        let no = try JSONDecoder().decode(CalEvent.self, from: Data((base + #","guests_can_invite":false}"#).utf8))
+        #expect(!no.guestsCanInvite)
+        #expect(CalEvent.columns.contains("guests_can_invite"))
     }
 
     @Test func theFamilyRoomsAndOrganizerArentGuests() {

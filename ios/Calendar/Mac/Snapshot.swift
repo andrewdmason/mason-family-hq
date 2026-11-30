@@ -211,6 +211,8 @@ enum Snapshot {
             }
             write(
                 GuestsRow(guests: .constant(draft.guests), canInvite: store.board.invitesOutsiders(item.event),
+                          organizer: CalendarRules.outsideOrganizer(item.event, family: store.board.family)?.email,
+                          locked: Set(draft.guests.map { $0.email.lowercased() }),
                           sender: "your calendar", family: family, pastGuests: { [] }),
                 width: 320, "\(file)-chips.png"
             )
