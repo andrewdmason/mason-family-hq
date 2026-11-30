@@ -48,6 +48,8 @@ struct ReadingHomeView: View {
         .navigationTitle(attempt == nil ? "Reading" : "")
         .kidUsing(store.actingKid)
         .task { await open() }
+        // The passages as the website has them now; the list follows if they've changed.
+        .task { await reading.refreshPassages(store) }
         // A passage has the whole window: the sidebar goes, as for a Math run.
         .onChange(of: attempt == nil) { _, closed in
             menu?.locked = !closed
@@ -82,7 +84,7 @@ struct ReadingHomeView: View {
         self.level = level
         // For trying it out: straight into the next passage, or one already marked with a miss in it.
         if CommandLine.arguments.contains("--reading-start") { start(level) }
-        if CommandLine.arguments.contains("--reading-review"), let first = ReadingBank.passages(level).first {
+        if CommandLine.arguments.contains("--reading-review"), let first = reading.passages(level).first {
             attempt = .sample(first, level: level, marked: true)
         }
     }
@@ -93,7 +95,7 @@ struct ReadingHomeView: View {
     }
 
     private func list(_ level: VocabLevel) -> some View {
-        let passages = ReadingBank.passages(level)
+        let passages = reading.passages(level)
         let next = reading.next(level)
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
