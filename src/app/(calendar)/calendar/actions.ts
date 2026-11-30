@@ -36,6 +36,7 @@ import {
   setGoing,
   setOwnerGoing,
   setDuty,
+  setWeeklyDuty,
 } from "@/lib/calendar/mutations";
 import {
   geocodeAddress,
@@ -548,6 +549,17 @@ export async function setEventDuty(
 ): Promise<{ ok: true } | { error: string }> {
   await requireMember();
   return setDuty(eventId, duty, state);
+}
+
+/** Make (or, with null, stop) a weekly drop-off / pick-up: the state on every
+ * day of the event's series that falls on its weekday. See setWeeklyDuty. */
+export async function setEventWeeklyDuty(
+  eventId: string,
+  duty: Duty,
+  state: DutyState,
+): Promise<{ ok: true } | { error: string }> {
+  await requireMember();
+  return setWeeklyDuty(eventId, duty, state);
 }
 
 // --- Location search ---------------------------------------------------------

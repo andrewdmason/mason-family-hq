@@ -234,6 +234,7 @@ final class CalendarStore {
             async let events = fetchEvents()
             async let going = fetchGoing()
             async let duties = fetchDuties()
+            async let weekly = fetchWeekly()
             async let logistics = fetchLogistics()
             async let hides = fetchHides()
             async let trips = fetchTrips()
@@ -247,6 +248,7 @@ final class CalendarStore {
             fresh.events = try await events
             fresh.going = try await going
             fresh.duties = try await duties
+            fresh.weekly = (try? await weekly) ?? snapshot.weekly
             fresh.logistics = (try? await logistics) ?? snapshot.logistics
             fresh.hides = (try? await hides) ?? snapshot.hides
             fresh.trips = (try? await trips) ?? snapshot.trips
@@ -469,6 +471,28 @@ final class CalendarStore {
         }
     }
 
+    private func fetchWeekly() async throws -> [WeeklyDuty] {
+        struct Row: Decodable {
+            let series_id: String
+            let member_email: String
+            let weekday: Int
+            let duty: DutyKind
+            let assignee_email: String?
+            let is_na: Bool
+            let caregiver: String?
+        }
+        let rows: [Row] = try await db.from("calendar_duty_defaults")
+            .select("series_id, member_email, weekday, duty, assignee_email, is_na, caregiver")
+            .execute()
+            .value
+        return rows.map {
+            WeeklyDuty(
+                seriesID: $0.series_id, memberEmail: $0.member_email.lowercased(), weekday: $0.weekday, duty: $0.duty,
+                state: DutyState(assignee: $0.assignee_email?.lowercased(), isNa: $0.is_na, caregiver: $0.caregiver)
+            )
+        }
+    }
+
     private func fetchLogistics() async throws -> Logistics {
         struct Row: Decodable {
             let home_address: String?
@@ -600,7 +624,7 @@ final class CalendarStore {
     /// An event as the card opens on it.
     func cardDraft(for item: EventItem) -> CardDraft {
         let event = item.event
-        var draft = CardDraft(event: draft(for: event), going: item.attendees, duties: snapshot.duties[event.id] ?? [:])
+        var draft = CardDraft(event: draft(for: event), going: item.attendees, duties: snapshot.shownDuties[event.id] ?? [:])
         if CalendarRules.repeats(event) {
             draft.repeats = event.rrule.map { CalendarRules.repeats(from: $0) } ?? Repeat(every: .other(""))
         } else if let rule = event.rrule {
@@ -771,7 +795,15 @@ final class CalendarStore {
                 $0.ownerNotGoing = row.ownerNotGoing
             }
         }
-        for duty in dutyChanges { snapshot.duties[id, default: [:]][duty] = now.duties[duty] }
+        // A day set to what its weekly choice says, or cleared while it has
+        // one, goes back to following it: no row of its own here, and null
+        // to the website, which fills the day back in from the weekly choice.
+        let ownBefore = snapshot.duties[id] ?? [:]
+        let weekly = WeeklyDuties.choices(for: row, in: snapshot.weekly)
+        let follows = Set(dutyChanges.filter { weekly[$0] != nil && (now.duties[$0] == nil || now.duties[$0] == weekly[$0]) })
+        for duty in dutyChanges {
+            snapshot.duties[id, default: [:]][duty] = follows.contains(duty) ? nil : now.duties[duty]
+        }
         release(shown)
 
         guard !isDemo else { return }
@@ -800,7 +832,7 @@ final class CalendarStore {
                         self.mutate(id) { $0.memberEmail = row.memberEmail }
                         self.snapshot.going[id] = goingBefore
                         putAnswerBack()
-                        for duty in dutyChanges { self.snapshot.duties[id, default: [:]][duty] = was.duties[duty] }
+                        for duty in dutyChanges { self.snapshot.duties[id, default: [:]][duty] = ownBefore[duty] }
                     }
                     self.conversion = Conversion(event: row, save: save)
                     return
@@ -849,10 +881,11 @@ final class CalendarStore {
             }
             for duty in dutyChanges {
                 await self.part(sent, "The \(duty.label.lowercased()) for “\(title)” wasn't saved", report) {
-                    self.snapshot.duties[id, default: [:]][duty] = was.duties[duty]
+                    self.snapshot.duties[id, default: [:]][duty] = ownBefore[duty]
                 } _: {
-                    try await CalendarAPI.post(
-                        "duty", ["id": sid, "duty": duty.rawValue, "state": CalendarAPI.body(now.duties[duty])]
+                    let state = follows.contains(duty) ? nil : now.duties[duty]
+                    return try await CalendarAPI.post(
+                        "duty", ["id": sid, "duty": duty.rawValue, "state": CalendarAPI.body(state)]
                     )
                 }
             }
@@ -1273,6 +1306,40 @@ final class CalendarStore {
     private func clearTripIcon(_ id: UUID) async throws {
         let none: [String: String?] = ["icon": nil]
         try await db.from("calendar_trips").update(none).eq("id", value: id.uuidString.lowercased()).execute()
+    }
+
+    // MARK: Weekly drives
+
+    /// The weekly drop-off and pick-up for this day of a repeating event.
+    func weeklyDuties(for event: CalEvent) -> [DutyKind: DutyState] {
+        WeeklyDuties.choices(for: event, in: snapshot.weekly)
+    }
+
+    /// Make `state` the drive on every day of the event's series that falls
+    /// on its weekday, or (nil) stop that weekly choice. Days with a choice
+    /// of their own keep it. Sent straight away, apart from the card's save.
+    func setWeekly(_ duty: DutyKind, to state: DutyState?, on event: CalEvent, report: @escaping (String) -> Void) {
+        guard WeeklyDuties.canRepeat(event) else { return }
+        let (duties, weekly) = (snapshot.duties, snapshot.weekly)
+        let old = weeklyDuties(for: event)[duty]
+        guard old != state else { return }
+        batch {
+            snapshot.duties = WeeklyDuties.following(
+                duties, events: snapshot.events, from: event, duty: duty, old: old, made: state != nil
+            )
+            snapshot.weekly = WeeklyDuties.setting(weekly, for: event, duty: duty, to: state)
+        }
+        let what = "every \(WeeklyDuties.name(WeeklyDuties.weekday(of: event.start)))"
+        write(revert: {
+            self.batch {
+                self.snapshot.duties = duties
+                self.snapshot.weekly = weekly
+            }
+        }, failed: { report("The \(duty.label.lowercased()) \(what) wasn't saved: \($0)") }) {
+            let sid = await self.id(event)
+            _ = try await CalendarAPI.post("duty-weekly", ["id": sid, "duty": duty.rawValue, "state": CalendarAPI.body(state)])
+            self.refreshSoon()
+        }
     }
 
     /// Pick an event's icon, or (nil) go back to the guess. One occurrence

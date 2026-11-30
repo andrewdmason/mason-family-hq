@@ -12,6 +12,11 @@ import type {
   CalendarSource,
   EventDuties,
 } from "./types";
+import {
+  DUTY_DEFAULT_COLUMNS,
+  weeklyDutyFromRow,
+  type WeeklyDuty,
+} from "./duty-weekly";
 
 const EVENT_COLUMNS =
   "id, member_email, calendar_source_id, title, description, location, join_url, start_time, end_time, all_day, source_type, external_id, google_event_id, organizer_email, teamsnap_opponent, teamsnap_arrival_time, teamsnap_is_game, teamsnap_rsvp, rrule, google_recurring_event_id, google_attendees, is_canceled, dismissed, owner_not_going, drive_source_event_id, drive_duty, drive_minutes";
@@ -162,6 +167,15 @@ export async function getLogisticsHints(): Promise<LogisticsHints> {
     bufferMinutes: (data?.drive_buffer_minutes as number | null) ?? 5,
     timeZone: FAMILY_TZ,
   };
+}
+
+/** The weekly drop-offs and pick-ups on repeating events (00236). */
+export async function getWeeklyDuties(): Promise<WeeklyDuty[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("calendar_duty_defaults")
+    .select(DUTY_DEFAULT_COLUMNS);
+  return (data ?? []).map((r) => weeklyDutyFromRow(r as Record<string, unknown>));
 }
 
 /** Drop-off / pick-up assignments per event, for the given event ids. A missing

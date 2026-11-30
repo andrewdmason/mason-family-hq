@@ -43,6 +43,13 @@ import {
 } from "@/lib/calendar/drive-events";
 import { allDayInstant, isHomeLocation } from "@/lib/calendar/calendar-utils";
 import { normalizeCaregiver } from "@/lib/calendar/caregivers";
+import {
+  fillDutyDefaults,
+  inFillWindow,
+  seriesDayIds,
+  weeklyDutyForEvent,
+} from "@/lib/calendar/duty-defaults";
+import { familyWeekday } from "@/lib/calendar/duty-weekly";
 
 export type ManualEventInput = {
   // The Google source to write into, or null for an app-only ("manual") event.
@@ -1324,10 +1331,200 @@ export async function setDuty(
   state: DutyState,
 ): Promise<{ ok: true } | { error: string }> {
   const admin = createAdminClient();
+  const checked = await checkDuty(admin, eventId, state);
+  if ("error" in checked) return checked;
+  const { ev, caregiver } = checked;
 
+  const { data: existing } = await admin
+    .from("event_duty_assignments")
+    .select(ASSIGNMENT_COLUMNS)
+    .eq("event_id", eventId)
+    .eq("duty", duty)
+    .maybeSingle();
+
+  // Unset, on a day of a series with a weekly choice: the day goes back to
+  // following it. In the fill window that's a from_default row (its block
+  // stays put); further out it's no row, which the apps read as the weekly
+  // choice.
+  const weekly =
+    state === null ? await weeklyDutyForEvent(admin, ev, duty) : undefined;
+  if (weekly && inFillWindow(ev.start_time)) {
+    const { error } = await admin.from("event_duty_assignments").upsert(
+      {
+        event_id: eventId,
+        duty,
+        assignee_email: weekly.assignee,
+        is_na: weekly.isNa,
+        caregiver: weekly.caregiver,
+        from_default: true,
+      },
+      { onConflict: "event_id,duty" },
+    );
+    if (error) return { error: error.message };
+    reconcileAfter([eventId], "back to the weekly choice");
+    revalidatePath("/calendar");
+    return { ok: true };
+  }
+
+  // Unset: delete the row now; the Google teardown runs after the response,
+  // working from the captured ledger (the deleted row's pointers live on in
+  // `row`). The follow-up reconcile expands a sibling that had been folded
+  // into a combined block back to its own round trip.
+  if (state === null) {
+    if (existing) {
+      const row = existing as unknown as DutyAssignmentRow;
+      await admin.from("event_duty_assignments").delete().eq("id", row.id);
+      teardownAfter([row], [eventId], "duty clear");
+    }
+    revalidatePath("/calendar");
+    return { ok: true };
+  }
+
+  const { data: row, error } = await admin
+    .from("event_duty_assignments")
+    .upsert(
+      {
+        event_id: eventId,
+        duty,
+        assignee_email: state.assignee,
+        is_na: state.assignee || caregiver ? false : state.isNa,
+        caregiver,
+        // Set by hand: the weekly choice no longer rewrites this day.
+        from_default: false,
+      },
+      { onConflict: "event_id,duty" },
+    )
+    .select("id")
+    .single();
+  if (error || !row) return { error: error?.message ?? "Couldn't save." };
+
+  // Event-level reconcile (both duties together, so giving one parent the
+  // second duty can collapse two round trips into one combined block) runs
+  // after the response — the caller shouldn't wait on the Calendar API.
+  reconcileAfter([eventId], "duty change");
+
+  revalidatePath("/calendar");
+  return { ok: true };
+}
+
+/** Make (or, with null, stop) a weekly choice: the day's duty on every day of
+ * its series that falls on the same weekday. The day it's made from follows
+ * it from now on; days set by hand keep their own choice. */
+export async function setWeeklyDuty(
+  eventId: string,
+  duty: Duty,
+  state: DutyState,
+): Promise<{ ok: true } | { error: string }> {
+  const admin = createAdminClient();
+  const checked = await checkDuty(admin, eventId, state);
+  if ("error" in checked) return checked;
+  const { ev, caregiver } = checked;
+  const seriesId = ev.google_recurring_event_id;
+  if (!seriesId || !ev.member_email) {
+    return { error: "Only a repeating event can have a weekly drive." };
+  }
+  const weekday = familyWeekday(ev.start_time, FAMILY_TZ);
+  const dayIds = new Set(
+    await seriesDayIds(admin, seriesId, ev.member_email, weekday),
+  );
+  dayIds.add(eventId);
+
+  // The rows the weekly choice filled in (and so rewrites) on this weekday.
+  const { data: followers } = await admin
+    .from("event_duty_assignments")
+    .select(ASSIGNMENT_COLUMNS)
+    .eq("duty", duty)
+    .eq("from_default", true);
+  const following = ((followers ?? []) as unknown as DutyAssignmentRow[]).filter(
+    (r) => dayIds.has(r.event_id),
+  );
+
+  if (state === null) {
+    const { error } = await admin
+      .from("calendar_duty_defaults")
+      .delete()
+      .match({ series_id: seriesId, weekday, duty });
+    if (error) return { error: error.message };
+    if (following.length) {
+      await admin
+        .from("event_duty_assignments")
+        .delete()
+        .in(
+          "id",
+          following.map((r) => r.id),
+        );
+      teardownAfter(following, following.map((r) => r.event_id), "weekly clear");
+    }
+    revalidatePath("/calendar");
+    return { ok: true };
+  }
+
+  const choice = {
+    assignee_email: state.assignee,
+    is_na: state.assignee || caregiver ? false : state.isNa,
+    caregiver,
+  };
+  const { error } = await admin
+    .from("calendar_duty_defaults")
+    .upsert(
+      { series_id: seriesId, member_email: ev.member_email, weekday, duty, ...choice },
+      { onConflict: "series_id,weekday,duty" },
+    );
+  if (error) return { error: error.message };
+
+  // The day it was made from follows it; so does every day it filled before.
+  const { error: dayError } = await admin
+    .from("event_duty_assignments")
+    .upsert(
+      { event_id: eventId, duty, ...choice, from_default: true },
+      { onConflict: "event_id,duty" },
+    );
+  if (dayError) return { error: dayError.message };
+  const others = following.filter((r) => r.event_id !== eventId);
+  if (others.length) {
+    await admin
+      .from("event_duty_assignments")
+      .update(choice)
+      .in(
+        "id",
+        others.map((r) => r.id),
+      );
+  }
+  const filled = await fillDutyDefaults(admin, { seriesId }).catch((err) => {
+    console.error(
+      `[drive] weekly fill failed (series ${seriesId}):`,
+      err instanceof Error ? err.message : err,
+    );
+    return [] as string[];
+  });
+
+  reconcileAfter(
+    [eventId, ...others.map((r) => r.event_id), ...filled],
+    "weekly change",
+  );
+  revalidatePath("/calendar");
+  return { ok: true };
+}
+
+type CheckedDutyEvent = {
+  id: string;
+  member_email: string | null;
+  all_day: boolean;
+  start_time: string;
+  google_recurring_event_id: string | null;
+};
+
+/** Whether a drop-off or pick-up can be set on this event, to this state. */
+async function checkDuty(
+  admin: ReturnType<typeof createAdminClient>,
+  eventId: string,
+  state: DutyState,
+): Promise<{ ev: CheckedDutyEvent; caregiver: string | null } | { error: string }> {
   const { data: ev } = await admin
     .from("calendar_events")
-    .select("id, member_email, all_day, drive_source_event_id, location")
+    .select(
+      "id, member_email, all_day, start_time, google_recurring_event_id, drive_source_event_id, location",
+    )
     .eq("id", eventId)
     .maybeSingle();
   if (!ev) return { error: "Event not found." };
@@ -1369,75 +1566,53 @@ export async function setDuty(
     return { error: "Unknown caregiver." };
   }
 
-  const { data: existing } = await admin
-    .from("event_duty_assignments")
-    .select(ASSIGNMENT_COLUMNS)
-    .eq("event_id", eventId)
-    .eq("duty", duty)
-    .maybeSingle();
+  return { ev: ev as unknown as CheckedDutyEvent, caregiver };
+}
 
-  // Unset: delete the row now; the Google teardown runs after the response,
-  // working from the captured ledger (the deleted row's pointers live on in
-  // `row`). The follow-up reconcile expands a sibling that had been folded
-  // into a combined block back to its own round trip.
-  if (state === null) {
-    if (existing) {
-      const row = existing as unknown as DutyAssignmentRow;
-      await admin.from("event_duty_assignments").delete().eq("id", row.id);
-      after(() =>
-        queueDriveWork(async () => {
-          try {
-            await deleteDriveEvent(admin, row);
-            await reconcileEventDrive(admin, eventId);
-            revalidatePath("/calendar");
-          } catch (err) {
-            // best-effort: the next sweep finishes the job
-            console.error(
-              `[drive] teardown failed after duty clear (event ${eventId}):`,
-              err instanceof Error ? err.message : err,
-            );
-          }
-        }),
-      );
-    }
-    revalidatePath("/calendar");
-    return { ok: true };
-  }
-
-  const { data: row, error } = await admin
-    .from("event_duty_assignments")
-    .upsert(
-      {
-        event_id: eventId,
-        duty,
-        assignee_email: state.assignee,
-        is_na: state.assignee || caregiver ? false : state.isNa,
-        caregiver,
-      },
-      { onConflict: "event_id,duty" },
-    )
-    .select("id")
-    .single();
-  if (error || !row) return { error: error?.message ?? "Couldn't save." };
-
-  // Event-level reconcile (both duties together, so giving one parent the
-  // second duty can collapse two round trips into one combined block) runs
-  // after the response — the caller shouldn't wait on the Calendar API.
+/** After the response: reconcile these events' drive blocks (each with its
+ * neighborhood, so merged and combined blocks follow). Best-effort; the next
+ * sweep finishes anything that dies. */
+function reconcileAfter(eventIds: string[], why: string): void {
+  const ids = [...new Set(eventIds)];
+  if (ids.length === 0) return;
+  const admin = createAdminClient();
   after(() =>
     queueDriveWork(async () => {
       try {
-        await reconcileEventDrive(admin, eventId);
+        for (const id of ids) await reconcileEventDrive(admin, id);
         revalidatePath("/calendar");
       } catch (err) {
-        // best-effort: state is saved; the next sweep writes/moves the block
         console.error(
-          `[drive] reconcile failed after duty change (event ${eventId}):`,
+          `[drive] reconcile failed after ${why} (events ${ids.join(", ")}):`,
           err instanceof Error ? err.message : err,
         );
       }
     }),
   );
+}
 
-  revalidatePath("/calendar");
-  return { ok: true };
+/** After the response: take deleted rows' drive blocks off Google, then
+ * reconcile what's around them (a sibling folded into a combined block
+ * expands back to its own round trip). */
+function teardownAfter(
+  rows: DutyAssignmentRow[],
+  eventIds: string[],
+  why: string,
+): void {
+  const admin = createAdminClient();
+  after(() =>
+    queueDriveWork(async () => {
+      try {
+        for (const row of rows) await deleteDriveEvent(admin, row);
+        for (const id of new Set(eventIds)) await reconcileEventDrive(admin, id);
+        revalidatePath("/calendar");
+      } catch (err) {
+        // best-effort: the next sweep finishes the job
+        console.error(
+          `[drive] teardown failed after ${why} (events ${eventIds.join(", ")}):`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }),
+  );
 }
