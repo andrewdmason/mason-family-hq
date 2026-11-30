@@ -469,6 +469,12 @@ struct CalendarSnapshot: Codable, Sendable {
     /// The icons picked for events, the family's: the event's name (as a
     /// star names it) → the icon's id.
     var eventIcons: [String: String] = [:]
+    /// Whether the signed-in member sees travel time (their own setting,
+    /// synced), the times set by hand on events, and the drives straight
+    /// from one event's place to the next (`Travel`).
+    var showTravel = true
+    var travel: [TravelOverride] = []
+    var legs: [DriveLeg] = []
     var fetchedAt: Date?
 }
 
@@ -497,6 +503,9 @@ extension CalendarSnapshot {
         keeps = (try? c.decodeIfPresent([ConflictKeep].self, forKey: .keeps)) ?? []
         stars = (try? c.decodeIfPresent([EventStar].self, forKey: .stars)) ?? []
         eventIcons = (try? c.decodeIfPresent([String: String].self, forKey: .eventIcons)) ?? [:]
+        showTravel = (try? c.decodeIfPresent(Bool.self, forKey: .showTravel)) ?? true
+        travel = (try? c.decodeIfPresent([TravelOverride].self, forKey: .travel)) ?? []
+        legs = (try? c.decodeIfPresent([DriveLeg].self, forKey: .legs)) ?? []
         fetchedAt = try c.decodeIfPresent(Date.self, forKey: .fetchedAt)
     }
 }

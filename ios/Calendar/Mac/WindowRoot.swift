@@ -215,8 +215,9 @@ private struct MonthJump: View {
     }
 }
 
-/// Settings: who shows and in what order, hidden events, starting at login,
-/// and the account. They're this Mac's own.
+/// Settings: who shows and in what order, hidden events, travel time,
+/// starting at login, and the account. They're this Mac's own, but for
+/// travel time, which is the member's wherever they sign in.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var startsAtLogin = LoginItem.isOn
@@ -297,6 +298,15 @@ struct SettingsView: View {
                         Button("Show Again", systemImage: "eye") { store.unhide([hide]) { model.window.report($0) } }
                     }
                 }
+            }
+            Section("Travel time") {
+                Toggle("Show travel time", isOn: Binding(
+                    get: { store.showTravel },
+                    set: { store.setShowTravel($0, report: model.window.report) }
+                ))
+                Text("A striped band before and after events away from home, for everyone shown: the drive from home, or straight from the event before. When there isn't time for the drive between two events, Conflicts lists them as Tight. Right-click an event to change its travel time. Saved with your account, not just on this Mac.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             Section("This Mac") {
                 Toggle("Start at login, in the menu bar", isOn: Binding(

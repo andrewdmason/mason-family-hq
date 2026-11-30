@@ -251,6 +251,7 @@ struct EventCardMac: View {
                     divider
                     if editable { whenRows } else if let item { lockedWhen(item.event) }
                     whereRows
+                    travelRow
                     familyRows
                     notesRow
                     footer
@@ -726,6 +727,33 @@ struct EventCardMac: View {
                     .fixedSize()
                     .accessibilityLabel("Location options")
                 }
+            }
+            divider
+        }
+    }
+
+    /// How long it takes to get there and back, and a menu to set it by
+    /// hand: at once, as the star is, not with the card's ✓.
+    @ViewBuilder
+    private var travelRow: some View {
+        if let item, !isNew, !placing, store.showTravel, Travel.applies(store.board.opened(item).event) {
+            let time = store.travelTime(item)
+            row("car") {
+                Menu {
+                    TravelChoices(item: item, report: report)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(TravelWords.summary(auto: time.auto, set: time.set, atHome: time.atHome))
+                            .foregroundStyle(time.set == nil && time.auto == nil ? .secondary : .primary)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(.rect)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Travel time: the drive there and back, drawn either side of the event")
             }
             divider
         }

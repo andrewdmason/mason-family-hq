@@ -557,7 +557,7 @@ enum CalendarRules {
         }
     }
 
-    private static func keepKey(_ member: String, _ a: String, _ aStart: Date, _ b: String, _ bStart: Date) -> String {
+    static func keepKey(_ member: String, _ a: String, _ aStart: Date, _ b: String, _ bStart: Date) -> String {
         "\(member)|\(a)|\(Int(aStart.timeIntervalSince1970))|\(b)|\(Int(bStart.timeIntervalSince1970))"
     }
 

@@ -248,6 +248,10 @@ private struct DayStripe: View {
                 .frame(width: metrics.style == .week ? metrics.dayWidth : metrics.cardsWidth)
 
             if let mine = layout.columns.first {
+                // Travel time first, so the cards sit over it.
+                ForEach(mine.blocks) { block in
+                    CardTravel(block: block, day: day, member: mine.member.email, metrics: metrics)
+                }
                 ForEach(mine.blocks) { block in
                     BlockCard(block: block, day: day, days: days, metrics: metrics)
                 }
@@ -255,11 +259,21 @@ private struct DayStripe: View {
             switch metrics.style {
             case .week:
                 ForEach(layout.weekLines) { line in
+                    LineTravel(
+                        travel: store.board.travel(line.members[0].email, line.item.id), from: line.from, to: line.to,
+                        color: line.members[0].color, x: metrics.laneX(line.lane) + MacStyle.lane / 2, hidden: line.item.hidden
+                    )
+                }
+                ForEach(layout.weekLines) { line in
                     FamilyLine(line: line, day: day, x: metrics.laneX(line.lane), gridX: metrics.x(index) + metrics.laneX(line.lane))
                 }
             case .day:
                 ForEach(Array(layout.columns.dropFirst().enumerated()), id: \.element.id) { n, column in
                     ForEach(column.blocks.filter { showsPin($0) }) { block in
+                        LineTravel(
+                            travel: store.board.travel(column.member.email, block.item.id), from: block.start, to: block.end,
+                            color: block.item.color, x: metrics.pinX(n) + MacStyle.pinColumn / 2, hidden: block.item.hidden
+                        )
                         FamilyPin(block: block, day: day, member: column.member, x: metrics.pinX(n))
                     }
                 }
@@ -608,6 +622,47 @@ private struct AttendingCard: View {
 }
 
 #if DEBUG
+/// For `--render-week`: the grid's days from `fromHour` to `toHour`, with no
+/// scroll view, header or now line, so it can be drawn into a picture.
+struct GridPreview: View {
+    let days: [Day]
+    let style: WindowView
+    let width: CGFloat
+    var fromHour = 8
+    var toHour = 21
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+
+    var body: some View {
+        var shown = model.prefs.shown(store.board.members)
+        if let me = model.me, !shown.contains(where: { $0.email == me }), let mine = store.board.member(me) { shown.append(mine) }
+        let members = DayLayout.order(shown, me: model.me)
+        let others = Array(members.dropFirst())
+        let layouts = days.map {
+            DayLayout.build(day: $0, board: store.board, shown: members, me: model.me, showHidden: false, bars: true)
+        }
+        let metrics = GridMetrics(width: width, days: days.count, others: others.count, style: style)
+        return ZStack(alignment: .topLeading) {
+            ForEach(fromHour..<toHour, id: \.self) { hour in
+                Rectangle().fill(CalendarStyle.line).frame(width: width - MacStyle.gutter, height: 1)
+                    .offset(x: MacStyle.gutter, y: GridMetrics.y(hour * 60))
+                Text(CalendarRules.hourLabel(hour)).font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.tertiary)
+                    .offset(x: 6, y: GridMetrics.y(hour * 60) - 7)
+            }
+            ForEach(Array(layouts.enumerated()), id: \.element.day) { index, layout in
+                DayStripe(layout: layout, index: index, days: days, others: others, metrics: metrics, isToday: false)
+                    .frame(width: metrics.dayWidth, height: MacStyle.hourHeight * 24, alignment: .topLeading)
+                    .offset(x: metrics.x(index))
+            }
+        }
+        .frame(width: width, height: MacStyle.hourHeight * 24, alignment: .topLeading)
+        .offset(y: -GridMetrics.y(fromHour * 60) + 10)
+        .frame(width: width, height: GridMetrics.y((toHour - fromHour) * 60) + 10, alignment: .topLeading)
+        .clipped()
+    }
+}
+
 /// For `--render-guests`: the member's own card at a size, as the grid draws it.
 struct OwnCardPreview: View {
     let item: EventItem

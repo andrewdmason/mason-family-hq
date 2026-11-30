@@ -8,6 +8,7 @@ import { syncAllTeamsnapSources } from "./teamsnap-sync";
 import { syncAllIcsSources } from "./ics-sync";
 import { syncAllGoogleSources } from "./google-sync";
 import { refreshDriveTimes } from "./drive-time";
+import { refreshDriveLegs } from "./drive-legs";
 import { deleteDriveEvent, reconcileAllDriveEvents } from "./drive-events";
 import { syncSchoolDays } from "./school-days";
 import { fillDutyDefaults } from "./duty-defaults";
@@ -44,6 +45,14 @@ export async function runCalendarSync(
   if (materialize) {
     const admin = createAdminClient();
     const drive = await refreshDriveTimes(admin).catch(() => ({ calculated: 0 }));
+    // Travel time's drives straight from one event to the next, from the
+    // coordinates the pass above just left.
+    await refreshDriveLegs(admin).catch((err) => {
+      console.error(
+        "[drive] legs failed:",
+        err instanceof Error ? err.message : err,
+      );
+    });
     // School days roll forward, and the plan fills the days now inside its
     // window; a duty the plan took away loses its block here, the rest are
     // the sweep's below.

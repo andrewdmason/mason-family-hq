@@ -59,6 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Snapshot.renderSidebar(model: model, to: URL(fileURLWithPath: args[at + 1]))
             exit(0)
         }
+        if let at = args.firstIndex(of: "--render-week"), args.count > at + 1 {
+            Snapshot.renderWeek(model: model, to: URL(fileURLWithPath: args[at + 1]))
+            exit(0)
+        }
         if let at = args.firstIndex(of: "--render-guests"), args.count > at + 1 {
             Snapshot.renderGuests(model: model, to: URL(fileURLWithPath: args[at + 1]))
             exit(0)

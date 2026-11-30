@@ -243,6 +243,9 @@ final class CalendarStore {
             async let keeps = fetchKeeps()
             async let stars = fetchStars()
             async let icons = fetchEventIcons()
+            async let showTravel = fetchShowTravel()
+            async let travel = fetchTravel()
+            async let legs = fetchLegs()
             var fresh = CalendarSnapshot()
             fresh.members = try await members
             fresh.sources = try await sources
@@ -258,6 +261,9 @@ final class CalendarStore {
             fresh.keeps = (try? await keeps) ?? snapshot.keeps
             fresh.stars = (try? await stars) ?? snapshot.stars
             fresh.eventIcons = (try? await icons) ?? snapshot.eventIcons
+            fresh.showTravel = (try? await showTravel) ?? snapshot.showTravel
+            fresh.travel = (try? await travel) ?? snapshot.travel
+            fresh.legs = (try? await legs) ?? snapshot.legs
             fresh.fetchedAt = Date()
             // A change sent while this was reading: what was read may be from
             // before it. Leave the screen as it is; the read that follows the
@@ -1168,6 +1174,7 @@ final class CalendarStore {
             aStart: a.start, bStart: b.start, createdBy: me
         )
         board.conflictPairs.removeAll { $0 == pair }
+        board.travelPlan.tight.removeAll { $0.pair == pair }
         snapshot.keeps.append(keep)
         write(revert: { self.snapshot.keeps.removeAll { $0.id == keep.id } }, failed: {
             report("“\(x.title)” and “\(y.title)” will still warn: \($0)")
@@ -1584,6 +1591,91 @@ final class CalendarStore {
             if !rows.isEmpty { try await table.upsert(rows).execute() }
             try await table.delete().in("target", values: moves.map(\.from)).execute()
         }
+    }
+
+    // MARK: Travel time
+
+    // The member's own switch, and the family's times set by hand: written
+    // straight to Supabase as stars and icons are, shown at once and put
+    // back if it fails (migration 00241).
+
+    var showTravel: Bool { snapshot.showTravel }
+
+    func setShowTravel(_ on: Bool, report: @escaping (String) -> Void) {
+        guard snapshot.showTravel != on else { return }
+        snapshot.showTravel = on
+        write(revert: { self.snapshot.showTravel = !on }, failed: { report("Travel time is still \(on ? "off" : "on"): \($0)") }) {
+            try await self.db.from("calendar_member_settings")
+                .upsert(MemberSettingsRow(show_travel: on, updated_at: Instant.string(Date())), onConflict: "user_id")
+                .execute()
+        }
+    }
+
+    /// An event's travel time: what's worked out, and what's set by hand
+    /// (0 is None), for its menu and card.
+    func travelTime(_ item: EventItem) -> (auto: Int?, set: Int?, atHome: Bool) {
+        let event = board.opened(item).event
+        let home = snapshot.logistics.homeAddress
+        return (
+            Travel.auto(event, homeAddress: home),
+            Travel.override(for: event, in: snapshot.travel)?.minutes,
+            CalendarRules.isHome(event.location, homeAddress: home)
+        )
+    }
+
+    /// Set an event's travel time by hand (0 for None), or (nil) go back to
+    /// what's worked out. A repeating event's is every occurrence's.
+    func setTravel(_ minutes: Int?, for item: EventItem, report: @escaping (String) -> Void) {
+        let event = board.opened(item).event
+        guard Travel.applies(event) else { return }
+        let (scope, target) = Travel.scope(for: event)
+        let before = snapshot.travel
+        var after = before.filter { !($0.scope == scope && $0.target == target) }
+        // An occurrence's own time would beat the series' just set.
+        if scope == .series { after.removeAll { $0.scope == .event && $0.target == CalendarRules.hideTarget(event) } }
+        if let minutes { after.append(TravelOverride(scope: scope, target: target, minutes: minutes)) }
+        guard after != before else { return }
+        snapshot.travel = after
+        let own = CalendarRules.hideTarget(event)
+        let by = me
+        write(revert: { self.snapshot.travel = before }, failed: { report("“\(event.title)” kept its travel time: \($0)") }) {
+            let table = self.db.from("calendar_event_travel")
+            if scope == .series, before.contains(where: { $0.scope == .event && $0.target == own }) {
+                try await table.delete().eq("scope", value: "event").eq("target", value: own).execute()
+            }
+            if let minutes {
+                try await table.upsert(TravelRow(scope: scope.rawValue, target: target, minutes: minutes, updated_by_email: by)).execute()
+            } else {
+                try await table.delete().eq("scope", value: scope.rawValue).eq("target", value: target).execute()
+            }
+        }
+    }
+
+    private struct MemberSettingsRow: Codable {
+        var show_travel: Bool
+        var updated_at: String
+    }
+
+    private struct TravelRow: Codable {
+        var scope: String
+        var target: String
+        var minutes: Int
+        var updated_by_email: String?
+    }
+
+    /// The member's own row; none is on.
+    private func fetchShowTravel() async throws -> Bool {
+        let rows: [MemberSettingsRow] = try await db.from("calendar_member_settings")
+            .select("show_travel, updated_at").limit(1).execute().value
+        return rows.first?.show_travel ?? true
+    }
+
+    private func fetchTravel() async throws -> [TravelOverride] {
+        try await db.from("calendar_event_travel").select(TravelOverride.columns).execute().value
+    }
+
+    private func fetchLegs() async throws -> [DriveLeg] {
+        try await db.from("calendar_drive_legs").select(DriveLeg.columns).execute().value
     }
 
     // MARK: Trips

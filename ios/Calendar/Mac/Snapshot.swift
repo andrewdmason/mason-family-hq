@@ -166,6 +166,32 @@ enum Snapshot {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: file)
     }
 
+    /// `--render-week <folder>`: travel time, drawn straight into pictures
+    /// with no window opened (`--demo --me andrew`): this week and today
+    /// on the grid, the sidebar with its Tight conflict, and the applet's
+    /// list. `--no-travel` with it switched off.
+    static func renderWeek(model: AppModel, to folder: URL) {
+        let store = model.store
+        if CommandLine.arguments.contains("--no-travel") { store.setShowTravel(false) { _ in } }
+        func write<V: View>(_ content: V, width: CGFloat, _ file: String) {
+            let framed = content
+                .frame(width: width, alignment: .topLeading)
+                .background(CalendarStyle.ground)
+                .environment(store)
+                .environment(model)
+                .tint(CalendarStyle.accent)
+            let renderer = ImageRenderer(content: framed)
+            renderer.scale = 2
+            guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return }
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appending(path: file))
+        }
+        let today = Day.today()
+        let week = (0..<7).map { today.weekStart().adding(days: $0) }
+        write(GridPreview(days: week, style: .week, width: 1240), width: 1240, "week.png")
+        write(GridPreview(days: [today], style: .day, width: 900), width: 900, "day.png")
+        write(CalendarSidebar(scrolls: false), width: 260, "sidebar.png")
+    }
+
     /// `--render-sidebar <file.png>`: the window's sidebar (the month, what's
     /// waiting on an answer, the conflicts, the trips) drawn straight into a
     /// picture, with no window opened.

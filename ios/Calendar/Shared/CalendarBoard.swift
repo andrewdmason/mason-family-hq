@@ -100,6 +100,10 @@ struct Board: Sendable {
     var suggestions: [TripSuggestion] = []
     /// Each pair of one member's events that clash, earliest first.
     var conflictPairs: [ConflictPair] = []
+    /// Travel time either side of everyone's events, and the pairs too
+    /// close together for the drive (`Travel`). Empty when the signed-in
+    /// member has it switched off.
+    var travelPlan = TravelPlan()
 
     /// The calendar `day` is drawn in: the trip's zone on a day away.
     func calendar(on day: Day, in base: Calendar = .current) -> Calendar {
@@ -409,6 +413,12 @@ struct Board: Sendable {
         )
         Trips.fold(&board.items, trips: board.trips.map(\.trip), suggestions: board.suggestions)
         board.byDay = Board.days(board.items)
+        if snapshot.showTravel {
+            board.travelPlan = Travel.plan(
+                items: board.items, rows: board.rows, overrides: snapshot.travel, legs: snapshot.legs,
+                homeAddress: snapshot.logistics.homeAddress, keeps: snapshot.keeps, notGoing: hidden
+            )
+        }
         return board
     }
 }

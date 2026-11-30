@@ -279,7 +279,17 @@ private struct ConflictRow: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    Text(overlap).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 5) {
+                        if clash.tight != nil {
+                            Text("Tight")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(CalendarStyle.amber)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(CalendarStyle.amber.opacity(0.15), in: .capsule)
+                        }
+                        Text(overlap).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -303,11 +313,17 @@ private struct ConflictRow: View {
                 withAnimation(.snappy) { store.keep(clash.pair, report: model.window.report) }
             }
         }
-        .accessibilityLabel("Conflict: \(a.title) and \(b.title), \(overlap)")
+        .accessibilityLabel("\(clash.tight == nil ? "Conflict" : "Tight"): \(a.title) and \(b.title), \(overlap)")
+        .help(clash.tight.map { "\(Travel.length($0.drive)) drive from “\(a.title)” to “\(b.title)”, with \($0.gap) min between them" } ?? "")
     }
 
-    /// "Thu, Dec 10 · 5:30 – 6pm": the day, and the time the two share.
+    /// "Thu, Dec 10 · 5:30 – 6pm": the day, and the time the two share. A
+    /// Tight one: the day, the drive and the time there is for it, "Wed,
+    /// Dec 2 · 22 min drive, 15 min".
     private var overlap: String {
+        if let tight = clash.tight {
+            return "\(MacStyle.shortDate(clash.b.day)) · \(Travel.length(tight.drive)) drive, \(tight.gap) min"
+        }
         let calendar = clash.a.calendar()
         let from = max(clash.a.event.start, clash.b.event.start)
         let ends = [clash.a.event, clash.b.event].map { $0.end ?? $0.start.addingTimeInterval(2 * 3600) }
@@ -316,13 +332,14 @@ private struct ConflictRow: View {
         return "\(date) · \(MacStyle.compactClock(from, in: calendar)) – \(MacStyle.compactClock(to, in: calendar))"
     }
 
-    /// To the day, scrolled to where they overlap.
+    /// To the day, scrolled to where they overlap (a Tight one's: where the
+    /// first ends).
     private func go() {
         let window = model.window
         window.closeCard()
         window.closeTripCard()
         let calendar = clash.a.calendar()
-        let from = max(clash.a.event.start, clash.b.event.start)
+        let from = clash.tight != nil ? (clash.a.event.end ?? clash.a.event.start) : max(clash.a.event.start, clash.b.event.start)
         withAnimation(.snappy) { window.day = clash.a.day }
         window.reveal = CalendarRules.minutes(from, in: calendar) / 60
     }
