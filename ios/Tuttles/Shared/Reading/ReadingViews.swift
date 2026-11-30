@@ -187,6 +187,7 @@ struct ReadingHomeView: View {
                 }
                 Spacer(minLength: 8)
                 if let result {
+                    VocabChestIcon(look: ReadingChest.earned(correct: result.correct, total: result.total).look, size: 30)
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("\(result.correct) of \(result.total)").font(.headline).monospacedDigit()
                         Text(VocabRules.clock(result.ms)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
@@ -237,6 +238,8 @@ struct ReadingSessionView: View {
     var finished: (ReadingResult) -> Void = { _ in }
     let close: () -> Void
     @State private var leaving = false
+    /// It's just been marked: the score and the chest are being shown off (ReadingReveal).
+    @State private var revealing = false
     /// The miss whose lesson has finished typing.
     @State private var typed: Int?
 
@@ -272,6 +275,15 @@ struct ReadingSessionView: View {
             Button("Leave", role: .destructive, action: close)
         } message: {
             Text("Your answers and highlights won't be kept, and the passage starts again from the beginning.")
+        }
+        .overlay {
+            if revealing {
+                ReadingReveal(rights: attempt.passage.questions.indices.map(attempt.isRight), ms: attempt.result?.ms ?? 0,
+                              level: attempt.level, number: attempt.number) {
+                    withAnimation(.smooth(duration: 0.45)) { revealing = false }
+                }
+                .transition(.opacity)
+            }
         }
         .readingKeys { key in press(key) }
         .onAppear { attempt.startClock() }
@@ -659,7 +671,10 @@ struct ReadingSessionView: View {
             } else {
                 let left = attempt.count - attempt.answered
                 Button {
-                    if let result = attempt.finish() { finished(result) }
+                    if let result = attempt.finish() {
+                        finished(result)
+                        withAnimation(.easeIn(duration: 0.35)) { revealing = true }
+                    }
                 } label: {
                     Text(left == 0 ? "Finish and mark it" : "\(left) left to answer")
                         .font(.headline)
@@ -676,7 +691,7 @@ struct ReadingSessionView: View {
 
     /// 1 to 4 pick a choice; the arrows move between questions.
     private func press(_ key: GameKey) -> Bool {
-        guard !leaving else { return false }
+        guard !leaving, !revealing else { return false }
         switch key {
         case .left:
             attempt.previous()

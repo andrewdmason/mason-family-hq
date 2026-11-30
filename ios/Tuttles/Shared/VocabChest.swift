@@ -73,6 +73,19 @@ enum VocabChest: String, Codable, CaseIterable, Comparable {
     }
 }
 
+/// How a chest looks and what it's called. Vocab's are its tiers (wood,
+/// silver, gold); Reading's are bronze, silver and gold (ReadingChest).
+struct ChestLook: Hashable {
+    let name: String
+    let tint: Color
+    /// The best there is: the gold band, and confetti when it opens.
+    let isGold: Bool
+}
+
+extension VocabChest {
+    var look: ChestLook { ChestLook(name: name, tint: tint, isGold: self == .gold) }
+}
+
 /// A chest won: which session, and what it was made of.
 struct VocabPrize: Codable, Hashable {
     let session: String
@@ -90,13 +103,23 @@ struct VocabPrize: Codable, Hashable {
 
 /// A chest in its tier's colour, shut or thrown open.
 struct VocabChestIcon: View {
-    let chest: VocabChest
+    let look: ChestLook
     var open = false
     var size: CGFloat = 84
 
+    init(look: ChestLook, open: Bool = false, size: CGFloat = 84) {
+        self.look = look
+        self.open = open
+        self.size = size
+    }
+
+    init(chest: VocabChest, open: Bool = false, size: CGFloat = 84) {
+        self.init(look: chest.look, open: open, size: size)
+    }
+
     var body: some View {
-        let dark = chest.tint.mix(with: .black, by: 0.35)
-        let band = chest == .gold ? Color(red: 0.72, green: 0.46, blue: 0.05) : VocabLook.gold
+        let dark = look.tint.mix(with: .black, by: 0.35)
+        let band = look.isGold ? Color(red: 0.72, green: 0.46, blue: 0.05) : VocabLook.gold
         ZStack(alignment: .bottom) {
             // What's inside, lighting up the lid.
             Ellipse()
@@ -106,7 +129,7 @@ struct VocabChestIcon: View {
                 .opacity(open ? 1 : 0)
             // The lid, hinged at the back.
             UnevenRoundedRectangle(topLeadingRadius: size * 0.22, topTrailingRadius: size * 0.22)
-                .fill(LinearGradient(colors: [chest.tint.mix(with: .white, by: 0.25), chest.tint], startPoint: .top, endPoint: .bottom))
+                .fill(LinearGradient(colors: [look.tint.mix(with: .white, by: 0.25), look.tint], startPoint: .top, endPoint: .bottom))
                 .frame(width: size, height: size * 0.32)
                 .overlay { Rectangle().fill(band).frame(width: size * 0.13) }
                 .overlay(alignment: .bottom) { Rectangle().fill(dark).frame(height: 2) }
@@ -114,7 +137,7 @@ struct VocabChestIcon: View {
                 .offset(y: -size * 0.46 - (open ? size * 0.16 : 0))
             // The box.
             RoundedRectangle(cornerRadius: size * 0.08, style: .continuous)
-                .fill(LinearGradient(colors: [chest.tint, dark], startPoint: .top, endPoint: .bottom))
+                .fill(LinearGradient(colors: [look.tint, dark], startPoint: .top, endPoint: .bottom))
                 .frame(width: size, height: size * 0.46)
                 .overlay { Rectangle().fill(band).frame(width: size * 0.13) }
             // The lock, which comes off with the lid.
@@ -139,16 +162,47 @@ struct VocabChestIcon: View {
 /// rides on it being watched: the coins are theirs once the session's over
 /// (VocabOffline.award), and Reduce Motion gets the chest and the number.
 struct VocabChestOpening: View {
-    let chest: VocabChest
+    let look: ChestLook
     let coins: Int
-    /// The day's ten minutes aren't done, so the coins wait for them.
-    let waiting: Bool
+    /// A gem in it too, shown after the coins are counted (Reading's gold chest).
+    let gems: Int
+    /// Where the coins go: "They're yours to spend."
+    let note: String
+    /// What a better one would have held, or what this one was for.
+    let hint: String?
     /// It's been tapped: it's opened for good.
-    var opening: () -> Void = {}
+    let opening: () -> Void
     /// On to the session's numbers.
     let done: () -> Void
 
+    init(look: ChestLook, coins: Int, gems: Int = 0, note: String, hint: String?,
+         opening: @escaping () -> Void = {}, done: @escaping () -> Void) {
+        self.look = look
+        self.coins = coins
+        self.gems = gems
+        self.note = note
+        self.hint = hint
+        self.opening = opening
+        self.done = done
+    }
+
+    /// A Vocab session's chest. `waiting`: the day's ten minutes aren't done, so the coins wait for them.
+    init(chest: VocabChest, coins: Int, waiting: Bool, opening: @escaping () -> Void = {}, done: @escaping () -> Void) {
+        let hint = if chest != .gold {
+            "9 in 10 right is a gold chest: \(VocabPay.bonus(.gold)) coins."
+        } else if coins >= VocabPay.perfectCoins {
+            "Every one right: a perfect chest. Gold all day, with the ten minutes done, is a gem."
+        } else {
+            "Every one right is \(VocabPay.perfectCoins) coins. Gold all day, with the ten minutes done, is a gem."
+        }
+        self.init(look: chest.look, coins: coins,
+                  note: waiting ? "They go in when today's ten minutes are done." : "They're yours to spend.",
+                  hint: hint, opening: opening, done: done)
+    }
+
     private enum Stage: Int { case shut, winding, open, counted }
+    /// The gem's come out, after the coins.
+    @State private var gemOut = false
     @State private var stage = Stage.shut
     /// It's dropped in.
     @State private var landed = false
@@ -182,7 +236,7 @@ struct VocabChestOpening: View {
             ZStack {
                 backdrop(home, size)
                 if !still {
-                    VocabChestLight(tint: chest.tint, centre: home, open: stage.rawValue >= Stage.open.rawValue)
+                    VocabChestLight(tint: look.tint, centre: home, open: stage.rawValue >= Stage.open.rawValue)
                         .opacity(stage == .shut ? 0.45 : stage == .winding ? 0.45 + 0.4 * wind : 1)
                 }
                 // The ring that goes out from it as it bursts.
@@ -194,22 +248,22 @@ struct VocabChestOpening: View {
                     .position(home)
                     .allowsHitTesting(false)
 
-                VocabChestIcon(chest: chest, open: stage.rawValue >= Stage.open.rawValue, size: box)
+                VocabChestIcon(look: look, open: stage.rawValue >= Stage.open.rawValue, size: box)
                     .scaleEffect(1 + 0.16 * wind)
                     .modifier(VocabShake(travel: stage == .winding ? 5 + 9 * wind : 5, animatableData: CGFloat(rattle)))
-                    .shadow(color: chest.tint.opacity(0.5 + 0.5 * wind), radius: 30 + 40 * wind)
+                    .shadow(color: look.tint.opacity(0.5 + 0.5 * wind), radius: 30 + 40 * wind)
                     .scaleEffect(landed ? 1 : 0.4)
                     .position(x: home.x, y: landed ? home.y : -box)
 
                 if let burst, !still {
                     VocabChestCoins(coins: coins, from: CGPoint(x: home.x, y: home.y - box * 0.22), to: count, start: burst,
-                                    big: chest == .gold, tint: chest.tint)
+                                    big: look.isGold, tint: look.tint)
                 }
 
                 words(count, size)
 
                 Color.white.opacity(flash).ignoresSafeArea().allowsHitTesting(false)
-                if chest == .gold, stage.rawValue >= Stage.open.rawValue { VocabConfetti() }
+                if look.isGold, stage.rawValue >= Stage.open.rawValue { VocabConfetti() }
             }
         }
         .ignoresSafeArea()
@@ -245,7 +299,7 @@ struct VocabChestOpening: View {
         let lit = stage.rawValue >= Stage.open.rawValue
         return ZStack {
             Color(red: 0.03, green: 0.03, blue: 0.07)
-            RadialGradient(colors: [chest.tint.opacity(lit ? 0.75 : 0.32 + 0.25 * wind), chest.tint.opacity(lit ? 0.22 : 0.08), .clear],
+            RadialGradient(colors: [look.tint.opacity(lit ? 0.75 : 0.32 + 0.25 * wind), look.tint.opacity(lit ? 0.22 : 0.08), .clear],
                            center: UnitPoint(x: 0.5, y: home.y / max(1, size.height)), startRadius: 10, endRadius: size.height * (lit ? 0.75 : 0.5))
         }
         .ignoresSafeArea()
@@ -253,14 +307,14 @@ struct VocabChestOpening: View {
 
     /// What's said: whose chest it is and what to do, then the count, then where the coins go.
     @ViewBuilder private func words(_ count: CGPoint, _ size: CGSize) -> some View {
-        let bright = LinearGradient(colors: [.white, chest.tint.mix(with: .white, by: 0.35)], startPoint: .top, endPoint: .bottom)
+        let bright = LinearGradient(colors: [.white, look.tint.mix(with: .white, by: 0.35)], startPoint: .top, endPoint: .bottom)
         if stage.rawValue < Stage.open.rawValue {
             VStack(spacing: 4) {
                 Text("You earned a").font(.title3.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
-                Text(chest.name)
+                Text(look.name)
                     .font(.system(size: 44, weight: .black, design: .rounded))
                     .foregroundStyle(bright)
-                    .shadow(color: chest.tint.opacity(0.8), radius: 16)
+                    .shadow(color: look.tint.opacity(0.8), radius: 16)
             }
             .multilineTextAlignment(.center)
             .opacity(landed ? 1 - wind : 0)
@@ -277,7 +331,7 @@ struct VocabChestOpening: View {
             .scaleEffect(pulse ? 1.08 : 0.96)
             .opacity(landed && stage == .shut ? 1 : 0)
             .position(x: size.width / 2, y: size.height * 0.84)
-            .accessibilityLabel("Open the \(chest.name.lowercased())")
+            .accessibilityLabel("Open the \(look.name.lowercased())")
         } else {
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 12) {
@@ -293,29 +347,39 @@ struct VocabChestOpening: View {
                     .font(.system(.title2, design: .rounded).weight(.heavy))
                     .foregroundStyle(.white.opacity(0.8))
                     .padding(.top, -8)
+                if gems > 0 {
+                    HStack(spacing: 10) {
+                        Image(systemName: "diamond.fill")
+                            .font(.system(size: 40, weight: .black))
+                            .foregroundStyle(LinearGradient(colors: [.white, .cyan], startPoint: .top, endPoint: .bottom))
+                            .shadow(color: .cyan.opacity(0.9), radius: 18)
+                            .rotationEffect(.degrees(gemOut ? 0 : -180))
+                        Text("+\(gems) \(gems == 1 ? "gem" : "gems")")
+                            .font(.system(size: 40, weight: .black, design: .rounded))
+                            .foregroundStyle(LinearGradient(colors: [.white, .cyan], startPoint: .top, endPoint: .bottom))
+                            .shadow(color: .cyan.opacity(0.8), radius: 14)
+                    }
+                    .padding(.top, 14)
+                    .scaleEffect(gemOut ? 1 : 3)
+                    .opacity(gemOut ? 1 : 0)
+                }
             }
             .scaleEffect(stage == .counted ? 1.1 : 1)
             .position(count)
             .transition(.scale(scale: 0.5).combined(with: .opacity))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(coins) coins")
+            .accessibilityLabel(gems > 0 ? "\(coins) coins and \(gems) \(gems == 1 ? "gem" : "gems")" : "\(coins) coins")
 
             if stage == .counted {
                 VStack(spacing: 14) {
-                    Text(waiting ? "They go in when today's ten minutes are done." : "They're yours to spend.")
+                    Text(note)
                         .font(.headline)
                         .foregroundStyle(.white.opacity(0.85))
-                    Group {
-                        if chest != .gold {
-                            Text("9 in 10 right is a gold chest: \(VocabPay.bonus(.gold)) coins.")
-                        } else if coins >= VocabPay.perfectCoins {
-                            Text("Every one right: a perfect chest. Gold all day, with the ten minutes done, is a gem.")
-                        } else {
-                            Text("Every one right is \(VocabPay.perfectCoins) coins. Gold all day, with the ten minutes done, is a gem.")
-                        }
+                    if let hint {
+                        Text(hint)
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.6))
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.6))
                     Button(action: done) {
                         Text("Continue").font(.headline).frame(maxWidth: .infinity).frame(height: 40)
                     }
@@ -338,6 +402,7 @@ struct VocabChestOpening: View {
         opening()
         guard !still else {
             banked = coins
+            gemOut = true
             withAnimation(.smooth) { stage = .counted }
             sound.play(.counted)
             return
@@ -372,6 +437,14 @@ struct VocabChestOpening: View {
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 withAnimation(.snappy(duration: 0.15)) { banked = coin + 1 }
                 sound.coin(coin, of: coins)
+            }
+            if gems > 0 {
+                // The gem last, on its own: slammed down with a flash.
+                try? await Task.sleep(for: .seconds(0.35))
+                sound.play(.gem)
+                flash = 0.6
+                withAnimation(.spring(duration: 0.55, bounce: 0.55)) { gemOut = true }
+                withAnimation(.easeOut(duration: 0.6)) { flash = 0 }
             }
             try? await Task.sleep(for: .seconds(0.4))
             withAnimation(.spring(duration: 0.5, bounce: 0.5)) { stage = .counted }

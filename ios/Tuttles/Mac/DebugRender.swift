@@ -15,8 +15,8 @@ enum DebugRender {
     /// True if it was asked for (and the app then quits).
     static func start() {
         let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
-        let reading = Launch.value("render-reading")
-        guard run != nil || town != nil || walk != nil || reading != nil else { return }
+        let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal")
+        guard run != nil || town != nil || walk != nil || reading != nil || reveal != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
         let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1440, height: 900)
@@ -24,6 +24,7 @@ enum DebugRender {
         MathStore.shared.open(for: owner, name: "Oscar", level: .lower)
         HouseStore.shared.open(for: owner, name: "Oscar")
         if let reading { renderReading(to: reading, size: size) }
+        if let reveal { renderReveal(to: reveal, size: size) }
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
         if let walk { renderWalk(to: walk, size: size) }
@@ -45,6 +46,20 @@ enum DebugRender {
         let view = ReadingSessionView(attempt: attempt, plain: true, close: {})
             .frame(width: size.width, height: size.height)
             .environment(\.colorScheme, dark ? .dark : .light)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// `--render-reveal=<file.png>`: a passage's score once it's landed, with `--render-rights=11011`
+    /// saying which were right (all five by default), or with `--render-chest` the chest it won, shut.
+    private static func renderReveal(to path: String, size: CGSize) {
+        let rights = (Launch.value("render-rights") ?? "11111").map { $0 == "1" }
+        let view = ReadingReveal(rights: rights, ms: 262_000, level: .lower, number: 3, settled: true,
+                                 atChest: CommandLine.arguments.contains("--render-chest"), done: {})
+            .frame(width: size.width, height: size.height)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         guard let image = renderer.cgImage,

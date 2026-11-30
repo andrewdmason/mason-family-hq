@@ -46,6 +46,17 @@ final class ReadingTests: XCTestCase {
         }
     }
 
+    func testAPassagesChestIsGoldForEveryOneRightSilverForOneWrongAndBronzeOtherwise() {
+        XCTAssertEqual(ReadingChest.earned(correct: 5, total: 5), .gold)
+        XCTAssertEqual(ReadingChest.earned(correct: 4, total: 5), .silver)
+        XCTAssertEqual(ReadingChest.earned(correct: 3, total: 5), .bronze)
+        XCTAssertEqual(ReadingChest.earned(correct: 0, total: 5), .bronze)
+        XCTAssertEqual(ReadingChest.earned(correct: 5, total: 6), .silver)
+        XCTAssertEqual([ReadingChest.gold, .silver, .bronze].map(\.coins), [100, 50, 25])
+        XCTAssertEqual([ReadingChest.gold, .silver, .bronze].map(\.gems), [1, 0, 0])
+        XCTAssertEqual(ReadingPay.key("lb-063-1"), "reading:lb-063-1")
+    }
+
     func testTheTestsPaceForAPassage() {
         XCTAssertEqual(ReadingRules.paceMs(.lower), 300_000)
         XCTAssertEqual(ReadingRules.paceMs(.middle), 350_000)

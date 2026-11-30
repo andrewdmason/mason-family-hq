@@ -13,8 +13,9 @@ import Observation
 // (/tuttles/api/reading/passages, supabase/migrations/00243) and kept on the
 // device for when there's no connection. A level with none yet gets the
 // placeholders the app does ship (Reading/Bank, `source` "placeholder").
-// What's done is kept on this device only (ReadingStore); nothing goes to
-// the website yet.
+// What's done is kept on this device (ReadingStore). Each passage's chest
+// pays into the house's purse, which does go to the website (ReadingReveal.swift).
+
 
 // MARK: - The two levels
 
@@ -458,7 +459,13 @@ final class ReadingStore {
     func result(for passage: String) -> ReadingResult? { saved.results[passage] }
 
     func record(_ result: ReadingResult) {
+        let first = saved.results[result.passage] == nil
         saved.results[result.passage] = result
+        // Its chest's coins go in now, whether or not the chest is watched being opened.
+        if first, owner != nil, !bankOnly {
+            let chest = ReadingChest.earned(correct: result.correct, total: result.total)
+            HouseStore.shared.pay(key: ReadingPay.key(result.passage), coins: chest.coins, gems: chest.gems, from: "reading")
+        }
         guard let owner, let data = try? Self.encoder.encode(saved) else { return }
         let url = file(owner)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
