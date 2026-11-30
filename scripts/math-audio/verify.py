@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT = os.path.normpath(os.path.join(HERE, "../../ios/Tuttles/iPhone/Math/MathAssets/audio"))
+DEFAULT = os.path.normpath(os.path.join(HERE, "../../ios/Tuttles/Shared/Math/MathAssets/audio"))
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
 

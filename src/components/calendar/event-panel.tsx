@@ -63,6 +63,7 @@ import {
 import { TeamsnapAttendance } from "./team-availability";
 import { MemberAvatar } from "@/components/journal/member-avatar";
 import { cn } from "@/lib/utils";
+import { sameDuty } from "@/lib/calendar/duty-weekly";
 
 // A not-yet-saved event: the block already drawn on the grid while the panel
 // collects details. Owned by calendar-client (which renders it as a synthetic
@@ -183,6 +184,7 @@ export function EventPanelContent({
   parents,
   showLogistics,
   onSetDuty,
+  weekly,
   onClose,
   dirtyRef,
   attentionPulse,
@@ -218,6 +220,7 @@ export function EventPanelContent({
     duty: "dropoff" | "pickup",
     state: EventDuty | null,
   ) => Promise<void>;
+  weekly: WeeklyDrives;
   onClose: () => void;
   // The host reads this at dismissal time to guard outside-press/Escape while
   // there are unsaved edits. A ref (not a callback) so the panel's keystrokes
@@ -760,6 +763,7 @@ export function EventPanelContent({
                 duties={duties}
                 canManage={canManage}
                 onSetDuty={onSetDuty}
+                weekly={weekly}
               />
             )}
           </div>
@@ -1093,12 +1097,21 @@ export function GoingRow({
 // never blocked: the optimistic state flips instantly and the server work
 // (DB write, then the Google drive block in the background) catches up —
 // rapid re-clicks are resolved last-write-wins by the calendar client.
+/** A repeating event's weekly drop-off and pick-up, for the drive rows: the
+ * weekday's name, its weekly choices, and how to make or stop one. */
+export type WeeklyDrives = {
+  day: string;
+  duties: EventDuties;
+  onSet: (duty: "dropoff" | "pickup", state: EventDuty | null) => Promise<void>;
+} | null;
+
 export function LogisticsRows({
   event,
   parents,
   duties,
   canManage,
   onSetDuty,
+  weekly = null,
 }: {
   event: CalendarEvent;
   parents: CalendarMember[];
@@ -1109,12 +1122,74 @@ export function LogisticsRows({
     duty: "dropoff" | "pickup",
     state: EventDuty | null,
   ) => Promise<void>;
+  weekly?: WeeklyDrives;
 }) {
   if (parents.length === 0) return null;
 
   function set(duty: "dropoff" | "pickup", next: EventDuty | null) {
+    // A day set to what its weekly choice says goes back to following it.
+    const w = weekly?.duties[duty];
+    const state = w && next && sameDuty(next, w) ? null : next;
     // Fire and forget; the calendar client owns optimistic state + revert.
-    onSetDuty(event.id, duty, next).catch(() => {});
+    onSetDuty(event.id, duty, state).catch(() => {});
+  }
+
+  function nameOf(d: EventDuty): string {
+    if (d.isNa) return "not needed";
+    if (d.caregiver) return d.caregiver;
+    const p = parents.find((x) => x.email === d.assignee);
+    return p?.name?.split(" ")[0] ?? d.assignee ?? "someone else";
+  }
+
+  // Under a drive on a repeating event: whether this day follows the weekly
+  // choice for its weekday, and links that make, stop or go back to it.
+  function weeklyLine(duty: "dropoff" | "pickup") {
+    if (!weekly || !canManage) return null;
+    const current = duties[duty];
+    const w = weekly.duties[duty];
+    const day = weekly.day;
+    const link = (label: string, onClick: () => void) => (
+      <button
+        type="button"
+        onClick={onClick}
+        className="font-medium text-foreground underline-offset-2 hover:underline"
+      >
+        {label}
+      </button>
+    );
+    const setWeekly = (state: EventDuty | null) =>
+      weekly.onSet(duty, state).catch(() => {});
+    let body: React.ReactNode = null;
+    if (!w) {
+      if (current) body = link(`Every ${day}`, () => setWeekly(current));
+    } else if (current && sameDuty(current, w)) {
+      body = (
+        <>
+          <span>Every {day}</span>
+          {link("Stop", () => {
+            // This day keeps what it shows, as its own.
+            setWeekly(null);
+            onSetDuty(event.id, duty, current).catch(() => {});
+          })}
+        </>
+      );
+    } else {
+      body = (
+        <>
+          <span>
+            Just this {day} · every {day} is {nameOf(w)}
+          </span>
+          {link(`Back to every ${day}`, () => set(duty, null))}
+          {current && link(`Make it every ${day}`, () => setWeekly(current))}
+        </>
+      );
+    }
+    if (!body) return null;
+    return (
+      <p className="flex flex-wrap gap-x-3 gap-y-1 pl-[5.75rem] text-xs text-muted-foreground">
+        {body}
+      </p>
+    );
   }
 
   // The assigned parent has no Google calendar set up — the block shows in the
@@ -1237,7 +1312,9 @@ export function LogisticsRows({
   return (
     <div className="space-y-2">
       {row("dropoff")}
+      {weeklyLine("dropoff")}
       {row("pickup")}
+      {weeklyLine("pickup")}
       {unsyncable.length > 0 && (
         <p className="pl-[5.75rem] text-xs text-muted-foreground">
           {unsyncable

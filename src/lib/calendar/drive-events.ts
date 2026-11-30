@@ -42,6 +42,7 @@ import {
 import {
   driveBlockWindow,
   driveEventTitle,
+  schoolDriveTitle,
   clusterDriveBlocks,
   FALLBACK_DRIVE_MINUTES,
   COMBINE_GAP_MINUTES,
@@ -77,7 +78,7 @@ export interface DutyAssignmentRow {
 }
 
 const SOURCE_EVENT_COLUMNS =
-  "id, member_email, title, location, join_url, start_time, end_time, all_day, is_canceled, dismissed, owner_not_going, teamsnap_arrival_time, drive_minutes";
+  "id, member_email, title, location, join_url, start_time, end_time, all_day, is_canceled, dismissed, owner_not_going, teamsnap_arrival_time, drive_minutes, school_id";
 
 interface SourceEventRow {
   id: string;
@@ -93,6 +94,7 @@ interface SourceEventRow {
   owner_not_going: boolean;
   teamsnap_arrival_time: string | null;
   drive_minutes: number | null;
+  school_id?: string | null;
 }
 
 // Block math + titles live in drive-window.ts (client-safe, shared with the
@@ -202,7 +204,11 @@ type DesiredBlock =
       /** The assignee is attending the event — one-way block (see
        * driveBlockWindow); excluded from cross-event merging. */
       attending: boolean;
+      /** A school day's: named after the school (schoolDriveTitle). */
+      school?: SchoolInfo;
     };
+
+type SchoolInfo = { id: string; name: string; kids: number };
 
 function desiredFor(
   a: DutyAssignmentRow,
@@ -211,6 +217,7 @@ function desiredFor(
   settings: LogisticsSettings | null,
   kidName: string,
   attending: boolean,
+  school?: SchoolInfo,
 ): DesiredBlock {
   const shouldExist =
     !!a.assignee_email &&
@@ -296,7 +303,12 @@ function desiredFor(
     kind: a.duty,
     window,
     anchor,
-    title: driveEventTitle({
+    school,
+    // On its own, a school block is one kid's (the rest of the run merges in
+    // below and drops the name when it's all of them).
+    title: school
+      ? schoolDriveTitle(a.duty, school.name, school.kids > 1 ? [kidName] : null)
+      : driveEventTitle({
       duty: a.duty,
       kidName,
       anchor,
@@ -510,6 +522,14 @@ async function reconcileScope(
 ): Promise<{ reconciled: number; errors: number }> {
   if (!items.length) return { reconciled: 0, errors: 0 };
   const names = await loadFirstNames(supabase);
+  // School days' blocks are named after their school (one small table).
+  const schools = new Map<string, SchoolInfo>();
+  if (items.some((it) => it.ev?.school_id)) {
+    const { data } = await supabase.from("calendar_schools").select("id, name, member_emails");
+    for (const r of (data ?? []) as { id: string; name: string; member_emails: string[] | null }[]) {
+      schools.set(r.id, { id: r.id, name: r.name || "School", kids: r.member_emails?.length ?? 1 });
+    }
+  }
 
   // Who's "going" to which event: an attending parent's duty is a one-way leg
   // (stay after drop-off / leave from the venue after pick-up), not a round
@@ -543,7 +563,15 @@ async function reconcileScope(
       const attending = going.has(`${it.a.event_id}:${it.a.assignee_email}`);
       desired.set(
         it.a.id,
-        desiredFor(it.a, sibling, it.ev, settings, kidName, attending),
+        desiredFor(
+          it.a,
+          sibling,
+          it.ev,
+          settings,
+          kidName,
+          attending,
+          it.ev?.school_id ? schools.get(it.ev.school_id) : undefined,
+        ),
       );
     }
   }
@@ -566,6 +594,7 @@ async function reconcileScope(
       title: d.title,
       anchor: d.anchor,
       isEstimate: d.isEstimate,
+      school: d.school,
     });
   }
   for (const cluster of clusterDriveBlocks(planned, FAMILY_TZ)) {

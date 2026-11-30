@@ -248,7 +248,7 @@ enum Snapshot {
             write(SuggestionCard(key: first.key, scrolls: false), width: 370, "suggestion-card.png")
         }
         // An event's When page, as its card turns to it: a weekly one, then all day.
-        if let timed = store.board.items.first(where: { !$0.event.allDay && !$0.event.isDrive }) {
+        if let timed = store.board.items.first(where: { !$0.event.allDay && !$0.event.isDrive && !$0.event.isSchool }) {
             var draft = store.cardDraft(for: timed)
             draft.repeats = Repeat(every: .week, until: nil)
             write(WhenPageMac(draft: .constant(draft), clock: .current, zoneNote: nil, canRepeat: true,
@@ -270,8 +270,7 @@ enum Snapshot {
                         .frame(width: metrics.dayWidth, alignment: .leading)
                 }
             }
-            TripBands(days: days, metrics: metrics)
-            SpanBars(days: days, members: Set(store.board.members.map(\.email)), metrics: metrics)
+            TripBands(days: days, members: Set(store.board.members.map(\.email)), metrics: metrics)
         }
         .padding(.vertical, 8)
         write(week, width: 1200, "trip-band.png")

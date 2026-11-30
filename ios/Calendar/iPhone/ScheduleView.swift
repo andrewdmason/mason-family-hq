@@ -179,7 +179,7 @@ struct ScheduleRow: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(item.title)
+                        Text.starred(store.isStarred(item), item.title, size: 10)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .strikethrough(item.hidden && !item.hiddenByMe)

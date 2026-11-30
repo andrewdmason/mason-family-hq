@@ -379,7 +379,13 @@ export function buildCalendarMcpServer(opts: {
           .string()
           .nullable()
           .describe(
-            `A parent's email; a caregiver's name (${CAREGIVERS.join(" or ")}: tracked, but nobody gets a drive block); "na" when no drive is needed (already at the venue, carpool); or null to clear it back to undecided.`,
+            `A parent's email; a caregiver's name (${CAREGIVERS.join(" or ")}: tracked, but nobody gets a drive block); "na" when no drive is needed (already at the venue, carpool); or null to clear it back to undecided. On a day with a weekly choice, null puts the day back to following it.`,
+          ),
+        every_weekday: z
+          .boolean()
+          .optional()
+          .describe(
+            `Only for a repeating event: true makes this the weekly choice for every day of the series on the same weekday ("Mondays Andrew drops off"), with null stopping the weekly choice. Days set on their own keep their own choice. Leave it out to change just this day.`,
           ),
       },
       annotations: {
@@ -389,10 +395,10 @@ export function buildCalendarMcpServer(opts: {
         openWorldHint: true,
       },
     },
-    ({ id, duty, assignment }) =>
+    ({ id, duty, assignment, every_weekday }) =>
       call(setDuty, "POST", `/events/${id}/duty`, {
         id,
-        body: { duty, assignment },
+        body: { duty, assignment, every_weekday },
       }),
   );
 

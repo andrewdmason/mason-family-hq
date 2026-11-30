@@ -8,7 +8,9 @@ import { syncAllTeamsnapSources } from "./teamsnap-sync";
 import { syncAllIcsSources } from "./ics-sync";
 import { syncAllGoogleSources } from "./google-sync";
 import { refreshDriveTimes } from "./drive-time";
-import { reconcileAllDriveEvents } from "./drive-events";
+import { deleteDriveEvent, reconcileAllDriveEvents } from "./drive-events";
+import { syncSchoolDays } from "./school-days";
+import { fillDutyDefaults } from "./duty-defaults";
 
 export async function runCalendarSync(
   // The page-load trigger passes { teamsnapRsvp: false, materialize: false } to
@@ -42,6 +44,27 @@ export async function runCalendarSync(
   if (materialize) {
     const admin = createAdminClient();
     const drive = await refreshDriveTimes(admin).catch(() => ({ calculated: 0 }));
+    // School days roll forward, and the plan fills the days now inside its
+    // window; a duty the plan took away loses its block here, the rest are
+    // the sweep's below.
+    await syncSchoolDays(admin)
+      .then(async ({ removed }) => {
+        for (const row of removed) await deleteDriveEvent(admin, row).catch(() => {});
+      })
+      .catch((err) => {
+        console.error(
+          "[drive] school days failed:",
+          err instanceof Error ? err.message : err,
+        );
+      });
+    // Weekly drop-off/pick-up choices fill in the days now inside their
+    // window, so the sweep below puts those days' blocks on Google.
+    await fillDutyDefaults(admin, { prune: true }).catch((err) => {
+      console.error(
+        "[drive] weekly fill failed:",
+        err instanceof Error ? err.message : err,
+      );
+    });
     const blocks = await reconcileAllDriveEvents(admin).catch(() => ({
       reconciled: 0,
       errors: 0,

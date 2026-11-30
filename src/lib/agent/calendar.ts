@@ -8,6 +8,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { detectConflictMap, type ConflictKeep } from "@/lib/calendar/conflicts";
 import { isHomeLocation } from "@/lib/calendar/calendar-utils";
 import type { CalendarEvent, EventDuties } from "@/lib/calendar/types";
+import {
+  DUTY_DEFAULT_COLUMNS,
+  weeklyDutiesByEvent,
+  weeklyDutyFromRow,
+  withWeeklyDuties,
+} from "@/lib/calendar/duty-weekly";
+import { FAMILY_TZ } from "@/lib/calendar/drive-time";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -42,6 +49,7 @@ export interface AgentCalendarData {
   sourceNames: Map<string, string>;
   attendees: Map<string, string[]>; // event id -> emails marked going
   duties: Map<string, EventDuties>; // event id -> dropoff/pickup state
+  weekly: Map<string, EventDuties>; // event id -> its series' weekly choices
   homeAddress: string | null;
   conflictMap: Map<string, Set<string>>;
 }
@@ -55,7 +63,7 @@ export async function loadAgentCalendar(range: {
 }): Promise<AgentCalendarData> {
   const admin = createAdminClient();
 
-  const [evRes, memRes, srcRes, attRes, dutyRes, logRes, keepRes] = await Promise.all([
+  const [evRes, memRes, srcRes, attRes, dutyRes, logRes, keepRes, weeklyRes] = await Promise.all([
     admin
       .from("calendar_events")
       .select(EVENT_COLUMNS)
@@ -82,6 +90,7 @@ export async function loadAgentCalendar(range: {
     admin
       .from("calendar_conflict_keeps")
       .select("member_email, event_a, event_b, a_start, b_start"),
+    admin.from("calendar_duty_defaults").select(DUTY_DEFAULT_COLUMNS),
   ]);
 
   const events = (evRes.data ?? []) as CalendarEvent[];
@@ -124,13 +133,28 @@ export async function loadAgentCalendar(range: {
     };
     duties.set(r.event_id as string, d);
   }
+  // A day of a repeating event with no row of its own follows the weekly
+  // choice for its weekday (rows are only filled in a couple of weeks ahead).
+  const weeklyDefaults = (weeklyRes.data ?? []).map((r) =>
+    weeklyDutyFromRow(r as Record<string, unknown>),
+  );
+  const merged = withWeeklyDuties(
+    events,
+    Object.fromEntries(duties),
+    weeklyDefaults,
+    FAMILY_TZ,
+  );
+  const weekly = new Map(
+    Object.entries(weeklyDutiesByEvent(events, weeklyDefaults, FAMILY_TZ)),
+  );
 
   return {
     events,
     members,
     sourceNames,
     attendees,
-    duties,
+    duties: new Map(Object.entries(merged)),
+    weekly,
     homeAddress: (logRes.data?.home_address as string | null) ?? null,
     // A kid who isn't going can't clash with anything.
     conflictMap: detectConflictMap(
@@ -204,6 +228,16 @@ export function serializeEvent(ev: CalendarEvent, data: AgentCalendarData) {
             : null,
         }
       : null,
+    // A repeating event's weekly choices for this day's weekday ("every
+    // Monday"), set with set_duty's every_weekday. A duty above that differs
+    // was set for this day alone.
+    weekly_duties: (() => {
+      const w = data.weekly.get(ev.id);
+      if (!isKidEvent || !w) return null;
+      const out = (d?: { assignee: string | null; isNa: boolean; caregiver: string | null }) =>
+        d ? { assignee: d.assignee, is_na: d.isNa, caregiver: d.caregiver } : null;
+      return { dropoff: out(w.dropoff), pickup: out(w.pickup) };
+    })(),
     drive_minutes: ev.drive_minutes,
     conflicts_with: [...(data.conflictMap.get(ev.id) ?? [])],
   };

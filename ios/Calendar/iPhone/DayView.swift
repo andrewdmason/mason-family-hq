@@ -461,7 +461,7 @@ private struct OwnCard: View {
                 .frame(width: 3.5)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(item.title)
+                    Text.starred(store.isStarred(item), item.title, size: 9)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(CalendarStyle.ink(item.color))
                         .lineLimit(height >= 54 ? 2 : 1)
@@ -565,7 +565,7 @@ private struct AttendingCard: View {
                 Avatar(member: store.board.member(item.event.memberEmail), size: 16)
                     .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title)
+                    Text.starred(store.isStarred(item), item.title, size: 9)
                         .font(.system(size: 12.5, weight: .semibold))
                         .lineLimit(2)
                     if height - legTop - legBottom >= 44 {
@@ -642,7 +642,7 @@ private struct AllDayStrip: View {
                         nav.open(item, in: store)
                     } label: {
                         HStack(spacing: 6) {
-                            Text(item.title)
+                            Text.starred(store.isStarred(item), item.title, size: 9)
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(CalendarStyle.ink(item.color))
                                 .strikethrough(item.hidden && !item.hiddenByMe)

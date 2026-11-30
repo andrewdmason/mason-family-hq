@@ -16,9 +16,14 @@ extension EnvironmentValues {
 }
 
 /// A dialog floating over the calendar as the event card does: glass, with
-/// ✕ (Escape) and ✓ (⌘Return) in its header and the trash when there's
-/// something to remove. Inside a trip's card it's the card's page, with ‹
-/// back to the trip where the ✕ would be.
+/// ✕ (Escape) in its header, ✓ (⌘Return) when something new is being made,
+/// and the trash when there's something to remove. Inside a trip's card it's
+/// the card's page, with ‹ back to the trip where the ✕ would be.
+///
+/// A dialog changing something that's there has no ✓: what was changed is
+/// kept as it goes, however it goes (see `EditTripSheet`, `PieceEditor`).
+/// Something new keeps its ✓, since it opens filled in (from a suggestion,
+/// from an event attached) and backing out shouldn't make it.
 struct GlassDialog<Content: View>: View {
     let title: String
     var symbol: String?
@@ -128,6 +133,8 @@ private struct TripDialog: View {
             PieceEditor(edit: edit, close: window.closeTripDialog).id(edit.id)
         } else if let id = window.attaching {
             AttachSheet(tripID: id, close: window.closeTripDialog)
+        } else if let subject = window.iconFor {
+            IconDialog(subject: subject, close: window.closeTripDialog)
         }
     }
 }
@@ -212,9 +219,13 @@ struct TripCard: View {
 
 /// The trips across the days in view, a band each, above the all-day events:
 /// the signed-in member's own trips solid, the rest of the family's faint,
-/// and suggested ones dashed with a way to say yes.
+/// and suggested ones dashed with a way to say yes. Stays, cars and all-day
+/// events of two days or more run across their days in the same rows, so a
+/// bar that starts the day after a trip ends sits beside it, not under it.
 struct TripBands: View {
     let days: [Day]
+    /// Everyone shown, for whose bars to draw.
+    let members: Set<String>
     let metrics: GridMetrics
     @Environment(AppModel.self) private var model
     @Environment(CalendarStore.self) private var store
@@ -224,16 +235,29 @@ struct TripBands: View {
         var range: ClosedRange<Int>
         var view: TripView?
         var suggestion: TripSuggestion?
+        var bar: EventItem?
+        /// A trip's band is taller than an event's bar.
+        var height: CGFloat { bar == nil ? 22 : 18 }
     }
 
+    /// Trips first, so they take the top lanes, then suggestions, then the
+    /// bars, each in the first lane it fits.
     private var rows: [Row] {
         let board = store.board
         var rows: [Row] = board.trips.compactMap { view in
             Trips.runs(view.trip, across: days).map { Row(id: view.id.uuidString, range: $0, view: view) }
         }
+        .sorted { $0.range.lowerBound < $1.range.lowerBound }
         rows += board.suggestions.compactMap { s in
             Trips.runs(s.trip, across: days).map { Row(id: s.key, range: $0, suggestion: s) }
         }
+        .sorted { $0.range.lowerBound < $1.range.lowerBound }
+        // Only the signed-in member's own, and the ones they're going to.
+        rows += board.bars(across: days, showHidden: model.prefs.showHidden)
+            .filter { bar in
+                bar.item.involved && (members.contains(bar.item.event.memberEmail) || !members.isDisjoint(with: bar.item.attendees))
+            }
+            .map { Row(id: $0.item.id.uuidString, range: $0.run, bar: $0.item) }
         return rows
     }
 
@@ -242,6 +266,7 @@ struct TripBands: View {
         if !lanes.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(lanes.indices, id: \.self) { lane in
+                    let height = lanes[lane].map(\.height).max() ?? 18
                     ZStack(alignment: .leading) {
                         ForEach(lanes[lane]) { row in
                             let x = metrics.x(row.range.lowerBound) + 3
@@ -251,13 +276,16 @@ struct TripBands: View {
                                     TripBand(view: view, days: days, range: row.range, dayWidth: metrics.dayWidth)
                                 } else if let s = row.suggestion {
                                     SuggestionBand(suggestion: s, days: days)
+                                } else if let item = row.bar {
+                                    SpanBar(item: item, continued: item.day < days[row.range.lowerBound],
+                                            goesOn: (item.through ?? item.day) > days[row.range.upperBound])
                                 }
                             }
-                            .frame(width: width, height: 22)
+                            .frame(width: width, height: row.height)
                             .offset(x: x)
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -348,7 +376,7 @@ private struct TripBand: View {
                     // It started in an earlier week: ‹ goes back to its first day.
                     BackToStart(start: trip.start, mine: mine)
                 }
-                Image(systemName: "suitcase.fill").font(.system(size: 10, weight: .semibold))
+                Image(systemName: store.icon(of: trip)?.symbol ?? Icons.tripSymbol).font(.system(size: 10, weight: .semibold))
                 Text(trip.name).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
                 // The day it is on the trip.
                 if trip.contains(today), days.contains(today), width > 220 {
@@ -679,7 +707,7 @@ struct TripRow: View {
     var body: some View {
         let trip = view.trip
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "suitcase.fill").foregroundStyle(CalendarStyle.olive).frame(width: 18).padding(.top, 1)
+            IconWell(subject: .trip(trip.id), symbol: Icons.icon(of: trip)?.symbol ?? Icons.tripSymbol).padding(.top, 1)
             VStack(alignment: .leading, spacing: 1) {
                 Text(trip.name.isEmpty ? "Untitled trip" : trip.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
@@ -753,7 +781,7 @@ struct NewTripSheet: View {
             s.start = made.start
             s.end = made.end
             s.travelers = made.travelers
-            let created = store.accept(s, report: report)
+            let created = store.accept(s, icon: made.icon, report: report)
             made.id = created.id
         } else {
             store.createTrip(made, report: report)
@@ -780,6 +808,10 @@ private struct TripFields: View {
                 TextField("Costa Rica, Manteca tournament…", text: $trip.name)
                     .textFieldStyle(.glass)
                     .font(.system(size: 15))
+            }
+            GridRow {
+                Text("Icon").foregroundStyle(.secondary)
+                TripIconField(trip: $trip)
             }
             GridRow {
                 Text("Days").foregroundStyle(.secondary)
@@ -1260,22 +1292,32 @@ private struct PieceRow: View {
 
 // MARK: Editing a trip
 
+/// A trip's name, days, travelers and notes. What's changed is kept as the
+/// dialog goes, however it goes (✕ or ‹, Escape, a click away); a name
+/// emptied or every traveler taken off goes back to what it was.
 struct EditTripSheet: View {
     @State var trip: Trip
+    /// The trip as it opened: what's kept is what differs from it.
+    private let original: Trip
     let close: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(CalendarStore.self) private var store
 
+    init(trip: Trip, close: @escaping () -> Void) {
+        _trip = State(initialValue: trip)
+        original = trip
+        self.close = close
+    }
+
+    private var keeping: Trip? {
+        var kept = trip
+        if kept.name.trimmingCharacters(in: .whitespaces).isEmpty { kept.name = original.name }
+        if kept.travelers.isEmpty { kept.travelers = original.travelers }
+        return kept == original ? nil : kept
+    }
+
     var body: some View {
-        GlassDialog(
-            title: "Edit Trip", symbol: "suitcase.fill",
-            canSave: !trip.name.trimmingCharacters(in: .whitespaces).isEmpty && !trip.travelers.isEmpty,
-            close: close,
-            save: {
-                store.updateTrip(trip) { model.window.report($0) }
-                close()
-            }
-        ) {
+        GlassDialog(title: "Edit Trip", symbol: "suitcase.fill", close: close) {
           VStack(alignment: .leading, spacing: 14) {
             TripFields(trip: $trip)
             VStack(alignment: .leading, spacing: 4) {
@@ -1288,6 +1330,9 @@ struct EditTripSheet: View {
                     .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 8, style: .continuous))
             }
           }
+        }
+        .onDisappear {
+            if let kept = keeping { store.updateTrip(kept) { model.window.report($0) } }
         }
     }
 }
@@ -1371,6 +1416,8 @@ struct AttachSheet: View {
 
 /// A flight, stay or rental car: what it is, when and where, its
 /// confirmation code and the rest, who it's for, and whether it's booked.
+/// A new one is added with the ✓; one that's there keeps what was changed
+/// as the editor goes.
 struct PieceEditor: View {
     @State var edit: PieceEdit
     let close: () -> Void
@@ -1378,27 +1425,48 @@ struct PieceEditor: View {
     @Environment(CalendarStore.self) private var store
     /// The event just unlinked, to put back with Undo until it's saved.
     @State private var unlinked: (id: UUID, googleID: String?, title: String)?
+    /// The piece as it opened: what's kept of one already there is what
+    /// differs from it.
+    private let original: TripPiece
+    /// Removed, or added with the ✓: nothing more to keep as it goes.
+    @State private var done = false
+
+    init(edit: PieceEdit, close: @escaping () -> Void) {
+        _edit = State(initialValue: edit)
+        original = edit.piece
+        self.close = close
+    }
 
     private var piece: Binding<TripPiece> { $edit.piece }
+
+    /// The piece as it's saved: its name trimmed, and no leg on what isn't
+    /// travel.
+    private var tidied: TripPiece {
+        var saved = edit.piece
+        saved.title = saved.title.trimmingCharacters(in: .whitespaces)
+        if !saved.kind.isTravel { saved.leg = nil }
+        return saved
+    }
 
     var body: some View {
         let trip = store.board.trip(edit.piece.tripID)?.trip
         let p = edit.piece
         GlassDialog(
             title: edit.isNew ? "Add \(p.kind.label)" : p.displayTitle, symbol: p.kind.symbol, width: 500,
-            saveLabel: edit.isNew ? "Add" : "Save",
+            saveLabel: "Add",
             remove: edit.isNew ? nil : {
+                done = true
                 store.deletePiece(edit.piece) { model.window.report($0) }
                 close()
             },
             close: close,
-            save: {
-                var saved = edit.piece
-                saved.title = saved.title.trimmingCharacters(in: .whitespaces)
-                if !saved.kind.isTravel { saved.leg = nil }
-                store.savePiece(saved) { model.window.report($0) }
+            // A new piece is added with the ✓; one that's there is kept as
+            // the editor goes (below).
+            save: edit.isNew ? {
+                done = true
+                store.savePiece(tidied) { model.window.report($0) }
                 close()
-            }
+            } : nil
         ) {
           VStack(alignment: .leading, spacing: 12) {
             if let eventID = p.eventID, let event = store.board.rows[eventID] {
@@ -1510,6 +1578,13 @@ struct PieceEditor: View {
                 }
             }
           }
+        }
+        // A piece that's there keeps what was changed as the editor goes,
+        // however it goes (✕ or ‹, Escape, a click away).
+        .onDisappear {
+            guard !edit.isNew, !done else { return }
+            let kept = tidied
+            if kept != original { store.savePiece(kept) { model.window.report($0) } }
         }
     }
 

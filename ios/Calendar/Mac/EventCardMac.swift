@@ -4,16 +4,19 @@ import SwiftUI
 /// An event, opened, or a new one being made: the phone's card
 /// (iPhone/EventCard.swift) on the Mac, beside the applet or hanging off an
 /// event in the window. Every row is the thing itself and the way to change
-/// it. What's changed is kept when the card is put away, however that
+/// it, and there's no Save. An event that's there keeps each change as it's
+/// made, so the calendar behind shows it at once: a click (who's going, whose
+/// calendar, the drives) straight away, typing and the When page after a
+/// pause. A new event is added when the card is put away, however that
 /// happens (✕, Escape, Return in the title, a click elsewhere, another event
-/// opened), the way Calendar's own popover does: there's no Save. A new
-/// event with no title isn't kept, and an existing one emptied keeps its old
-/// title.
+/// opened). A new event with no title isn't kept, and an existing one
+/// emptied keeps its old title.
 ///
 /// What it asks (this one or all of them, stop repeating, delete) it asks in
 /// the card itself, so it works the same in a popover and in the menubar
-/// panel. A change to a repeating event is the one thing that can't be kept
-/// without asking, so then putting the card away asks first.
+/// panel. A change to a repeating event's own words or times is the one thing
+/// that can't be kept without asking, so it waits, and putting the card away
+/// asks first.
 struct EventCardMac: View {
     let request: CardRequest
     let me: String?
@@ -35,6 +38,11 @@ struct EventCardMac: View {
     /// Opens the trip a booking belongs to: where there's a trip card to open
     /// (the window), its "Part of …" line.
     var openTrip: ((UUID) -> Void)?
+    /// Hands whoever holds the card what to do as they put it away from
+    /// outside (a click elsewhere, another event opened, the applet put
+    /// away): keep what's still to be kept. A popover dismissed by a click
+    /// elsewhere can't be counted on to say so itself.
+    var onPutAway: (@escaping () -> Void) -> Void = { _ in }
 
     @Environment(CalendarStore.self) private var store
     @Environment(\.openURL) private var openURL
@@ -57,6 +65,9 @@ struct EventCardMac: View {
     @State private var contentHeight: CGFloat = 300
     /// Put away by the card itself, its changes sent or nothing to send.
     @State private var leaving = false
+    /// Typing waiting for a pause before it's sent, and whether the card's
+    /// been put away (so what it had is kept once, however that happened).
+    @State private var outbox = Outbox()
     /// The window the card is in, to tell a click elsewhere from one on it.
     @State private var host: NSWindow?
     /// Watching for a click elsewhere while the card has a question to ask
@@ -73,7 +84,8 @@ struct EventCardMac: View {
     init(
         request: CardRequest, me: String?, maxHeight: CGFloat = 620, escapes: Int = 0, leaves: Int = 0,
         report: @escaping (String) -> Void, close: @escaping () -> Void, added: @escaping (Day) -> Void = { _ in },
-        asksFirst: @escaping (Bool) -> Void = { _ in }, openTrip: ((UUID) -> Void)? = nil
+        asksFirst: @escaping (Bool) -> Void = { _ in }, openTrip: ((UUID) -> Void)? = nil,
+        onPutAway: @escaping (@escaping () -> Void) -> Void = { _ in }
     ) {
         self.request = request
         self.me = me
@@ -85,6 +97,7 @@ struct EventCardMac: View {
         self.added = added
         self.asksFirst = asksFirst
         self.openTrip = openTrip
+        self.onPutAway = onPutAway
         _draft = State(initialValue: request.draft)
         _base = State(initialValue: request.draft)
         // Delete… from a right-click: the question is up as it opens.
@@ -185,6 +198,7 @@ struct EventCardMac: View {
         .animation(.snappy(duration: 0.2), value: note)
         .animation(.snappy(duration: 0.2), value: placing)
         .onAppear {
+            onPutAway { putAway() }
             if isNew {
                 focus = .title
             } else {
@@ -202,16 +216,11 @@ struct EventCardMac: View {
         .interactiveDismissDisabled(mustAsk)
         .onChange(of: mustAsk, initial: true) { asksFirst(mustAsk) }
         .onChange(of: mustAsk && asking == nil && host != nil, initial: true) { _, watch in watchOutside(watch) }
+        .onChange(of: draft) { keepAsYouGo() }
         .onDisappear {
             asksFirst(false)
             watchOutside(false)
-            // Put away from outside: another event opened, the applet put
-            // away, a click elsewhere. What was changed is kept.
-            guard !leaving, let kept = keeping else { return }
-            switch plan {
-            case .send(let series): save(kept, series: series)
-            case .ask: report("Changes to “\(base.event.title)” weren't saved: it repeats, and it wasn't said whether they're for this event or all of them.")
-            }
+            putAway()
         }
         .onExitCommand { cancel() }
         .onChange(of: escapes) { cancel() }
@@ -304,6 +313,8 @@ struct EventCardMac: View {
     }
 
     private func leave() {
+        outbox.hold()
+        outbox.done = true
         leaving = true
         close()
     }
@@ -321,18 +332,69 @@ struct EventCardMac: View {
     /// Keep what was changed and close. The website hears in the background;
     /// whatever it refuses is put back and the calendar says so.
     private func send(series: Bool) {
-        if let kept = keeping {
+        outbox.hold()
+        if !outbox.done, let kept = keeping {
             save(kept, series: series)
             if isNew { added(Day(kept.event.start)) }
         }
+        outbox.done = true
         leave()
     }
 
+    /// Put away from outside: another event opened, the applet put away, a
+    /// click elsewhere. What's still to be kept is kept, once.
+    private func putAway() {
+        guard !leaving, !outbox.done else { return }
+        outbox.hold()
+        outbox.done = true
+        guard let kept = keeping else { return }
+        switch plan {
+        case .send(let series): save(kept, series: series)
+        case .ask: report("Changes to “\(base.event.title)” weren't saved: it repeats, and it wasn't said whether they're for this event or all of them.")
+        }
+    }
+
+    /// An event that's there keeps each change as it's made. A click goes at
+    /// once, taking any typing with it; typing on its own waits for a pause,
+    /// and goes then even if the card has been put away meanwhile. Words or
+    /// times changed on a repeating event wait for the card to be put away,
+    /// which asks whether they're for this one or all of them; so does an
+    /// emptied title, which may be about to be typed over.
+    private func keepAsYouGo() {
+        guard !isNew, item != nil, !leaving, !outbox.done else { return }
+        outbox.hold()
+        let fieldsGo: Bool? = if case .send(let series) = plan, !titleIsEmpty { series } else { nil }
+        // The family's side as clicked, the words and times as they were.
+        let clicked = draft.withFields(of: base)
+        if clicked != base {
+            if let series = fieldsGo { save(draft, series: series) } else { save(clicked, series: false) }
+        } else if draft != base, let series = fieldsGo {
+            // Read now: the card may be gone by the time the pause is over.
+            let change = saveFor(draft, series: series)
+            let (store, report) = (store, report)
+            outbox.typing = Task {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                store.save(change, report: report)
+                base = base.withFields(of: change.after)
+            }
+        }
+    }
+
+    /// Send `kept`: what it changes from the event as last kept.
     private func save(_ kept: CardDraft, series: Bool) {
+        let change = saveFor(kept, series: series)
+        guard isNew || change.after != change.before else { return }
+        store.save(change, report: report)
+        if !isNew { base = change.after }
+    }
+
+    private func saveFor(_ kept: CardDraft, series: Bool) -> CardSave {
         var after = kept
+        if titleIsEmpty { after.event.title = base.event.title }
         // Drivers picked for an event that turned out not to need driving to.
         if !needsDrives { after.duties = base.duties }
-        store.save(CardSave(event: item?.event, before: base, after: after, series: series), report: report)
+        return CardSave(event: item?.event, before: base, after: after, series: series)
     }
 
     /// While the card has a question to ask before it can be put away, a
@@ -980,8 +1042,77 @@ struct EventCardMac: View {
                     }
                 }
                 .buttonStyle(.plain)
+                weeklyLine(duty)
             }
         }
+    }
+
+    /// The event as saved, when this drive can repeat every week on it: a
+    /// day of a repeating event, still on the same calendar.
+    private var weeklyEvent: CalEvent? {
+        guard let event = item?.event, WeeklyDuties.canRepeat(event), draft.repeats != nil,
+              draft.event.memberEmail == event.memberEmail else { return nil }
+        return event
+    }
+
+    /// Under a drive on a repeating event: whether the day follows the
+    /// weekly choice, and the links that make, stop or go back to it. They
+    /// save straight away, apart from the card.
+    @ViewBuilder
+    private func weeklyLine(_ duty: DutyKind) -> some View {
+        if let event = weeklyEvent {
+            let current = draft.duties[duty]
+            let weekly = store.weeklyDuties(for: event)[duty]
+            let day = WeeklyDuties.name(WeeklyDuties.weekday(of: event.start))
+            HStack(spacing: 8) {
+                switch WeeklyDuties.standing(shown: current, weekly: weekly, repeats: true) {
+                case .none:
+                    EmptyView()
+                case .unset:
+                    if let current {
+                        weeklyLink("Every \(day)") { makeWeekly(duty, current, on: event) }
+                    }
+                case .following:
+                    Label("Every \(day)", systemImage: "repeat").foregroundStyle(.secondary)
+                    weeklyLink("Stop") {
+                        // This day keeps what it shows, as its own, saved
+                        // now like any click (the weekly choice is gone
+                        // from the store by then, so it isn't sent as null).
+                        store.setWeekly(duty, to: nil, on: event, report: report)
+                        base.duties[duty] = nil
+                        save(draft.withFields(of: base), series: false)
+                    }
+                case .differs(let weekly):
+                    Text("Just this \(day) · every \(day) is \(dutyName(weekly))").foregroundStyle(.secondary)
+                    weeklyLink("Back to every \(day)") { draft.duties[duty] = weekly }
+                    if let current {
+                        weeklyLink("Make it every \(day)") { makeWeekly(duty, current, on: event) }
+                    }
+                }
+            }
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func weeklyLink(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .foregroundStyle(CalendarStyle.accent)
+    }
+
+    private func makeWeekly(_ duty: DutyKind, _ state: DutyState, on event: CalEvent) {
+        store.setWeekly(duty, to: state, on: event, report: report)
+        // Already said: putting the card away needn't send this day again.
+        base.duties[duty] = state
+    }
+
+    /// "Jenny", "Marina", "not needed" for a drive's state.
+    private func dutyName(_ state: DutyState) -> String {
+        if state.isNa { return "not needed" }
+        if let caregiver = state.caregiver { return caregiver }
+        if let email = state.assignee, let parent = store.board.member(email) { return parent.firstName }
+        return "someone else"
     }
 
     /// A parent given a drive whose Google calendar isn't connected: the
@@ -1080,7 +1211,7 @@ struct EventCardMac: View {
 
 /// Someone to pick: their face, ringed in their colour when chosen, faded
 /// when not. `holder` adds the calendar badge: the event is on their calendar.
-private struct PersonChoice: View {
+struct PersonChoice: View {
     let member: Member?
     let name: String
     let color: String
@@ -1147,5 +1278,33 @@ private struct WindowReader: NSViewRepresentable {
             let window = window
             Task { @MainActor in found(window) }
         }
+    }
+}
+
+/// What an open card has yet to send.
+@MainActor
+private final class Outbox {
+    /// Typing, sent after a pause.
+    var typing: Task<Void, Never>?
+    /// The card's been put away and what it had is kept: nothing more goes.
+    var done = false
+
+    /// Typing still waiting isn't sent on its own: it's going with
+    /// something else, or not at all.
+    func hold() {
+        typing?.cancel()
+        typing = nil
+    }
+}
+
+private extension CardDraft {
+    /// This draft with `other`'s words and times, and how it repeats; whose
+    /// calendar it's on, who's going and the drives stay this draft's.
+    func withFields(of other: CardDraft) -> CardDraft {
+        var out = self
+        out.event = other.event
+        out.event.memberEmail = event.memberEmail
+        out.repeats = other.repeats
+        return out
     }
 }

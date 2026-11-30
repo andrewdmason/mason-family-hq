@@ -24,7 +24,7 @@ import type {
   EventDuties,
   EventDuty,
 } from "@/lib/calendar/types";
-import { EventPanelContent, type PanelMode } from "./event-panel";
+import { EventPanelContent, type PanelMode, type WeeklyDrives } from "./event-panel";
 
 export function EventPanelHost({
   mode,
@@ -44,6 +44,7 @@ export function EventPanelHost({
   parents,
   showLogistics,
   onSetDuty,
+  weekly,
 }: {
   mode: PanelMode | null; // null = closed
   // Remounts the panel content (re-seeding its form state) when the subject
@@ -78,6 +79,7 @@ export function EventPanelHost({
     duty: "dropoff" | "pickup",
     state: EventDuty | null,
   ) => Promise<void>;
+  weekly: WeeklyDrives;
 }) {
   const open = mode != null;
 
@@ -161,6 +163,7 @@ export function EventPanelHost({
           parents={parents}
           showLogistics={showLogistics}
           onSetDuty={onSetDuty}
+          weekly={weekly}
           onClose={onClose}
           dirtyRef={dirtyRef}
           attentionPulse={pulse}

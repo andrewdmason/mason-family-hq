@@ -142,6 +142,8 @@ final class ReplyDecoderTests: XCTestCase {
     }
 }
 
+#if os(iOS)
+// The calls and the camera roll are the iPhone's.
 final class SpokenCaptionTests: XCTestCase {
     func testPagesBreakAtSentencesAndNeverSplitWords() {
         let text = "Not quite. The domain should include every x value used on the graph. "
@@ -183,6 +185,7 @@ final class SpokenCaptionTests: XCTestCase {
         XCTAssertTrue(VoiceCall.recap([], readings: [:], midTurn: true).contains("Nothing had been said yet"))
     }
 }
+#endif
 
 final class FamilyKidTests: XCTestCase {
     private func kids(_ json: String) throws -> [FamilyKid] {
@@ -207,6 +210,8 @@ final class FamilyKidTests: XCTestCase {
     }
 }
 
+#if os(iOS)
+// The calls and the camera roll are the iPhone's.
 final class ChatFileTests: XCTestCase {
     private func pdf(pages: Int) -> Data {
         UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 200, height: 200)).pdfData { context in
@@ -249,6 +254,7 @@ final class ChatFileTests: XCTestCase {
         XCTAssertEqual(file.pages, 2)
     }
 }
+#endif
 
 final class VocabRulesTests: XCTestCase {
     private func row(_ title: String, _ status: VocabStatus, misses: Int = 0, trouble: Bool = false, rank: Int) -> VocabRow {

@@ -55,6 +55,10 @@ final class CalendarStore {
     private var provisional: [UUID: CalEvent] = [:]
     private var serverIDs: [UUID: UUID] = [:]
     private var creating: [UUID: Task<UUID?, Never>] = [:]
+    /// The last change to an event on its way to the website. Each waits for
+    /// the one before, so changes made a moment apart (a move, then who's
+    /// going) reach it in the order they were made.
+    @ObservationIgnored private var lastChange: Task<Void, Never>?
     private var db: SupabaseClient { Session.shared.client }
 
     static var isDemoLaunch: Bool { CommandLine.arguments.contains("--demo") }
@@ -85,7 +89,7 @@ final class CalendarStore {
     private func changed(from old: CalendarSnapshot) {
         version += 1
         if old.events != snapshot.events {
-            board.patch(events: snapshot.events, going: snapshot.going, me: me)
+            board.patch(events: snapshot.events, going: snapshot.going, wasGoing: old.going, me: me)
             board.dropSettledConflicts()
         }
         rebuild()
@@ -230,24 +234,30 @@ final class CalendarStore {
             async let events = fetchEvents()
             async let going = fetchGoing()
             async let duties = fetchDuties()
+            async let weekly = fetchWeekly()
+            async let schools = fetchSchools()
             async let logistics = fetchLogistics()
             async let hides = fetchHides()
             async let trips = fetchTrips()
             async let dismissals = fetchTripDismissals()
             async let keeps = fetchKeeps()
             async let stars = fetchStars()
+            async let icons = fetchEventIcons()
             var fresh = CalendarSnapshot()
             fresh.members = try await members
             fresh.sources = try await sources
             fresh.events = try await events
             fresh.going = try await going
             fresh.duties = try await duties
+            fresh.weekly = (try? await weekly) ?? snapshot.weekly
+            fresh.schools = (try? await schools) ?? snapshot.schools
             fresh.logistics = (try? await logistics) ?? snapshot.logistics
             fresh.hides = (try? await hides) ?? snapshot.hides
             fresh.trips = (try? await trips) ?? snapshot.trips
             fresh.tripDismissals = (try? await dismissals) ?? snapshot.tripDismissals
             fresh.keeps = (try? await keeps) ?? snapshot.keeps
             fresh.stars = (try? await stars) ?? snapshot.stars
+            fresh.eventIcons = (try? await icons) ?? snapshot.eventIcons
             fresh.fetchedAt = Date()
             // A change sent while this was reading: what was read may be from
             // before it. Leave the screen as it is; the read that follows the
@@ -277,6 +287,7 @@ final class CalendarStore {
             loaded = true
             save()
             settleStars()
+            settleIcons()
             await loadPhotos()
         } catch {
             offline = true
@@ -315,7 +326,7 @@ final class CalendarStore {
     /// shows once it's there.
     private func fetchEvents() async throws -> [CalEvent] {
         var columns = CalEvent.columns
-        for newer in [", join_url", ", location_time_zone"] {
+        for newer in [", school_id, school_day, school_times_own", ", join_url", ", location_time_zone"] {
             do {
                 return try await fetchEvents(columns: columns)
             } catch let error as PostgrestError where error.code == "42703" {
@@ -462,6 +473,32 @@ final class CalendarStore {
         }
     }
 
+    private func fetchSchools() async throws -> [School] {
+        try await db.from("calendar_schools").select(School.columns).execute().value
+    }
+
+    private func fetchWeekly() async throws -> [WeeklyDuty] {
+        struct Row: Decodable {
+            let series_id: String
+            let member_email: String
+            let weekday: Int
+            let duty: DutyKind
+            let assignee_email: String?
+            let is_na: Bool
+            let caregiver: String?
+        }
+        let rows: [Row] = try await db.from("calendar_duty_defaults")
+            .select("series_id, member_email, weekday, duty, assignee_email, is_na, caregiver")
+            .execute()
+            .value
+        return rows.map {
+            WeeklyDuty(
+                seriesID: $0.series_id, memberEmail: $0.member_email.lowercased(), weekday: $0.weekday, duty: $0.duty,
+                state: DutyState(assignee: $0.assignee_email?.lowercased(), isNa: $0.is_na, caregiver: $0.caregiver)
+            )
+        }
+    }
+
     private func fetchLogistics() async throws -> Logistics {
         struct Row: Decodable {
             let home_address: String?
@@ -593,7 +630,7 @@ final class CalendarStore {
     /// An event as the card opens on it.
     func cardDraft(for item: EventItem) -> CardDraft {
         let event = item.event
-        var draft = CardDraft(event: draft(for: event), going: item.attendees, duties: snapshot.duties[event.id] ?? [:])
+        var draft = CardDraft(event: draft(for: event), going: item.attendees, duties: snapshot.shownDuties[event.id] ?? [:])
         draft.guests = board.outsideGuests(event)
         if CalendarRules.repeats(event) {
             draft.repeats = event.rrule.map { CalendarRules.repeats(from: $0) } ?? Repeat(every: .other(""))
@@ -777,7 +814,6 @@ final class CalendarStore {
                 $0.ownerNotGoing = row.ownerNotGoing
             }
         }
-        for duty in dutyChanges { snapshot.duties[id, default: [:]][duty] = now.duties[duty] }
         // Who's invited: this occurrence, or the whole series with the rest.
         let guestRows = [row] + siblings
         let guestsBefore = Dictionary(guestRows.map { ($0.id, $0.guests) }, uniquingKeysWith: { a, _ in a })
@@ -791,11 +827,22 @@ final class CalendarStore {
                 for (rid, guests) in guestsBefore { self.mutate(rid) { $0.guests = guests } }
             }
         }
+        // A day set to what its weekly choice says, or cleared while it has
+        // one, goes back to following it: no row of its own here, and null
+        // to the website, which fills the day back in from the weekly choice.
+        let ownBefore = snapshot.duties[id] ?? [:]
+        let weekly = WeeklyDuties.choices(for: row, in: snapshot.weekly)
+        let follows = Set(dutyChanges.filter { weekly[$0] != nil && (now.duties[$0] == nil || now.duties[$0] == weekly[$0]) })
+        for duty in dutyChanges {
+            snapshot.duties[id, default: [:]][duty] = follows.contains(duty) ? nil : now.duties[duty]
+        }
         release(shown)
 
         guard !isDemo else { return }
         sending += 1
-        Task { [weak self] in
+        let before = lastChange
+        lastChange = Task { [weak self] in
+            await before?.value
             guard let self else { return }
             defer { self.sending -= 1 }
             let sid = await self.id(event)
@@ -817,7 +864,7 @@ final class CalendarStore {
                         self.mutate(id) { $0.memberEmail = row.memberEmail }
                         self.snapshot.going[id] = goingBefore
                         putAnswerBack()
-                        for duty in dutyChanges { self.snapshot.duties[id, default: [:]][duty] = was.duties[duty] }
+                        for duty in dutyChanges { self.snapshot.duties[id, default: [:]][duty] = ownBefore[duty] }
                         putGuestsBack()
                     }
                     self.conversion = Conversion(event: row, save: save)
@@ -867,10 +914,11 @@ final class CalendarStore {
             }
             for duty in dutyChanges {
                 await self.part(sent, "The \(duty.label.lowercased()) for “\(title)” wasn't saved", report) {
-                    self.snapshot.duties[id, default: [:]][duty] = was.duties[duty]
+                    self.snapshot.duties[id, default: [:]][duty] = ownBefore[duty]
                 } _: {
-                    try await CalendarAPI.post(
-                        "duty", ["id": sid, "duty": duty.rawValue, "state": CalendarAPI.body(now.duties[duty])]
+                    let state = follows.contains(duty) ? nil : now.duties[duty]
+                    return try await CalendarAPI.post(
+                        "duty", ["id": sid, "duty": duty.rawValue, "state": CalendarAPI.body(state)]
                     )
                 }
             }
@@ -1262,16 +1310,280 @@ final class CalendarStore {
         }
     }
 
+    // MARK: Icons
+
+    // An icon is the family's, as a trip is: written straight to Supabase,
+    // shown at once and put back if it fails. Nothing stored is the guess
+    // from the title.
+
+    /// A trip's icon: the one picked, else the guess from its name.
+    func icon(of trip: Trip) -> IconChoice? { Icons.icon(of: trip) }
+
+    /// The id picked for an event (a drive's own event, for a drive), nil
+    /// for its guess.
+    func pickedIcon(_ item: EventItem) -> String? {
+        let event = board.opened(item).event
+        if let stored = Icons.stored(for: event, in: snapshot.eventIcons) { return stored }
+        // Made here a moment ago: its icon is under the website's id for it.
+        return serverIDs[event.id].flatMap { snapshot.eventIcons[$0.uuidString.lowercased()] }
+    }
+
+    /// An event's icon: the one picked, else the guess from its title.
+    func icon(of item: EventItem) -> IconChoice? {
+        Icons.icon(stored: pickedIcon(item), title: board.opened(item).event.title)
+    }
+
+    /// Pick a trip's icon, or (nil) go back to the guess.
+    func setIcon(_ icon: String?, of trip: Trip, report: @escaping (String) -> Void) {
+        let before = snapshot.trips
+        guard before.first(where: { $0.id == trip.id })?.icon != icon else { return }
+        mutateTrip(trip.id) { $0.icon = icon }
+        write(revert: { self.snapshot.trips = before }, failed: { report("“\(trip.name)” kept its icon: \($0)") }) {
+            if let icon {
+                try await self.db.from("calendar_trips")
+                    .update(["icon": icon])
+                    .eq("id", value: trip.id.uuidString.lowercased())
+                    .execute()
+            } else {
+                try await self.clearTripIcon(trip.id)
+            }
+        }
+    }
+
+    private func clearTripIcon(_ id: UUID) async throws {
+        let none: [String: String?] = ["icon": nil]
+        try await db.from("calendar_trips").update(none).eq("id", value: id.uuidString.lowercased()).execute()
+    }
+
+    // MARK: School
+
+    var schools: [School] { snapshot.schools }
+
+    /// A day as School's popover shows it; nil when it isn't a school day or
+    /// a day off from one.
+    func schoolDay(_ day: Day) -> SchoolDay? {
+        Schools.day(day, schools: snapshot.schools, events: snapshot.events, duties: snapshot.duties)
+    }
+
+    /// The school day a drive block is for, and which drive it is: a school
+    /// drive opens the day's School popover, not the event card.
+    func schoolDrive(_ id: UUID?) -> (day: SchoolDay, duty: DutyKind)? {
+        guard let id, let drive = board.rows[id], let source = drive.driveSourceEventID,
+              let row = board.rows[source], row.isSchool, let iso = row.schoolDay, let day = Day(iso: iso),
+              let school = schoolDay(day) else { return nil }
+        return (school, drive.driveDuty ?? .dropoff)
+    }
+
+    /// The School tab's first draft: what's there now, else a seed from the
+    /// kids' repeating "School" events, with those series to retire.
+    func schoolDraft() -> (school: School, retire: [String]) {
+        if let school = snapshot.schools.first { return (school, []) }
+        return Schools.seed(events: snapshot.events, weekly: snapshot.weekly, members: snapshot.members)
+    }
+
+    /// Save School's settings. Not shown until the website has made the days.
+    func saveSchool(_ school: School, retire: [String], report: @escaping (String) -> Void, done: @escaping (Bool) -> Void) {
+        guard !isDemo else { return done(false) }
+        sending += 1
+        Task { [weak self] in
+            do {
+                _ = try await CalendarAPI.post("school-save", ["school": school.body, "retire": retire])
+                self?.sending -= 1
+                done(true)
+                await self?.refresh()
+            } catch {
+                self?.sending -= 1
+                report("School wasn't saved: \(error is URLError ? "you're offline." : error.localizedDescription)")
+                done(false)
+            }
+        }
+    }
+
+    /// Change one school day, for some kids or all of them: shown at once,
+    /// put back if the website says no.
+    func setSchoolDay(_ change: SchoolDayChange, on day: SchoolDay, report: @escaping (String) -> Void) {
+        guard let schoolID = day.school.id else { return }
+        let (events, duties, schools) = (snapshot.events, snapshot.duties, snapshot.schools)
+        let kids = Set(change.kids ?? day.school.kids)
+        let rows = day.kids.filter { kids.contains($0.email) }.compactMap(\.eventID)
+        let calendar = CalendarRules.familyCalendar
+        batch {
+            if let off = change.off, let at = snapshot.schools.firstIndex(where: { $0.id == schoolID }) {
+                snapshot.schools[at].daysOff = off ? day.school.addingDayOff(day.day) : day.school.removingDayOff(day.day)
+                if off { snapshot.events.removeAll { rows.contains($0.id) } }
+            }
+            for (duty, driver) in change.drivers {
+                for id in rows {
+                    switch driver {
+                    case .plan: snapshot.duties[id]?[duty] = nil
+                    case .state(let state):
+                        snapshot.duties[id, default: [:]][duty] = state == day.school.planned(duty, on: day.day) ? nil : state
+                    }
+                }
+            }
+            for (duty, time) in change.times {
+                let minutes: Int
+                switch time {
+                case .plan: minutes = day.plannedTime(duty)
+                case .at(let m): minutes = m
+                }
+                let at = day.day.at(minutes: minutes, in: calendar)
+                for id in rows {
+                    mutate(id) { e in
+                        if duty == .dropoff { e.start = at } else { e.end = at }
+                    }
+                }
+            }
+        }
+        write(revert: {
+            self.batch {
+                self.snapshot.events = events
+                self.snapshot.duties = duties
+                self.snapshot.schools = schools
+            }
+        }, failed: { report("\(day.day.at(minutes: 12 * 60).formatted(.dateTime.weekday(.wide))) wasn't changed: \($0)") }) {
+            var body: [String: Any] = ["schoolId": schoolID.uuidString.lowercased(), "day": day.day.description]
+            body["change"] = change.body
+            _ = try await CalendarAPI.post("school-day", body)
+            self.refreshSoon()
+        }
+    }
+
+    // MARK: Weekly drives
+
+    /// The weekly drop-off and pick-up for this day of a repeating event.
+    func weeklyDuties(for event: CalEvent) -> [DutyKind: DutyState] {
+        WeeklyDuties.choices(for: event, in: snapshot.weekly)
+    }
+
+    /// Make `state` the drive on every day of the event's series that falls
+    /// on its weekday, or (nil) stop that weekly choice. Days with a choice
+    /// of their own keep it. Sent straight away, apart from the card's save.
+    func setWeekly(_ duty: DutyKind, to state: DutyState?, on event: CalEvent, report: @escaping (String) -> Void) {
+        guard WeeklyDuties.canRepeat(event) else { return }
+        let (duties, weekly) = (snapshot.duties, snapshot.weekly)
+        let old = weeklyDuties(for: event)[duty]
+        guard old != state else { return }
+        batch {
+            snapshot.duties = WeeklyDuties.following(
+                duties, events: snapshot.events, from: event, duty: duty, old: old, made: state != nil
+            )
+            snapshot.weekly = WeeklyDuties.setting(weekly, for: event, duty: duty, to: state)
+        }
+        let what = "every \(WeeklyDuties.name(WeeklyDuties.weekday(of: event.start)))"
+        write(revert: {
+            self.batch {
+                self.snapshot.duties = duties
+                self.snapshot.weekly = weekly
+            }
+        }, failed: { report("The \(duty.label.lowercased()) \(what) wasn't saved: \($0)") }) {
+            let sid = await self.id(event)
+            _ = try await CalendarAPI.post("duty-weekly", ["id": sid, "duty": duty.rawValue, "state": CalendarAPI.body(state)])
+            self.refreshSoon()
+        }
+    }
+
+    /// Pick an event's icon, or (nil) go back to the guess. One occurrence
+    /// only, of a repeating event, as its star is. A new event's icon waits
+    /// for the website's id for it.
+    func setIcon(_ icon: String?, of item: EventItem, report: @escaping (String) -> Void) {
+        let event = board.opened(item).event
+        guard !event.isDrive, pickedIcon(item) != icon else { return }
+        let before = snapshot.eventIcons
+        var names = Set(Stars.names(event))
+        if let real = serverIDs[event.id] { names.insert(real.uuidString.lowercased()) }
+        let old = names.filter { before[$0] != nil }
+        let name = CalendarRules.hideTarget(event)
+        batch {
+            for n in old { snapshot.eventIcons[n] = nil }
+            if let icon { snapshot.eventIcons[name] = icon }
+        }
+        let making = creating[event.id]
+        let by = me
+        write(revert: { self.snapshot.eventIcons = before }, failed: { report("“\(event.title)” kept its icon: \($0)") }) {
+            let table = self.db.from("calendar_event_icons")
+            var target = name
+            if let making, let icon {
+                // Not made after all: the event is gone, and its icon with it.
+                guard let real = await making.value else {
+                    self.snapshot.eventIcons[name] = nil
+                    return
+                }
+                target = real.uuidString.lowercased()
+                var icons = self.snapshot.eventIcons
+                icons[name] = nil
+                icons[target] = icon
+                self.snapshot.eventIcons = icons
+            }
+            let stale = old.subtracting([target])
+            if !stale.isEmpty { try await table.delete().in("target", values: Array(stale)).execute() }
+            if let icon {
+                try await table.upsert(EventIconRow(target: target, icon: icon, updated_by_email: by)).execute()
+            } else if old.contains(target) {
+                try await table.delete().eq("target", value: target).execute()
+            }
+        }
+    }
+
+    private struct EventIconRow: Codable {
+        var target: String
+        var icon: String
+        var updated_by_email: String?
+    }
+
+    /// Nothing comes before migration 00235 makes the table: every event
+    /// has its guess.
+    private func fetchEventIcons() async throws -> [String: String] {
+        let rows: [EventIconRow] = try await db.from("calendar_event_icons").select("target, icon").execute().value
+        return Dictionary(rows.map { ($0.target, $0.icon) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// An icon picked for a new event is under its row's id; once the event
+    /// has a Google id, that's the name that lasts a re-sync. One already
+    /// under that name stays.
+    private func settleIcons() {
+        let moves = Icons.settled(snapshot.eventIcons, events: snapshot.events)
+        guard !isDemo, !moves.isEmpty else { return }
+        let before = snapshot.eventIcons
+        let by = me
+        var rows: [EventIconRow] = []
+        var icons = snapshot.eventIcons
+        for (from, to) in moves {
+            guard let icon = icons[from] else { continue }
+            icons[from] = nil
+            if icons[to] == nil {
+                icons[to] = icon
+                rows.append(EventIconRow(target: to, icon: icon, updated_by_email: by))
+            }
+        }
+        snapshot.eventIcons = icons
+        write(revert: { self.snapshot.eventIcons = before }, failed: { _ in }) {
+            let table = self.db.from("calendar_event_icons")
+            if !rows.isEmpty { try await table.upsert(rows).execute() }
+            try await table.delete().in("target", values: moves.map(\.from)).execute()
+        }
+    }
+
     // MARK: Trips
 
     // A trip, like a hide, touches none of Google, TeamSnap or the drive
     // blocks, so it's written straight to Supabase under the member's
     // sign-in. Every change shows at once and is put back if it fails.
 
+    /// Before migration 00235 there's no icon column: read without it
+    /// (as `fetchEvents` does join_url), and every trip has its guess.
     private func fetchTrips() async throws -> [Trip] {
+        do {
+            return try await fetchTrips(columns: TripRows.TripRow.columns)
+        } catch let error as PostgrestError where error.code == "42703" {
+            return try await fetchTrips(columns: TripRows.TripRow.columns.replacingOccurrences(of: ", icon", with: ""))
+        }
+    }
+
+    private func fetchTrips(columns: String) async throws -> [Trip] {
         let since = Day(Date().addingTimeInterval(-60 * 86_400), in: CalendarRules.utc).description
         let rows: [TripRows.TripRow] = try await db.from("calendar_trips")
-            .select(TripRows.TripRow.columns)
+            .select(columns)
             .gte("end_date", value: since)
             .order("start_date")
             .execute()
@@ -1327,10 +1639,15 @@ final class CalendarStore {
             t.end = trip.end
             t.travelers = trip.travelers
             t.notes = trip.notes
+            t.icon = trip.icon
         }
         let row = TripRows.TripRow(trip)
+        // The row leaves out an icon that's nil, so going back to the guess
+        // is said on its own.
+        let clearIcon = trip.icon == nil && before.first { $0.id == trip.id }?.icon != nil
         write(revert: { self.snapshot.trips = before }, failed: { report("“\(trip.name)” wasn't changed: \($0)") }) {
             try await self.db.from("calendar_trips").upsert(row).execute()
+            if clearIcon { try await self.clearTripIcon(trip.id) }
         }
     }
 
@@ -1402,11 +1719,13 @@ final class CalendarStore {
         }
     }
 
-    /// Make a suggested trip, its flights and stays attached and read.
+    /// Make a suggested trip, its flights and stays attached and read, with
+    /// the icon picked in its form (nil: the guess).
     @discardableResult
-    func accept(_ suggestion: TripSuggestion, report: @escaping (String) -> Void) -> Trip {
+    func accept(_ suggestion: TripSuggestion, icon: String? = nil, report: @escaping (String) -> Void) -> Trip {
         var trip = suggestion.trip
         trip.createdBy = me
+        trip.icon = icon
         let home = CalendarRules.familyZone
         trip.pieces = suggestion.eventIDs.compactMap { board.rows[$0] }.map { event in
             var piece = TripPrefill.piece(from: event, tripID: trip.id)

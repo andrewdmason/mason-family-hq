@@ -1,5 +1,5 @@
 /**
- * The shape of a Math bank file (ios/Tuttles/iPhone/Math/MathAssets/bank/
+ * The shape of a Math bank file (ios/Tuttles/Shared/Math/MathAssets/bank/
  * math-{lower,middle}.json) and the rules every question in one has to meet.
  * check.mts prints what validateBank finds; import.mts uses the same rules to
  * hold back any question that would break them, so a bank it writes always
@@ -74,7 +74,7 @@ export type Bank = { version: string; level: Level; questions: Question[] };
 export type Problem = { id: string | null; level: "error" | "warning"; message: string };
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
-export const BANK_DIR = path.join(here, "../../ios/Tuttles/iPhone/Math/MathAssets/bank");
+export const BANK_DIR = path.join(here, "../../ios/Tuttles/Shared/Math/MathAssets/bank");
 export const bankFile = (dir: string, level: Level) => path.join(dir, `math-${level}.json`);
 export const idPrefix = (level: Level) => (level === "lower" ? "L" : "M");
 

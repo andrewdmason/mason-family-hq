@@ -6,6 +6,7 @@ import {
   getCalendarEvents,
   getEventAttendees,
   getEventDuties,
+  getWeeklyDuties,
   getLogisticsHints,
   getConflictKeeps,
 } from "@/lib/calendar/queries";
@@ -34,10 +35,11 @@ export default async function CalendarPage() {
   const canManage = !!me;
   const currentMemberEmail = me?.email ?? null;
   const eventIds = events.map((e) => e.id);
-  const [goingByEvent, dutiesByEvent, logistics] = await Promise.all([
+  const [goingByEvent, dutiesByEvent, logistics, weeklyDuties] = await Promise.all([
     getEventAttendees(eventIds),
     getEventDuties(eventIds),
     getLogisticsHints(),
+    getWeeklyDuties(),
   ]);
 
   // getCalendarMembers returns kids-first (Oscar, Sebastian, Andrew, Jenny);
@@ -54,6 +56,7 @@ export default async function CalendarPage() {
         events={events}
         goingByEvent={goingByEvent}
         dutiesByEvent={dutiesByEvent}
+        weeklyDuties={weeklyDuties}
         logistics={logistics}
         conflictKeeps={conflictKeeps}
         canManage={canManage}

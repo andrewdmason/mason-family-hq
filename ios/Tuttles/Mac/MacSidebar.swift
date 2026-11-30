@@ -1,8 +1,8 @@
 import MasonKit
 import SwiftUI
 
-/// The sidebar: a new chat at the top, Classes and Study under it, then the
-/// chats, with whoever's signed in along the bottom. It's the iPhone's
+/// The sidebar: a new chat at the top, Classes, Study, Vocab, Math and the
+/// house under it, then the chats, with whoever's signed in along the bottom. It's the iPhone's
 /// slide-out menu (iPhone/SideMenu.swift), always out.
 struct MacSidebar: View {
     /// What's open, to highlight it.
@@ -13,7 +13,7 @@ struct MacSidebar: View {
 
     /// A row that can be the one open.
     private enum Item: Hashable {
-        case dashboard, week, classes, study, vocab, myVocab
+        case dashboard, week, classes, study, vocab, math, house, myVocab, myMath, myHouse
         case thread(UUID)
     }
 
@@ -26,8 +26,12 @@ struct MacSidebar: View {
             case .study, .studySet: .study
             case .vocab, .vocabList, .vocabProgress: .vocab
             case .myVocab: .myVocab
+            case .math: .math
+            case .house: .house
+            case .myMath: .myMath
+            case .myHouse: .myHouse
             case .chat(let id, _, _, _, _, _): .thread(id)
-            case .topic, .math, .house, .myMath, .myHouse: nil
+            case .topic: nil
             }
         } set: { item in
             switch item {
@@ -37,6 +41,10 @@ struct MacSidebar: View {
             case .study: open(.study)
             case .vocab: open(.vocab)
             case .myVocab: open(.myVocab)
+            case .math: open(.math)
+            case .house: open(.house)
+            case .myMath: open(.myMath)
+            case .myHouse: open(.myHouse)
             case .thread(let id): open(.chat(id, isNew: false))
             case nil: break
             }
@@ -53,12 +61,16 @@ struct MacSidebar: View {
                     place("Classes", "books.vertical").tag(Item.classes)
                     place("Study", "checklist").tag(Item.study)
                     place("Vocab", "character.book.closed").tag(Item.vocab)
+                    place("Math", "figure.run").tag(Item.math)
+                    place("House", "house").tag(Item.house)
                 }
             }
             if store.asParent {
-                // A parent's own practice, apart from the kids'. Math and the house are the iPhone's.
+                // A parent's own practice, apart from the kids'.
                 Section("Yours") {
                     place("Vocab", "character.book.closed").tag(Item.myVocab)
+                    place("Math", "figure.run").tag(Item.myMath)
+                    place("House", "house").tag(Item.myHouse)
                 }
             }
             Section(store.asParent ? "Your chats" : "Chats") {

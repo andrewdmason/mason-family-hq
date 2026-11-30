@@ -1,13 +1,14 @@
 import SwiftUI
 
-// Hiding an event from your own view: the long-press menu on an event, the
-// note with Undo that follows, and the list in Settings that brings things
-// back. Nobody else's calendar changes. The rules are in
+// The long-press menu on an event: star it (and pick its icon once it's
+// starred), or hide it from your own view, with the note and Undo that
+// follow and the list in Settings that brings things back. Nobody else's calendar changes. The rules are in
 // CalendarRules.hiddenByMember.
 
 extension View {
-    /// A long-press on an event offers to hide it; on one already hidden
-    /// (shown because Settings asks for hidden events), to bring it back.
+    /// A long-press on an event offers to star it or hide it; on one
+    /// already hidden (shown because Settings asks for hidden events), to
+    /// bring it back.
     func hideMenu(_ item: EventItem, cornerRadius: CGFloat = 7) -> some View {
         modifier(HideMenu(item: item, cornerRadius: cornerRadius))
     }
@@ -21,12 +22,25 @@ private struct HideMenu: ViewModifier {
 
     func body(content: Content) -> some View {
         let board = store.board
-        if item.hiddenByMe || board.canHide(item) {
+        // A drive's star is its event's.
+        let opened = board.opened(item)
+        let canStar = !item.hiddenByMe && !opened.event.isDrive
+        if item.hiddenByMe || board.canHide(item) || canStar {
             content
                 .contentShape(.contextMenuPreview, .rect(cornerRadius: cornerRadius, style: .continuous))
                 .contextMenu {
                     // Named, since a pin doesn't say what it is.
                     Section(item.title) {
+                        if canStar {
+                            let starred = store.isStarred(opened)
+                            Button(starred ? "Unstar" : "Star", systemImage: starred ? "star.slash" : "star") {
+                                let nav = nav
+                                withAnimation(.snappy) { store.toggleStar(opened) { nav.problem = $0 } }
+                            }
+                            if starred {
+                                Button("Change Icon…", systemImage: "square.grid.3x3") { nav.iconFor = .event(opened) }
+                            }
+                        }
                         if item.hiddenByMe {
                             let hides = CalendarRules.hides(covering: item.event, in: board.hides)
                             Button(hides.contains { $0.scope == .series } ? "Unhide All of These" : "Unhide", systemImage: "eye") {
@@ -35,7 +49,7 @@ private struct HideMenu: ViewModifier {
                         } else if board.canHideSeries(item) {
                             Button("Hide All of These", systemImage: "eye.slash") { hide(series: true) }
                             Button("Hide Just This One", systemImage: "eye.slash") { hide(series: false) }
-                        } else {
+                        } else if board.canHide(item) {
                             Button(CalendarRules.repeats(item.event) ? "Hide Just This One" : "Hide", systemImage: "eye.slash") {
                                 hide(series: false)
                             }

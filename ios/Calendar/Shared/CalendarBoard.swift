@@ -173,10 +173,19 @@ struct Board: Sendable {
 
     func item(_ id: UUID) -> EventItem? { items.first { $0.id == id } }
 
-    /// The event a tap opens: a drive block opens the kid's event it's for.
+    /// The items by day, as the views draw them: a kid's school day (School)
+    /// is never drawn, though it counts for conflicts and its drive blocks
+    /// show.
+    static func days(_ items: [EventItem]) -> [Day: [EventItem]] {
+        Dictionary(grouping: items.filter { !$0.event.isSchool }, by: \.day)
+    }
+
+    /// The event a tap opens: a drive block opens the kid's event it's for,
+    /// except a school day's, which opens as itself (the Mac shows the day's
+    /// School popover for it).
     func opened(_ item: EventItem) -> EventItem {
-        guard let source = item.event.driveSourceEventID else { return item }
-        return self.item(source) ?? item
+        guard let source = item.event.driveSourceEventID, let kid = self.item(source), !kid.event.isSchool else { return item }
+        return kid
     }
 
     /// A day's events, hidden ones left out unless asked for.
@@ -287,15 +296,16 @@ struct Board: Sendable {
             logical.events.filter { !hidden($0) && !long.contains($0.id) }, keeps: snapshot.keeps
         )
         let conflicts = Set(board.conflictPairs.flatMap { [$0.a, $0.b] })
+        let shownDuties = snapshot.shownDuties
         let mine = CalendarRules.hiddenByMember(
-            logical, hides: snapshot.hides, me: me, duties: snapshot.duties, rows: board.rows
+            logical, hides: snapshot.hides, me: me, duties: shownDuties, rows: board.rows
         )
 
         // Where the phone's owner will be: their own events say. With nobody
         // signed in (a preview), everyone's do.
         let placing = logical.events.filter { e in
             !hidden(e) && !mine.contains(e.id) && (me == nil || CalendarRules.isInvolved(
-                me, in: e, attendees: logical.attendees[e.id] ?? [], duties: snapshot.duties[e.id]
+                me, in: e, attendees: logical.attendees[e.id] ?? [], duties: shownDuties[e.id]
             ))
         }
         board.away = CalendarRules.awayZones(placing, home: calendar.timeZone)
@@ -327,12 +337,15 @@ struct Board: Sendable {
             let source = e.sourceID.flatMap { board.sources[$0] }
             let isHidden = hidden(e)
             let kid = e.driveSourceEventID.flatMap { board.rows[$0]?.memberEmail }
-            let color = kid.flatMap { colors[$0] } ?? colors[e.memberEmail] ?? CalendarRules.hashColor(e.memberEmail)
+            // A school run is all the kids': School's colour, not one kid's.
+            let school = e.driveSourceEventID.flatMap { board.rows[$0] }?.isSchool == true
+            let color = school ? CalendarRules.schoolColor
+                : kid.flatMap { colors[$0] } ?? colors[e.memberEmail] ?? CalendarRules.hashColor(e.memberEmail)
             var duties: [DutyKind: DutyChip]?
             if !e.allDay, !isHidden, !e.isDrive, roles[e.memberEmail] == .kid,
                !CalendarRules.isHome(e.location, homeAddress: snapshot.logistics.homeAddress),
                !CalendarRules.isRemote(location: e.location, joinURL: e.joinURL) {
-                let saved = snapshot.duties[e.id] ?? [:]
+                let saved = shownDuties[e.id] ?? [:]
                 duties = [.dropoff: chip(saved[.dropoff]), .pickup: chip(saved[.pickup])]
             }
             // On a day away, a timed event is on the day it's on there.
@@ -365,7 +378,7 @@ struct Board: Sendable {
                 hidden: isHidden || mine.contains(e.id),
                 hiddenByMe: mine.contains(e.id),
                 involved: CalendarRules.isInvolved(
-                    me, in: e, attendees: logical.attendees[e.id] ?? [], duties: snapshot.duties[e.id]
+                    me, in: e, attendees: logical.attendees[e.id] ?? [], duties: shownDuties[e.id]
                 ),
                 duties: duties,
                 isTeamsnap: e.sourceType == .teamsnap,
@@ -379,7 +392,7 @@ struct Board: Sendable {
             if sa != sb { return sa < sb }
             return a.event.title < b.event.title
         }
-        board.byDay = Dictionary(grouping: board.items, by: \.day)
+        board.byDay = Board.days(board.items)
         // A trip is days away from home, not from wherever the device's
         // clock is: in Costa Rica, a week back in LA isn't a trip.
         let home = CalendarRules.familyZone
@@ -390,7 +403,7 @@ struct Board: Sendable {
             me: me, today: Day.today(in: calendar), home: CalendarRules.familyZone
         )
         Trips.fold(&board.items, trips: board.trips.map(\.trip), suggestions: board.suggestions)
-        board.byDay = Dictionary(grouping: board.items, by: \.day)
+        board.byDay = Board.days(board.items)
         return board
     }
 }
@@ -499,4 +512,51 @@ struct DayLayout: Sendable {
         }
         return DayLayout(day: day, columns: columns)
     }
+
+    /// Week on the Mac: the rest of the family's events as thin lines, one
+    /// per event. Several of them at the same event (one's own and another
+    /// going along, or two going along) share a single line, in the lane of
+    /// the first of them, striped in all their colours. Drives aren't lines,
+    /// and nor is anything already a card in the wide column.
+    var weekLines: [WeekLine] {
+        let wide = inWideColumn
+        var lines: [WeekLine] = []
+        var at: [UUID: Int] = [:]
+        for (lane, column) in columns.dropFirst().enumerated() {
+            for block in column.blocks where block.kind != .drive && !wide.contains(block.id) {
+                let owns = block.kind == .own
+                if let index = at[block.id] {
+                    lines[index].members.append(column.member)
+                    lines[index].owned = lines[index].owned || owns
+                    continue
+                }
+                // The event itself, not the drives either side of it.
+                let (from, to): (Int, Int) = {
+                    if case .attending(let start, let end) = block.kind { return (start, end) }
+                    return (block.start, block.end)
+                }()
+                at[block.id] = lines.count
+                lines.append(WeekLine(item: block.item, from: from, to: to, lane: lane, members: [column.member], owned: owns))
+            }
+        }
+        return lines
+    }
+}
+
+/// One of the family's thin lines down a Week day (DayLayout.weekLines).
+struct WeekLine: Identifiable, Sendable {
+    var item: EventItem
+    /// When the event runs, in minutes into the day.
+    var from: Int
+    var to: Int
+    /// The lane it's drawn in: the first of `members`', counted from the
+    /// first member after the signed-in one.
+    var lane: Int
+    /// Who's at it, in lane order: one colour each.
+    var members: [Member]
+    /// Whether it's one of theirs (solid), not only theirs to go along to
+    /// (hollow).
+    var owned: Bool
+
+    var id: UUID { item.id }
 }

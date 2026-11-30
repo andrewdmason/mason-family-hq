@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-// Trips on the phone: the Trips list (the suitcase in the top bar), with the
-// suggested ones among the trips; a trip's page (the plan: its bookings and
+// Trips on the phone (the Starred list, from the star in the top bar, is
+// StarredPage.swift; suggested trips are listed under it): a trip's page (the plan: its bookings and
 // what's still to book, in order; its own list); a suggestion's page; and
 // the forms for a trip and its pieces. The band in the top bar is TripBand below. The rules
 // are Shared/Trips.swift; the words Shared/TripFormat.swift. The Mac's
@@ -81,7 +81,7 @@ struct TripBand: View {
         let mine = me.map(trip.travelers.contains) ?? true
         let tonight = trip.pieces.first { $0.kind == .stay && Trips.nights($0, home: CalendarRules.familyZone).contains(day) }
         return HStack(spacing: 9) {
-            Image(systemName: "suitcase.fill").font(.subheadline)
+            Image(systemName: Icons.icon(of: trip)?.symbol ?? Icons.tripSymbol).font(.subheadline)
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(trip.name) · Day \(trip.dayNumber(day)) of \(trip.length)")
                     .font(.subheadline.weight(.semibold))
@@ -131,95 +131,9 @@ struct TripFaces: View {
     }
 }
 
-// MARK: The Trips list
-
-/// From the suitcase: trips to come with what's open on each, the ones the
-/// calendar suggests, and a way to make one.
-struct TripsSheet: View {
-    let me: String?
-    @Environment(CalendarStore.self) private var store
-    @Environment(CalendarNav.self) private var nav
-    @Environment(\.dismiss) private var dismiss
-    @State private var path: [TripRef] = []
-    @State private var making: Trip?
-
-    var body: some View {
-        let board = store.board
-        let today = Day.today()
-        let upcoming = board.trips.filter { $0.trip.end >= today }
-        NavigationStack(path: $path) {
-            List {
-                if upcoming.isEmpty && board.suggestions.isEmpty {
-                    Text("No trips coming up. Make one for a vacation or a tournament weekend, and the calendar keeps track of what's booked.")
-                        .foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
-                }
-                // Trips and suggested ones in one list, by when they start.
-                ForEach(listed(upcoming, board.suggestions)) { entry in
-                    switch entry {
-                    case .trip(let view):
-                        NavigationLink(value: TripRef(id: view.id)) { TripListRow(view: view, today: today) }
-                    case .suggestion(let s):
-                        NavigationLink(value: SuggestionRef(key: s.key)) { SuggestionListRow(suggestion: s) }
-                    }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .navigationTitle("Trips")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: TripRef.self) { ref in
-                TripPage(id: ref.id, me: me)
-            }
-            .navigationDestination(for: SuggestionRef.self) { ref in
-                SuggestionPage(key: ref.key) { trip in making = trip }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("New Trip", systemImage: "plus") {
-                        making = Trip(name: "", start: today, end: today.adding(days: 2), travelers: me.map { [$0] } ?? [])
-                    }
-                }
-            }
-            .sheet(item: $making) { trip in
-                TripForm(trip: trip, isNew: true) { made in
-                    // In a suggestion's place, when it was made from one.
-                    path = [TripRef(id: made.id)]
-                }
-            }
-        }
-        .presentationBackground { CalendarStyle.ground.opacity(0.82).background(.ultraThinMaterial) }
-    }
-}
-
-/// A trip in the list, or a suggested one.
-private enum TripEntry: Identifiable {
-    case trip(TripView)
-    case suggestion(TripSuggestion)
-
-    var id: String {
-        switch self {
-        case .trip(let view): view.id.uuidString
-        case .suggestion(let s): "suggested-\(s.key)"
-        }
-    }
-    var start: Day {
-        switch self {
-        case .trip(let view): view.trip.start
-        case .suggestion(let s): s.start
-        }
-    }
-}
-
-private func listed(_ trips: [TripView], _ suggestions: [TripSuggestion]) -> [TripEntry] {
-    (trips.map(TripEntry.trip) + suggestions.map(TripEntry.suggestion)).sorted { $0.start < $1.start }
-}
-
 /// A suggested trip among the trips: its name asked ("Kona?") beside an
 /// empty suitcase, when, and a ? where a trip has its status.
-private struct SuggestionListRow: View {
+struct SuggestionListRow: View {
     let suggestion: TripSuggestion
 
     var body: some View {
@@ -342,40 +256,6 @@ struct SuggestionPage: View {
     }
 }
 
-private struct TripListRow: View {
-    let view: TripView
-    let today: Day
-
-    var body: some View {
-        let trip = view.trip
-        HStack(spacing: 10) {
-            Image(systemName: "suitcase.fill").foregroundStyle(CalendarStyle.olive).frame(width: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(trip.name.isEmpty ? "Untitled trip" : trip.name).font(.body.weight(.semibold))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 4)
-            TripFaces(emails: trip.travelers, size: 20)
-            if let label = view.openLabel {
-                Text(label)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(CalendarStyle.amber, in: .capsule)
-            }
-        }
-    }
-
-    private var subtitle: String {
-        let trip = view.trip
-        let when = TripFormat.dates(trip.start, trip.end)
-        if trip.contains(today) { return "\(when) · Day \(trip.dayNumber(today)) of \(trip.length)" }
-        let days = today.days(to: trip.start, in: CalendarRules.utc)
-        return "\(when) · in \(days) day\(days == 1 ? "" : "s")"
-    }
-}
-
 /// A trip's page on its own, from the band.
 struct TripSheet: View {
     let id: UUID
@@ -410,6 +290,7 @@ struct TripPage: View {
     @State private var attaching = false
     @State private var newItem = ""
     @State private var confirmDelete = false
+    @State private var pickingIcon = false
 
     private var report: (String) -> Void { { nav.problem = $0 } }
 
@@ -423,6 +304,7 @@ struct TripPage: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { trip in TripForm(trip: trip, isNew: false) }
+        .sheet(isPresented: $pickingIcon) { StoredIconSheet(subject: .trip(id)) }
         .sheet(item: $piece) { draft in PieceForm(draft: draft) }
         .sheet(isPresented: $attaching) {
             AttachList(tripID: id) { picked in
@@ -454,6 +336,13 @@ struct TripPage: View {
         .background(CalendarStyle.ground.opacity(0.75).ignoresSafeArea())
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                let starred = store.isStarred(trip)
+                Button(starred ? "Unstar" : "Star", systemImage: starred ? "star.fill" : "star") {
+                    withAnimation(.snappy) { store.setStar(trip, !starred, report: report) }
+                }
+                .tint(starred ? CalendarStyle.olive : nil)
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button("Edit") { editing = trip }
             }
         }
@@ -472,7 +361,17 @@ struct TripPage: View {
         let today = Day.today()
         let nights = trip.start.days(to: trip.end, in: CalendarRules.utc)
         return VStack(alignment: .leading, spacing: 6) {
-            Text(trip.name).font(.system(.largeTitle, design: .serif).weight(.semibold))
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                // A tap picks another icon.
+                Button { pickingIcon = true } label: {
+                    Image(systemName: Icons.icon(of: trip)?.symbol ?? Icons.tripSymbol)
+                        .font(.title2)
+                        .foregroundStyle(CalendarStyle.olive)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Change Icon")
+                Text(trip.name).font(.system(.largeTitle, design: .serif).weight(.semibold))
+            }
             Text("\(TripFormat.dates(trip.start, trip.end)) · \(trip.length) day\(trip.length == 1 ? "" : "s")\(nights > 0 ? ", \(nights) night\(nights == 1 ? "" : "s")" : "")\(view.placeName.map { " · \($0)" } ?? "")")
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
@@ -724,13 +623,37 @@ private struct PieceLine: View {
 
 /// A trip's name, days and travelers: a new one (from a suggestion, its
 /// flights and stays come along) or one being changed.
+///
+/// A new one is made with Make Trip: it opens filled in, and backing out
+/// shouldn't make it. One being changed has no Save: what's changed is kept
+/// as the form goes (✕, a swipe down), with a name emptied or every traveler
+/// taken off going back to what it was.
 struct TripForm: View {
     @State var trip: Trip
     let isNew: Bool
     var made: (Trip) -> Void = { _ in }
+    /// The trip as it opened: what's kept is what differs from it.
+    private let original: Trip
     @Environment(CalendarStore.self) private var store
     @Environment(CalendarNav.self) private var nav
     @Environment(\.dismiss) private var dismiss
+
+    init(trip: Trip, isNew: Bool, made: @escaping (Trip) -> Void = { _ in }) {
+        _trip = State(initialValue: trip)
+        self.isNew = isNew
+        self.made = made
+        original = trip
+    }
+
+    /// What going keeps of a trip being changed. Nil: nothing to keep.
+    private var keeping: Trip? {
+        guard !isNew else { return nil }
+        var kept = trip
+        kept.name = kept.name.trimmingCharacters(in: .whitespaces)
+        if kept.name.isEmpty { kept.name = original.name }
+        if kept.travelers.isEmpty { kept.travelers = original.travelers }
+        return kept == original ? nil : kept
+    }
 
     var body: some View {
         let utc = CalendarRules.utc
@@ -740,6 +663,7 @@ struct TripForm: View {
                 Section {
                     TextField("Costa Rica, Manteca tournament…", text: $trip.name)
                         .font(.title3)
+                    TripIconRow(trip: $trip)
                 }
                 Section {
                     DatePicker("First day", selection: dayBinding(\.start), displayedComponents: .date)
@@ -782,15 +706,20 @@ struct TripForm: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                    Button(isNew ? "Cancel" : "Close", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isNew ? "Make Trip" : "Save", systemImage: "checkmark") { save(suggestion) }
-                        .disabled(trip.name.trimmingCharacters(in: .whitespaces).isEmpty || trip.travelers.isEmpty)
+                if isNew {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Make Trip", systemImage: "checkmark") { make(suggestion) }
+                            .disabled(trip.name.trimmingCharacters(in: .whitespaces).isEmpty || trip.travelers.isEmpty)
+                    }
                 }
             }
         }
         .presentationBackground { CalendarStyle.ground.opacity(0.82).background(.ultraThinMaterial) }
+        .onDisappear {
+            if let kept = keeping { store.updateTrip(kept) { nav.problem = $0 } }
+        }
     }
 
     private func dayBinding(_ key: WritableKeyPath<Trip, Day>) -> Binding<Date> {
@@ -804,18 +733,16 @@ struct TripForm: View {
         )
     }
 
-    private func save(_ suggestion: TripSuggestion?) {
+    private func make(_ suggestion: TripSuggestion?) {
         var saved = trip
         saved.name = saved.name.trimmingCharacters(in: .whitespaces)
         let report: (String) -> Void = { nav.problem = $0 }
-        if !isNew {
-            store.updateTrip(saved, report: report)
-        } else if var s = suggestion {
+        if var s = suggestion {
             s.name = saved.name
             s.start = saved.start
             s.end = saved.end
             s.travelers = saved.travelers
-            made(store.accept(s, report: report))
+            made(store.accept(s, icon: saved.icon, report: report))
         } else {
             saved.notes = nil
             store.createTrip(saved, report: report)
@@ -827,11 +754,32 @@ struct TripForm: View {
 
 /// A flight, stay or rental car: what it is, when and where, its
 /// confirmation code and the rest, who it's for, and whether it's booked.
+/// A new one is added with Add; one that's there has no Save, and keeps what
+/// was changed as the form goes (✕, a swipe down).
 struct PieceForm: View {
     @State var draft: PieceDraft
+    /// The piece as it opened: what's kept of one already there is what
+    /// differs from it.
+    private let original: TripPiece
+    /// Removed, or added: nothing more to keep as it goes.
+    @State private var done = false
     @Environment(CalendarStore.self) private var store
     @Environment(CalendarNav.self) private var nav
     @Environment(\.dismiss) private var dismiss
+
+    init(draft: PieceDraft) {
+        _draft = State(initialValue: draft)
+        original = draft.piece
+    }
+
+    /// The piece as it's saved: its name trimmed, and no leg on what isn't
+    /// travel.
+    private var tidied: TripPiece {
+        var saved = draft.piece
+        saved.title = saved.title.trimmingCharacters(in: .whitespaces)
+        if !saved.kind.isTravel { saved.leg = nil }
+        return saved
+    }
 
     var body: some View {
         let trip = store.board.trip(draft.piece.tripID)?.trip
@@ -907,6 +855,7 @@ struct PieceForm: View {
                 if !draft.isNew {
                     Section {
                         Button("Remove from the Trip", role: .destructive) {
+                            done = true
                             store.deletePiece(draft.piece) { nav.problem = $0 }
                             dismiss()
                         }
@@ -918,20 +867,25 @@ struct PieceForm: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                    Button(draft.isNew ? "Cancel" : "Close", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(draft.isNew ? "Add" : "Save", systemImage: "checkmark") {
-                        var saved = draft.piece
-                        saved.title = saved.title.trimmingCharacters(in: .whitespaces)
-                        if !saved.kind.isTravel { saved.leg = nil }
-                        store.savePiece(saved) { nav.problem = $0 }
-                        dismiss()
+                if draft.isNew {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Add", systemImage: "checkmark") {
+                            done = true
+                            store.savePiece(tidied) { nav.problem = $0 }
+                            dismiss()
+                        }
                     }
                 }
             }
         }
         .presentationBackground { CalendarStyle.ground.opacity(0.82).background(.ultraThinMaterial) }
+        .onDisappear {
+            guard !draft.isNew, !done else { return }
+            let kept = tidied
+            if kept != original { store.savePiece(kept) { nav.problem = $0 } }
+        }
     }
 
     /// A place, and the zone its times are in (an airport code sets it).

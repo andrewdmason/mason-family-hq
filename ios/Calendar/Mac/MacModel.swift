@@ -124,6 +124,9 @@ final class WindowState {
     /// Which drawing of the event the card hangs off: one event can be a card
     /// in one column and a line in another.
     var cardAnchor = ""
+    /// What the open card keeps as it's put away from outside (see
+    /// `EventCardMac.onPutAway`).
+    @ObservationIgnored var keepCard: (() -> Void)?
     /// A new event's block, while its card is open.
     var ghost: GridDrag?
     var drag: GridDrag?
@@ -146,15 +149,21 @@ final class WindowState {
     var editTrip: Trip?
     /// A trip whose delete, from its right-click menu, is being asked about.
     var deletingTrip: UUID?
+    /// A trip or event whose icon is being picked, from Change Icon….
+    var iconFor: IconSubject?
+    /// The School week open off the toolbar's School button.
+    var schoolWeek: SchoolWeekRequest?
 
-    /// A trip dialog is up: a new trip, a trip being edited, a piece, attaching.
-    var hasTripDialog: Bool { newTrip != nil || editTrip != nil || piece != nil || attaching != nil }
+    /// A trip dialog is up: a new trip, a trip being edited, a piece,
+    /// attaching, an icon being picked.
+    var hasTripDialog: Bool { newTrip != nil || editTrip != nil || piece != nil || attaching != nil || iconFor != nil }
 
     func closeTripDialog() {
         newTrip = nil
         editTrip = nil
         piece = nil
         attaching = nil
+        iconFor = nil
     }
 
     /// The trip whose card is open.
@@ -178,9 +187,18 @@ final class WindowState {
     /// `deleting`: with the card asking whether to delete it.
     func open(_ item: EventItem, anchor: String, in store: CalendarStore, deleting: Bool = false) {
         closeTripCard()
+        putAwayCard()
         peek = nil
         ghost = nil
         let opened = store.board.opened(item)
+        // A kid's school day (from a conflict in the sidebar): its week, with
+        // School open off the toolbar and that day picked out.
+        if opened.event.isSchool {
+            card = nil
+            day = opened.day
+            schoolWeek = SchoolWeekRequest(week: opened.day.weekStart(), day: opened.day)
+            return
+        }
         cardAnchor = anchor
         card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting)
     }
@@ -188,6 +206,7 @@ final class WindowState {
     /// A new event on `member`'s calendar, its card hanging off a block
     /// drawn where it will go.
     func compose(for member: String, on day: Day, from start: Int, to end: Int, reveal: Bool = false, in store: CalendarStore) {
+        putAwayCard()
         peek = nil
         if reveal { self.reveal = start / 60 }
         let calendar = store.board.calendar(on: day)
@@ -199,8 +218,16 @@ final class WindowState {
     }
 
     func closeCard() {
+        putAwayCard()
         card = nil
         ghost = nil
+    }
+
+    /// The open card told it's being put away, so it keeps what it still has.
+    private func putAwayCard() {
+        let keep = keepCard
+        keepCard = nil
+        keep?()
     }
 
     func report(_ problem: String) {
@@ -260,6 +287,9 @@ final class AppletState {
     var shownWeek = Day.today()
     var monthOpen = false
     var card: CardRequest?
+    /// What the open card keeps as it's put away from outside (see
+    /// `EventCardMac.onPutAway`).
+    @ObservationIgnored var keepCard: (() -> Void)?
     /// The open card has a question to ask before it can be put away (a
     /// repeating event changed). Otherwise putting it away keeps its changes.
     var cardAsks = false
@@ -278,8 +308,17 @@ final class AppletState {
         chosen = nil
         shownWeek = .today()
         monthOpen = false
-        card = nil
+        showCard(nil)
         cardAsks = false
+    }
+
+    /// Another card in the open one's place, or none: the open one keeps
+    /// what it still has first.
+    func showCard(_ request: CardRequest?) {
+        let keep = keepCard
+        keepCard = nil
+        keep?()
+        card = request
     }
 
     /// The day before or after the one the strip has picked.
@@ -312,6 +351,9 @@ final class AppModel {
     let session = Session.shared
     let window = WindowState()
     let applet = AppletState()
+    /// A newer build published with scripts/release-mac.sh Calendar: offered
+    /// in the applet, swapped in on a click.
+    let update = MacUpdate(name: "Family Calendar", slug: "calendar")
 
     /// What the app delegate does for the views.
     @ObservationIgnored var showWindow: () -> Void = {}
@@ -331,6 +373,7 @@ final class AppModel {
     @ObservationIgnored private var lastUser: UUID?
     @ObservationIgnored private var lastSync = Date.distantPast
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var updateTimer: Timer?
 
     init() {
         store = CalendarStore.isDemoLaunch ? CalendarStore(demo: DemoCalendar.make()) : CalendarStore()
@@ -369,10 +412,24 @@ final class AppModel {
     func start() {
         guard !store.isDemo else { return }
         followSession()
+        MacUpdate.clearOldCopies()
+        // Quit hides the window and keeps the menubar item; an update has to go.
+        update.quit = { [weak self] in self?.quitCompletely() }
+        // It may run for weeks without being opened: look for a new build
+        // now and then, as well as each time the applet opens.
+        checkForUpdate()
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkForUpdate() }
+        }
         // The menubar item is up all day: keep what it shows fresh.
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.store.refresh() }
         }
+    }
+
+    func checkForUpdate() {
+        guard !store.isDemo else { return }
+        Task { await update.check() }
     }
 
     private func followSession() {

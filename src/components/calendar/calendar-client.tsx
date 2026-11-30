@@ -69,6 +69,13 @@ import {
   type PlannedDriveBlock,
 } from "@/lib/calendar/drive-window";
 import type { LogisticsHints } from "@/lib/calendar/queries";
+import {
+  familyWeekday,
+  sameDuty,
+  weekdayName,
+  weeklyDutiesByEvent,
+  type WeeklyDuty,
+} from "@/lib/calendar/duty-weekly";
 import type {
   CalendarEvent,
   CalendarMember,
@@ -85,6 +92,7 @@ import type { DutyChip, EventDisplay, EventDutyChips } from "./event-card";
 import {
   changeEventOwner,
   setEventDuty,
+  setEventWeeklyDuty,
   setEventGoing,
   setEventOwnerGoing,
   updateManualEvent,
@@ -111,6 +119,7 @@ export function CalendarClient({
   events,
   goingByEvent,
   dutiesByEvent,
+  weeklyDuties,
   logistics,
   conflictKeeps,
   canManage,
@@ -121,6 +130,7 @@ export function CalendarClient({
   events: CalendarEvent[];
   goingByEvent: Record<string, string[]>;
   dutiesByEvent: Record<string, EventDuties>;
+  weeklyDuties: WeeklyDuty[];
   logistics: LogisticsHints;
   conflictKeeps: ConflictKeep[];
   canManage: boolean;
@@ -244,6 +254,23 @@ export function CalendarClient({
     if (ngChanged) setNotGoingOverrides(ngNext);
   }
 
+  // Weekly drop-offs and pick-ups on repeating events (duty-weekly.ts). A
+  // weekly tap shows at once through the override until the refresh brings
+  // the server's list, which then replaces it.
+  const [weeklyOverride, setWeeklyOverride] = useState<WeeklyDuty[] | null>(
+    null,
+  );
+  const [weeklyFor, setWeeklyFor] = useState(weeklyDuties);
+  if (weeklyFor !== weeklyDuties) {
+    setWeeklyFor(weeklyDuties);
+    setWeeklyOverride(null);
+  }
+  const weekly = weeklyOverride ?? weeklyDuties;
+  const weeklyByEvent = useMemo(
+    () => weeklyDutiesByEvent(events, weekly, logistics.timeZone),
+    [events, weekly, logistics.timeZone],
+  );
+
   const dutiesFor = useCallback(
     (eventId: string): EventDuties => {
       const merged: EventDuties = { ...(dutiesByEvent[eventId] ?? {}) };
@@ -257,9 +284,17 @@ export function CalendarClient({
           }
         }
       }
+      // A day with nothing of its own follows its weekly choice (rows are
+      // only filled in a couple of weeks ahead; a cleared day goes back to it).
+      const w = weeklyByEvent[eventId];
+      if (w) {
+        for (const duty of ["dropoff", "pickup"] as const) {
+          if (!merged[duty] && w[duty]) merged[duty] = w[duty];
+        }
+      }
       return merged;
     },
-    [dutiesByEvent, dutyOverrides],
+    [dutiesByEvent, dutyOverrides, weeklyByEvent],
   );
 
   // Clicks are non-blocking, so several writes for the same duty can be in
@@ -346,6 +381,66 @@ export function CalendarClient({
       if (dutySeq.current[key] === seq) {
         set(before); // revert — still the latest click for this duty
       }
+      throw new Error(res.error);
+    }
+    if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => router.refresh(), 4000);
+  }
+
+  // Make (or, with null, stop) the weekly drop-off / pick-up for this day's
+  // weekday. Days following the old weekly choice follow the new one at once;
+  // days set on their own keep it. The server knows exactly which rows it
+  // filled; the refresh replaces this guess.
+  async function setWeeklyDuty(
+    event: CalendarEvent,
+    duty: "dropoff" | "pickup",
+    state: EventDuty | null,
+  ): Promise<void> {
+    const series = event.google_recurring_event_id;
+    if (!series || !event.member_email) return;
+    const tz = logistics.timeZone;
+    const weekday = familyWeekday(event.start_time, tz);
+    const old = weeklyByEvent[event.id]?.[duty];
+    const days = events.filter(
+      (e) =>
+        e.google_recurring_event_id === series &&
+        e.member_email === event.member_email &&
+        familyWeekday(e.start_time, tz) === weekday,
+    );
+    const beforeWeekly = weekly;
+    const beforeOverrides = dutyOverrides;
+    const nextWeekly = weekly.filter(
+      (w) => !(w.seriesId === series && w.weekday === weekday && w.duty === duty),
+    );
+    if (state) {
+      nextWeekly.push({
+        seriesId: series,
+        memberEmail: event.member_email,
+        weekday,
+        duty,
+        assignee: state.assignee,
+        isNa: state.isNa,
+        caregiver: state.caregiver,
+      });
+    }
+    setWeeklyOverride(nextWeekly);
+    setDutyOverrides((prev) => {
+      const next = { ...prev };
+      for (const e of days) {
+        const own = dutiesFor(e.id)[duty];
+        const follows = (state && e.id === event.id) || (old && sameDuty(own, old));
+        if (follows) next[e.id] = { ...(next[e.id] ?? {}), [duty]: null };
+      }
+      return next;
+    });
+    const res = await setEventWeeklyDuty(event.id, duty, state).catch(
+      (err: unknown) => ({
+        error: err instanceof Error ? err.message : "Couldn't save.",
+      }),
+    );
+    if ("error" in res) {
+      setWeeklyOverride(beforeWeekly === weeklyDuties ? null : beforeWeekly);
+      setDutyOverrides(beforeOverrides);
       throw new Error(res.error);
     }
     if (refreshTimer.current) clearTimeout(refreshTimer.current);
@@ -1521,6 +1616,20 @@ export function CalendarClient({
           kidEmails.has(panelEvent.member_email)
         }
         onSetDuty={setDuty}
+        weekly={
+          panelEvent &&
+          panelEvent.google_recurring_event_id &&
+          !panelEvent.all_day &&
+          !panelEvent.drive_source_event_id
+            ? {
+                day: weekdayName(
+                  familyWeekday(panelEvent.start_time, logistics.timeZone),
+                ),
+                duties: weeklyByEvent[panelEvent.id] ?? {},
+                onSet: (duty, state) => setWeeklyDuty(panelEvent, duty, state),
+              }
+            : null
+        }
       />
     </div>
   );

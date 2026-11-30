@@ -146,6 +146,8 @@ enum CalendarRules {
 
     static let caregivers = ["Marina", "Elias"]
     static let caregiverColor = "#64748b"
+    /// School's drive blocks: one run for all the kids, so no one kid's colour.
+    static let schoolColor = "#0f766e"
     static let familyColor = "#8a8a80"
 
     // MARK: Days
@@ -376,6 +378,13 @@ enum CalendarRules {
     /// The clock the family keeps at home: the website's FAMILY_TZ
     /// (src/lib/calendar/drive-time.ts). Days in it go unmarked.
     static let familyZone = TimeZone(identifier: "America/Los_Angeles")!
+
+    /// A calendar on the family's clock.
+    static var familyCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = familyZone
+        return calendar
+    }
 
     /// "Costa Rica", from "America/Costa_Rica".
     static func zonePlace(_ zone: TimeZone) -> String {

@@ -6,15 +6,20 @@ extension Board {
     /// takes its new times, title and day, a deleted one goes, and a new one
     /// (or one put back) comes in. What depends on the rest of the calendar
     /// (conflicts, which rows are one event, days away, suggestions) stays
-    /// as it was until `Board.build` catches up, a moment later.
+    /// as it was until `Board.build` catches up, a moment later. Who's going
+    /// along follows `going` where it changed from `wasGoing`, so an event
+    /// moved to someone else's calendar shows its new faces at once.
     mutating func patch(
-        events: [CalEvent], going: [UUID: [String]], me: String?, in calendar: Calendar = .current
+        events: [CalEvent], going: [UUID: [String]], wasGoing: [UUID: [String]] = [:], me: String?,
+        in calendar: Calendar = .current
     ) {
         let was = rows
         let now = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         rows = now
         let colors = Dictionary(members.map { ($0.email, $0.color) }, uniquingKeysWith: { a, _ in a })
+        let order = Dictionary(members.enumerated().map { ($1.email, $0) }, uniquingKeysWith: { a, _ in a })
         func color(_ e: CalEvent) -> String {
+            if let source = e.driveSourceEventID, now[source]?.isSchool == true { return CalendarRules.schoolColor }
             let owner = e.driveSourceEventID.flatMap { now[$0]?.memberEmail } ?? e.memberEmail
             return colors[owner] ?? CalendarRules.hashColor(owner)
         }
@@ -34,6 +39,15 @@ extension Board {
                 continue
             }
             if row != item.event {
+                let left = Set(wasGoing[item.id] ?? []).subtracting(going[item.id] ?? [])
+                let joined = (going[item.id] ?? []).filter { !(wasGoing[item.id] ?? []).contains($0) }
+                if row.memberEmail != item.event.memberEmail || !left.isEmpty || !joined.isEmpty {
+                    var people = item.attendees.filter { !left.contains($0) }
+                    for email in joined where !people.contains(email) { people.append(email) }
+                    item.attendees = people
+                        .filter { $0 != row.memberEmail && order[$0] != nil }
+                        .sorted { (order[$0] ?? 0) < (order[$1] ?? 0) }
+                }
                 item.event = row
                 item.zone = zone(row)
                 item.day = day(row, item.zone)
@@ -43,7 +57,6 @@ extension Board {
             kept.append(item)
         }
 
-        let order = Dictionary(members.enumerated().map { ($1.email, $0) }, uniquingKeysWith: { a, _ in a })
         for row in events where was[row.id] == nil {
             let source = row.sourceID.flatMap { sources[$0] }
             let owned = sources.values.filter { $0.isActive && $0.memberEmail == row.memberEmail }.count
@@ -72,6 +85,6 @@ extension Board {
             if sa != sb { return sa < sb }
             return a.event.title < b.event.title
         }
-        byDay = Dictionary(grouping: items, by: \.day)
+        byDay = Board.days(items)
     }
 }

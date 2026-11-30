@@ -1,3 +1,4 @@
+import MasonKit
 import SwiftUI
 
 /// What the menubar panel holds: the applet at the right, under the menubar
@@ -11,11 +12,21 @@ struct AppletRoot: View {
         GeometryReader { geo in
             let room = geo.size.height - AppletController.margin * 2
             HStack(alignment: .top, spacing: AppletController.gap) {
-                if let card = state.card, model.ready {
+                if let card = state.card, model.ready, let school = model.store.schoolDrive(card.itemID) {
+                    // A school day's drive block: its School week.
+                    SchoolWeekCard(
+                        request: SchoolWeekRequest(week: school.day.day.weekStart(), day: school.day.day, duty: school.duty),
+                        report: { state.report($0) }
+                    )
+                        .frame(width: AppletController.cardWidth)
+                        .paperGlass()
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else if let card = state.card, model.ready {
                     EventCardMac(
                         request: card, me: model.me, maxHeight: room, escapes: state.escapes, leaves: state.leaves,
                         report: { state.report($0) }, close: { state.card = nil },
-                        added: { show($0) }, asksFirst: { state.cardAsks = $0 }
+                        added: { show($0) }, asksFirst: { state.cardAsks = $0 },
+                        onPutAway: { state.keepCard = $0 }
                     )
                     .id(card.id)
                     .frame(width: AppletController.cardWidth)
@@ -135,7 +146,7 @@ struct AppletView: View {
     /// The event as read, opened as a card to finish by hand.
     private func details(_ entry: QuickEntry) {
         guard let me = model.me else { return }
-        state.card = CardRequest(itemID: nil, draft: entry.draft(me: me))
+        state.showCard(CardRequest(itemID: nil, draft: entry.draft(me: me)))
         state.line = ""
     }
 
@@ -230,7 +241,7 @@ struct AppletView: View {
         return EventMenuActions(
             open: { item, deleting in
                 let opened = store.board.opened(item)
-                state.card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting)
+                state.showCard(CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting))
             },
             report: { state.report($0) },
             showTrip: { id in
@@ -248,7 +259,7 @@ struct AppletView: View {
             Button("New Event on \(MacStyle.shortDate(day))", systemImage: "plus") {
                 let times = CalendarRules.newEventTimes(on: day, now: Clock.now(), in: store.board.calendar(on: day))
                 state.pick(day)
-                state.card = CardRequest(itemID: nil, draft: CardDraft(event: EventDraft(memberEmail: me, start: times.start, end: times.end)))
+                state.showCard(CardRequest(itemID: nil, draft: CardDraft(event: EventDraft(memberEmail: me, start: times.start, end: times.end))))
             }
         }
         if let copied = model.copied {
@@ -278,7 +289,7 @@ struct AppletView: View {
         } else if state.cardAsks {
             state.leaves += 1
         } else {
-            state.card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened))
+            state.showCard(CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened)))
         }
     }
 
@@ -314,6 +325,7 @@ struct AppletView: View {
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
+                UpdateCapsule()
                 Spacer()
                 if store.offline {
                     Image(systemName: "wifi.slash")
@@ -326,6 +338,10 @@ struct AppletView: View {
                     Button("Refresh") { Task { await model.sync(force: true) } }
                     Divider()
                     Toggle("Show Time Between Events", isOn: Binding(get: { model.prefs.gaps }, set: { model.prefs.gaps = $0 }))
+                    if model.update.phase.isAvailable {
+                        Divider()
+                        Button("Update Family Calendar") { Task { await model.update.install() } }
+                    }
                     Divider()
                     Button("Quit Calendar Completely") { model.quitCompletely() }
                 } label: {
@@ -345,6 +361,41 @@ struct AppletView: View {
         .padding(.top, 8)
         .padding(.bottom, 12)
         .animation(.snappy, value: state.problem)
+    }
+}
+
+/// Beside Open Calendar when a newer build is out: one click updates, and
+/// the app reopens as the new one.
+private struct UpdateCapsule: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        switch model.update.phase {
+        case .none:
+            EmptyView()
+        case .available:
+            Button { Task { await model.update.install() } } label: {
+                Label("Update", systemImage: "arrow.down.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.tint(CalendarStyle.olive).interactive(), in: .capsule)
+            .help("A new version of Family Calendar is ready. It reopens by itself; your settings stay.")
+        case .installing:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Updating…").font(.footnote).foregroundStyle(.secondary)
+            }
+        case .failed(let message):
+            Label("Didn't update", systemImage: "exclamationmark.circle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .help(message)
+        }
     }
 }
 

@@ -2,9 +2,10 @@ import MasonKit
 import SwiftUI
 
 // Tuttles on the Mac: the kids' homework tutor at a desk. The same chats,
-// study sets and classes as the iPhone (Shared/), in one window: a sidebar
-// where the phone has its slide-out menu, and the chat beside it. There's no
-// camera or voice here; homework is dragged, pasted or picked in.
+// study sets, classes, Vocab, Math and house as the iPhone (Shared/), in one
+// window: a sidebar where the phone has its slide-out menu, and the chat
+// beside it. There's no camera or voice here; homework is dragged, pasted or
+// picked in.
 
 @main
 struct TuttlesMacApp: App {
@@ -32,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         #if DEBUG
+        DebugRender.start()
         DebugSnapshot.start()
         #endif
     }
@@ -100,6 +102,9 @@ struct MacShell: View {
     @State private var root: Route = MacShell.launch.root
     @State private var path: [Route] = MacShell.launch.path
     @State private var showingMemory = false
+    /// The sidebar, and whether it's out: a Math run has the whole window (SideMenuState.running).
+    @State private var menu = SideMenuState(isOpen: true)
+    @State private var columns = NavigationSplitViewVisibility.all
 
     /// A new chat, or with `--demo --open=<n>`, the nth canned one.
     private static var launch: (root: Route, path: [Route]) {
@@ -110,12 +115,15 @@ struct MacShell: View {
         if CommandLine.arguments.contains("--study") { return (.study, []) }
         if CommandLine.arguments.contains("--classes") { return (.classes, []) }
         // `--mine`: a parent's own, rather than the kids'.
-        if CommandLine.arguments.contains("--vocab") { return (CommandLine.arguments.contains("--mine") ? .myVocab : .vocab, []) }
+        let mine = CommandLine.arguments.contains("--mine")
+        if CommandLine.arguments.contains("--vocab") { return (mine ? .myVocab : .vocab, []) }
+        if CommandLine.arguments.contains("--math") { return (mine ? .myMath : .math, []) }
+        if CommandLine.arguments.contains("--house") { return (mine ? .myHouse : .house, []) }
         return (.chat(UUID(), isNew: true), [])
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             MacSidebar(current: root, showingMemory: $showingMemory) { open($0) }
                 .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 360)
         } detail: {
@@ -126,6 +134,10 @@ struct MacShell: View {
             }
             .environment(\.navigate, TuttlesNavigate { path.append($0) })
         }
+        .environment(menu)
+        .onChange(of: menu.running) { _, running in
+            withAnimation(.snappy(duration: 0.3)) { columns = running ? .detailOnly : .all }
+        }
         .sheet(isPresented: $showingMemory) {
             MemorySheet(memory: store.classes?.memory, name: store.classes?.student.name ?? "")
                 .frame(minWidth: 460, minHeight: 420)
@@ -135,8 +147,11 @@ struct MacShell: View {
             open(store.asParent ? .dashboard : .chat(UUID(), isNew: true))
         }
         .onAppear {
-            // The kids' Vocab is on the dashboard for a parent, not a place of its own.
-            if store.asParent, ![Route.dashboard, .week, .myVocab].contains(root) { root = .dashboard; path = [] }
+            if store.asParent, ![Route.dashboard, .week, .myVocab, .myMath, .myHouse].contains(root) {
+                // For a parent the kids' Vocab and Math are on the dashboard, and their houses a page off it (`--house`).
+                path = root == .house ? [.house] : []
+                root = .dashboard
+            }
             store.play(own: root.isMine)
         }
         .onReceive(NotificationCenter.default.publisher(for: .newChat)) { _ in
@@ -173,10 +188,9 @@ struct MacShell: View {
         case .vocabProgress:
             VocabProgressView()
         case .math, .myMath:
-            // The game is the iPhone's.
-            ContentUnavailableView("Math is on the iPhone", systemImage: "figure.run")
+            MathHomeView()
         case .house, .myHouse:
-            ContentUnavailableView("The house is on the iPhone", systemImage: "house")
+            HouseHomeView()
         case .dashboard:
             ParentDashboardView().macPage()
         }

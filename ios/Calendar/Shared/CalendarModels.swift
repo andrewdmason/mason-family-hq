@@ -89,8 +89,15 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
     /// found by the database wherever it was written: Google's conference
     /// field, the location or the notes. Only ever read.
     var joinURL: String?
+    /// Set on a kid's school day (School, 00237): which school, and which
+    /// day ("2026-12-02"). No view draws these; see `School`.
+    var schoolID: UUID?
+    var schoolDay: String?
+    /// The day's times were changed by hand, not the school's hours.
+    var schoolTimesOwn = false
 
     var isDrive: Bool { driveSourceEventID != nil }
+    var isSchool: Bool { schoolID != nil }
 
     init(
         id: UUID = UUID(), memberEmail: String, sourceID: UUID? = nil, title: String, notes: String? = nil,
@@ -100,7 +107,8 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
         teamsnapRsvp: TeamsnapRsvp? = nil, rrule: String? = nil, recurringEventID: String? = nil,
         guests: [GoogleGuest]? = nil, dismissed: Bool = false, ownerNotGoing: Bool = false,
         driveSourceEventID: UUID? = nil, driveDuty: DutyKind? = nil, driveMinutes: Int? = nil,
-        locationZone: String? = nil, joinURL: String? = nil
+        locationZone: String? = nil, joinURL: String? = nil,
+        schoolID: UUID? = nil, schoolDay: String? = nil, schoolTimesOwn: Bool = false
     ) {
         self.id = id
         self.memberEmail = memberEmail
@@ -129,10 +137,13 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
         self.driveMinutes = driveMinutes
         self.locationZone = locationZone
         self.joinURL = joinURL
+        self.schoolID = schoolID
+        self.schoolDay = schoolDay
+        self.schoolTimesOwn = schoolTimesOwn
     }
 
     static let columns =
-        "id, member_email, calendar_source_id, title, description, location, start_time, end_time, all_day, source_type, external_id, google_event_id, organizer_email, teamsnap_opponent, teamsnap_arrival_time, teamsnap_is_game, teamsnap_rsvp, rrule, google_recurring_event_id, google_attendees, dismissed, owner_not_going, drive_source_event_id, drive_duty, drive_minutes, location_time_zone, join_url"
+        "id, member_email, calendar_source_id, title, description, location, start_time, end_time, all_day, source_type, external_id, google_event_id, organizer_email, teamsnap_opponent, teamsnap_arrival_time, teamsnap_is_game, teamsnap_rsvp, rrule, google_recurring_event_id, google_attendees, dismissed, owner_not_going, drive_source_event_id, drive_duty, drive_minutes, location_time_zone, join_url, school_id, school_day, school_times_own"
 
     enum CodingKeys: String, CodingKey {
         case id, title, location, rrule, dismissed
@@ -158,6 +169,9 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
         case driveMinutes = "drive_minutes"
         case locationZone = "location_time_zone"
         case joinURL = "join_url"
+        case schoolID = "school_id"
+        case schoolDay = "school_day"
+        case schoolTimesOwn = "school_times_own"
     }
 
     init(from decoder: Decoder) throws {
@@ -189,6 +203,9 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
         driveMinutes = try c.decodeIfPresent(Int.self, forKey: .driveMinutes)
         locationZone = try c.decodeIfPresent(String.self, forKey: .locationZone)
         joinURL = try c.decodeIfPresent(String.self, forKey: .joinURL)
+        schoolID = try c.decodeIfPresent(UUID.self, forKey: .schoolID)
+        schoolDay = try c.decodeIfPresent(String.self, forKey: .schoolDay)
+        schoolTimesOwn = try c.decodeIfPresent(Bool.self, forKey: .schoolTimesOwn) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -220,6 +237,9 @@ struct CalEvent: Identifiable, Hashable, Codable, Sendable {
         try c.encodeIfPresent(driveMinutes, forKey: .driveMinutes)
         try c.encodeIfPresent(locationZone, forKey: .locationZone)
         try c.encodeIfPresent(joinURL, forKey: .joinURL)
+        try c.encodeIfPresent(schoolID, forKey: .schoolID)
+        try c.encodeIfPresent(schoolDay, forKey: .schoolDay)
+        try c.encode(schoolTimesOwn, forKey: .schoolTimesOwn)
     }
 }
 
@@ -421,8 +441,14 @@ struct CalendarSnapshot: Codable, Sendable {
     var events: [CalEvent] = []
     /// Event id → the members marked going.
     var going: [UUID: [String]] = [:]
-    /// Event id → its drop-off and pick-up, where set.
+    /// Event id → its drop-off and pick-up, where the day has a row of its
+    /// own. A day of a repeating event without one follows `weekly`; see
+    /// `shownDuties`.
     var duties: [UUID: [DutyKind: DutyState]] = [:]
+    /// The weekly drop-offs and pick-ups on repeating events.
+    var weekly: [WeeklyDuty] = []
+    /// School's settings (Settings → School).
+    var schools: [School] = []
     var logistics = Logistics()
     /// What the signed-in member has hidden from their own view.
     var hides: [EventHide] = []
@@ -434,10 +460,19 @@ struct CalendarSnapshot: Codable, Sendable {
     var keeps: [ConflictKeep] = []
     /// What the signed-in member has starred, and said about trips.
     var stars: [EventStar] = []
+    /// The icons picked for events, the family's: the event's name (as a
+    /// star names it) → the icon's id.
+    var eventIcons: [String: String] = [:]
     var fetchedAt: Date?
 }
 
 extension CalendarSnapshot {
+    /// Every event's drop-off and pick-up as they show: its own, else the
+    /// weekly choice for its weekday.
+    var shownDuties: [UUID: [DutyKind: DutyState]] {
+        Schools.shown(WeeklyDuties.shown(duties, events: events, weekly: weekly), events: events, schools: schools)
+    }
+
     /// A copy saved before a field existed still opens, with that field empty.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -447,12 +482,15 @@ extension CalendarSnapshot {
         events = try c.decodeIfPresent([CalEvent].self, forKey: .events) ?? []
         going = try c.decodeIfPresent([UUID: [String]].self, forKey: .going) ?? [:]
         duties = try c.decodeIfPresent([UUID: [DutyKind: DutyState]].self, forKey: .duties) ?? [:]
+        weekly = (try? c.decodeIfPresent([WeeklyDuty].self, forKey: .weekly)) ?? []
+        schools = (try? c.decodeIfPresent([School].self, forKey: .schools)) ?? []
         logistics = try c.decodeIfPresent(Logistics.self, forKey: .logistics) ?? Logistics()
         hides = try c.decodeIfPresent([EventHide].self, forKey: .hides) ?? []
         trips = (try? c.decodeIfPresent([Trip].self, forKey: .trips)) ?? []
         tripDismissals = (try? c.decodeIfPresent([String].self, forKey: .tripDismissals)) ?? []
         keeps = (try? c.decodeIfPresent([ConflictKeep].self, forKey: .keeps)) ?? []
         stars = (try? c.decodeIfPresent([EventStar].self, forKey: .stars)) ?? []
+        eventIcons = (try? c.decodeIfPresent([String: String].self, forKey: .eventIcons)) ?? [:]
         fetchedAt = try c.decodeIfPresent(Date.self, forKey: .fetchedAt)
     }
 }

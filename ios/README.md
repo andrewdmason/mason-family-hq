@@ -201,7 +201,7 @@ are in `src/lib/tuttles/prompt.ts`.
 
 ### Math (iPhone only)
 
-`Tuttles/iPhone/Math`: ISEE math practice as an endless runner in the manner of
+`Tuttles/Shared/Math`: ISEE math practice as an endless runner in the manner of
 Subway Surfers. The kid runs through the school, a teacher behind throwing math
 problems into the way; anything hit means a question against the clock, right
 to break free, wrong and the run is over. A miss is taught on a screen of
@@ -237,7 +237,7 @@ written by `scripts/math/teach.mts`; without one, the bank's explanation.
   `--math-lower` uses the Lower Level bank, and
   `--math-figures middle 12` shows six of that level's figures from the 13th.
 
-`Tuttles/iPhone/House`: what Vocab and Math are played for. Each kid has a
+`Tuttles/Shared/House`: what Vocab and Math are played for. Each kid has a
 house on a street the two share: rooms bought with coins (two with gems), and
 in each room fixed spots, each with its own things to choose between.
 
@@ -474,19 +474,42 @@ the clipboard) or the + beside the message box.
   menu at the foot of the sidebar, as on the phone.
 - Return sends and Shift-Return starts a new line; ⌘N is a new chat. In a
   quiz, with nothing typed, 1 to 4 pick an answer.
+- Vocab, Math and the house are the phone's own (`Shared/Math`, `Shared/House`,
+  drawn through `Shared/GamePlatform.swift`, which gives the UIKit calls they
+  were written with to AppKit on the Mac). A Math run takes the whole window,
+  the sidebar sliding away until it's over, with the menus and cards in a
+  column down the middle: the arrows or W A S D (or a sweep of two fingers on
+  the trackpad, or a drag) are the swipes, Space jumps, 1 to 4 or A to D
+  answer, Return goes on and Esc pauses. In the town a drag or two fingers
+  move it, a pinch or the mouse's wheel brings it closer, and turning two
+  fingers or a right-drag turns it; doing up a room is a panel down the
+  window's right, so the room stays in view and can still be clicked.
+- A kid plays on the phone and the Mac both, so the house is never one copy
+  over another: each device keeps what it did since it last got through
+  (`HouseOp`), and when the website's house has moved on meanwhile it does it
+  all again on top of that one (`HouseStore.sync`), each thing checked as it
+  was the first time (a key paid once, coins spent once). Math's saved
+  wallet is put together the same way (`MathStore.Wallet.merged`), and the
+  day's 20 questions count what was answered on both (the website's
+  `today`).
 - The look is Liquid Glass on a mesh of the icon's red and warm paper
   (`MacStyle.swift`): the sidebar, the message box, the student's bubbles and
   the cards are glass; the tutor's replies sit straight on the backdrop, down
   a column in the middle, a size up from the Mac's usual text.
 - Sign-in is each login's own (kept in a file in that account, see
   `MasonKit/Session.swift`), so one copy in Applications serves everyone.
-- `scripts/release-mac.sh` signs a build with the family Developer ID, has
+- `scripts/release-mac.sh Tuttles` signs a build with the family Developer ID, has
   Apple notarize it, and publishes it to family.mason.io/install/tuttles
   (`app-builds/tuttles-mac/latest.json`). Installed copies show an
   **Update Tuttles** button in the sidebar when there's a newer one
-  (`MacUpdate.swift`): it downloads the build, checks it's signed by the
-  family account and newer, swaps it in and reopens. Its one-time setup (the
-  certificate and the notarization sign-in) is at the top of the script.
+  (`MacUpdateButton.swift`, over MasonKit's `MacUpdate`): it downloads the
+  build, checks it's signed by the family account and newer, swaps it in and
+  reopens. Its one-time setup (the certificate and the notarization sign-in)
+  is at the top of the script.
+- For seeing the games at a Mac window's shape with someone at the Mac (debug
+  builds): `--render-run=<file.png>` and `--render-town=<file.png>`, with
+  `--render-size=1440x900` and `--render-at=<seconds>`, draw the scene
+  straight into a picture with no window and quit (`DebugRender.swift`).
 - For trying it out (debug builds): `--demo` runs on canned chats with no
   sign-in; `--open=<n>`, `--class=<id>`, `--study` and `--classes` open
   somewhere; `--dark` is the dark look; `-tuttles.viewer.demo parent` is the
@@ -638,8 +661,21 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
     ("Costa Rica · Day 4 of 7", tonight's bed, "4 to book"). A tap opens the
     trip's page. The trip's days carry a short olive bar under their date.
     On a day the calendar suggests a trip for, the band offers it.
-  - **The suitcase** in the top bar lists trips to come and the ones
-    suggested, with + for a new one.
+  - **The star** in the top bar opens Starred (`iPhone/StarredPage.swift`),
+    the Mac sidebar's list on the phone: the events you've starred and the
+    trips you're going on, however far ahead, each with its icon, its date
+    and a countdown, the face of whoever's it is on someone else's event and
+    what's left to book on a trip. A tap on an event goes to its day with
+    its card open, on a trip opens its page; a tap on the icon picks
+    another; a swipe unstars. The suggested trips are listed under it, and
+    + makes a new trip.
+  - **Starring** on the phone: Star in an event's long-press menu (then
+    Change Icon…), the star at the top right of its card (a new event is
+    starred when it's added), or the star on a trip's page. A starred event
+    has a small star before its title in Day, Schedule and the peek.
+  - **Icons** are the Mac's (the Mac section below): the trip's page has its
+    icon by its name (a tap picks another), its form an Icon row, and its
+    band the icon in place of the suitcase.
   - **A trip's page.**
     - What's still to book, each with *Sort Out*: attach an event from the
       calendar, add a flight or stay, *We're Driving*, *Staying with Family*,
@@ -849,11 +885,11 @@ is whoever signs in.
 - **Starred** (`SidebarStarred.swift`, rules in `Shared/Stars.swift`). The
   big days you've flagged (a recital, the ISEE test), listed at the bottom
   of the sidebar with the trips you're going on, however far ahead, each
-  with its date and a countdown ("in 8 days", "in 3 weeks"). A row has a
-  star for your own event, the face of whoever's it is for someone else's,
-  and a suitcase and what's still to book for a trip. A click goes to its
-  day with its card open off the row. An event leaves once it's over; a
-  trip once its last day is.
+  with its date and a countdown ("in 8 days", "in 3 weeks"). A row has its
+  icon, and on the right the face of whoever's it is for someone else's
+  event, or what's still to book for a trip. A click goes to its day with
+  its card open off the row. An event leaves once it's over; a trip once
+  its last day is.
   - **Starring.** Right-click any event you can see, the kids' included, and
     choose Star; or the star in an event's card (⇧⌘L with it open), which
     on a new event stars it when it's added; or `*` (or "starred") in the
@@ -868,7 +904,22 @@ is whoever signs in.
     00234), written straight to Supabase as hides are. An event's star is
     under its Google id (one occurrence of a repeating event has its own),
     else its row's id; one made with a new event moves onto the Google id
-    once there is one. The iPhone reads them but doesn't show them yet.
+    once there is one. The iPhone has them too (its Starred list, above).
+  - **Icons** (`IconPicker.swift`, the list and the guessing in
+    `Shared/Icons.swift`). About 130 SF Symbols in 8 groups, drawn in olive.
+    Nobody has to pick one: an icon is guessed from the title by whole words
+    ("Big Sky Skiing" skis, "Kona Village / Spring Break" a beach umbrella,
+    "Andrew's Recital" a music note), a word that says what it is beating a
+    generic one ("Flight to Maui" is the beach), a trip's only from Travel
+    and Outdoors. With no guess it's the star or the suitcase. To pick one:
+    click a row's icon, Change Icon… in a starred event's or a trip's
+    right-click menu, or the Icon well in New and Edit Trip; the picker's
+    search takes plain words ("ski", "bday"), and Use Guess goes back. A
+    trip's band shows its icon too; cards and the applet keep the plain star.
+    Icons are the family's, not each member's: `calendar_trips.icon` and
+    `calendar_event_icons` (migration 00235), stored by the list's ids. An
+    event's is on that one occurrence and moves onto the Google id as a star
+    does. The iPhone has them on its Starred list, trip pages and bands.
 - **People from outside the family** (`GuestViews.swift`, rules in
   `Shared/CalendarRules.swift`, the website's in `src/lib/calendar/guest-list.ts`
   and `guests.ts`). On one of the family's own events (theirs on Google, or a
@@ -898,7 +949,15 @@ is whoever signs in.
   what floats over it (the toolbar, the applet, the card, the peek).
 - Not here yet: search, weather, alerts before events, a Schedule list in the
   window (the applet is one), and the team's availability roster.
-- `scripts/install-calendar-mac.sh` builds it and puts it in Applications.
+- To put it on another Mac (Jenny's): `scripts/release-mac.sh Calendar` signs
+  a build with the family Developer ID, has Apple notarize it, and publishes
+  it to family.mason.io/install/calendar (`app-builds/calendar-mac/latest.json`);
+  that page's Mac download is dragged into Applications. Installed copies check
+  for a newer build at launch, hourly and each time the applet opens, and show
+  an **Update** button beside Open Calendar (and in the gear menu): MasonKit's
+  `MacUpdate` swaps it in and reopens, as Tuttles does.
+- `scripts/install-calendar-mac.sh` builds it here and puts it in Applications
+  (signed for this Mac only; a published build is offered over it as an update).
   CI builds it (`.github/workflows/ios.yml`); its rules are tested with the
   phone's (`Calendar/Tests/QuickEntryTests.swift`).
 - For trying it out: `--demo` runs on the made-up family week with no sign-in
@@ -956,6 +1015,7 @@ CI runs the same for every app on every change under `ios/`
 - `scripts/install-on-phone.sh [App]`: builds, signs (team S4AV4J8F99,
   automatic) and installs on Andrew's iPhone over the cable or Wi-Fi.
 - `scripts/release.sh [App]`: uploads a build to TestFlight.
-- `scripts/release-mac.sh`: publishes Tuttles for the Mac (see Tuttles (Mac)).
+- `scripts/release-mac.sh [Tuttles|Calendar]`: publishes a Mac app to
+  family.mason.io/install/<app> (see Tuttles (Mac) and Calendar (Mac)).
 - `scripts/install-calendar-mac.sh`: builds Calendar for the Mac and puts it in
   Applications (see Calendar (Mac)).

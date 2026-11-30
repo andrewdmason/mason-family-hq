@@ -62,6 +62,6 @@ extension Board {
             items[i].conflict = false
             cleared = true
         }
-        if cleared { byDay = Dictionary(grouping: items, by: \.day) }
+        if cleared { byDay = Board.days(items) }
     }
 }

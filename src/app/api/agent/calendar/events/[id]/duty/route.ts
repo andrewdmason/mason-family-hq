@@ -2,11 +2,13 @@
 // `assignment` is a parent's email, a caregiver name (e.g. "Marina" — see
 // caregivers.ts), "na" (explicitly no drive needed), or null to clear back to
 // unset. Drive blocks on the parent's Google calendar are reconciled after the
-// response, exactly like duty taps in the UI.
+// response, exactly like duty taps in the UI. `every_weekday: true` on a day
+// of a repeating event makes it the weekly choice for every day of the series
+// on that weekday (null stops the weekly choice).
 
 import { NextResponse, type NextRequest } from "next/server";
 import { agentAuthorized, agentUnauthorized } from "@/lib/agent/auth";
-import { setDuty, type DutyState } from "@/lib/calendar/mutations";
+import { setDuty, setWeeklyDuty, type DutyState } from "@/lib/calendar/mutations";
 import { normalizeCaregiver } from "@/lib/calendar/caregivers";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +20,7 @@ export async function POST(
   if (!agentAuthorized(req)) return agentUnauthorized();
   const { id } = await params;
 
-  let body: { duty?: unknown; assignment?: unknown };
+  let body: { duty?: unknown; assignment?: unknown; every_weekday?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -52,7 +54,10 @@ export async function POST(
     );
   }
 
-  const result = await setDuty(id, body.duty, state);
+  const result =
+    body.every_weekday === true
+      ? await setWeeklyDuty(id, body.duty, state)
+      : await setDuty(id, body.duty, state);
   if ("error" in result) {
     return NextResponse.json(result, { status: 400 });
   }

@@ -1,6 +1,6 @@
 # Math runner audio
 
-Rebuilds everything in `ios/Tuttles/iPhone/Math/MathAssets/audio/` (effects, music, ambience
+Rebuilds everything in `ios/Tuttles/Shared/Math/MathAssets/audio/` (effects, music, ambience
 and `CREDITS.txt`). All of it is CC0: Kenney pack material or sound synthesised here.
 
 ## Run

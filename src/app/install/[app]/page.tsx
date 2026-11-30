@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { supabaseUrl } from "@/lib/supabase/config";
 
@@ -16,17 +17,42 @@ export const dynamic = "force-dynamic";
 // ios/scripts/release-mac.sh publishes a notarized zip and its own latest.json
 // under <slug>-mac, and the Mac app updates itself from the same pointer.
 
-const APPS: Record<string, { name: string; blurb: string; keeps: string; mac?: boolean }> = {
+type MacApp = {
+  // The .app's name, which can differ from the iPhone app's.
+  name: string;
+  blurb: string;
+  // Where the app offers a new version, finishing "When there's a new version, …".
+  update: ReactNode;
+};
+
+const APPS: Record<string, { name: string; blurb: string; keeps: string; mac?: MacApp }> = {
   tuttles: {
     name: "Tuttles",
     blurb: "Your homework tutor. Snap a picture of the problem and work it out together.",
     keeps: "your chats",
-    mac: true,
+    mac: {
+      name: "Tuttles",
+      blurb: "The same tutor at a desk. Drag your homework in, or paste a screenshot.",
+      update: (
+        <>
+          an <strong>Update Tuttles</strong> button shows at the bottom of its sidebar
+        </>
+      ),
+    },
   },
   calendar: {
     name: "Calendar",
     blurb: "The family calendar: everyone's day side by side, and who's driving.",
     keeps: "your settings",
+    mac: {
+      name: "Family Calendar",
+      blurb: "A week window, and your day in the menubar: Control-Option-Space adds an event from anywhere.",
+      update: (
+        <>
+          an <strong>Update</strong> button shows at the bottom of the menubar calendar
+        </>
+      ),
+    },
   },
 };
 
@@ -98,14 +124,12 @@ export default async function InstallAppPage({ params }: { params: Promise<{ app
 
       {app.mac && (
         <section className="mt-12 border-t border-border pt-8">
-          <h2 className="font-serif text-2xl tracking-tight text-foreground">{app.name} for Mac</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            The same tutor at a desk. Drag your homework in, or paste a screenshot.
-          </p>
+          <h2 className="font-serif text-2xl tracking-tight text-foreground">{app.mac.name} for Mac</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{app.mac.blurb}</p>
           {latestMac ? (
             <>
               <a href={latestMac.download} className={buttonVariants({ size: "lg", className: "mt-6 w-full" })}>
-                Download {app.name} for Mac
+                Download {app.mac.name} for Mac
               </a>
               <p className="mt-2 text-center text-xs text-muted-foreground">
                 Version {latestMac.version} · updated {publishedOn(latestMac.publishedAt)}
@@ -115,16 +139,16 @@ export default async function InstallAppPage({ params }: { params: Promise<{ app
             <p className="mt-6 text-sm text-muted-foreground">No Mac build has been published yet.</p>
           )}
           <ol className="mt-8 list-decimal space-y-2 pl-5 text-sm text-foreground">
-            <li>Open this page on the Mac and download {app.name}.</li>
+            <li>Open this page on the Mac and download {app.mac.name}.</li>
             <li>
-              Open the download, then drag <strong>{app.name}</strong> into the <strong>Applications</strong> folder.
+              Open the download, then drag <strong>{app.mac.name}</strong> into the <strong>Applications</strong>{" "}
+              folder.
             </li>
             <li>Open it from Applications and sign in with your Family HQ Google account.</li>
           </ol>
           <p className="mt-6 text-sm text-muted-foreground">
             Everyone with a login on the Mac uses the same copy and signs in as themselves. When there&apos;s a new
-            version, an <strong>Update {app.name}</strong> button shows at the bottom of its sidebar ({app.keeps}{" "}
-            stay).
+            version, {app.mac.update} ({app.keeps} stay).
           </p>
         </section>
       )}

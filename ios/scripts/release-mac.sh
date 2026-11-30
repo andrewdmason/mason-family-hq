@@ -1,12 +1,12 @@
 #!/bin/bash
-# Ship a new build of Tuttles for the family Mac.
-# Usage: scripts/release-mac.sh   (from ios/)
+# Ship a new build of a family Mac app.
+# Usage: scripts/release-mac.sh [Tuttles|Calendar]   (from ios/; defaults to Tuttles)
 #
 # Builds the Mac app, signs it with the family Developer ID, has Apple notarize
 # it (so it opens on another Mac without a warning), and publishes it to
-# family.mason.io/install/tuttles. Copies already installed notice the new
-# build and offer it in the sidebar (Tuttles/Mac/MacUpdate.swift), so
-# publishing here is all it takes to update them.
+# family.mason.io/install/<app>. Copies already installed notice the new build
+# and offer it (MasonKit's MacUpdate: the sidebar's foot in Tuttles, the
+# applet in Calendar), so publishing here is all it takes to update them.
 #
 # One-time setup on the Mac that releases:
 #   - A "Developer ID Application" certificate: Xcode › Settings › Accounts ›
@@ -23,14 +23,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SCHEME=TuttlesMac
-NAME=Tuttles
-PREFIX=tuttles-mac
+APP_ARG="${1:-Tuttles}"
+case "$APP_ARG" in
+  # SLUG is the install page (family.mason.io/install/<slug>); builds go
+  # under <slug>-mac in the bucket. NAME is the .app's name.
+  Tuttles) SCHEME=TuttlesMac; NAME=Tuttles; SLUG=tuttles ;;
+  Calendar) SCHEME=CalendarMac; NAME="Family Calendar"; SLUG=calendar ;;
+  *) echo "No Mac app called $APP_ARG; it's Tuttles or Calendar." >&2; exit 1 ;;
+esac
+PREFIX=$SLUG-mac
+# The published zip's name goes in a URL: no spaces.
+ZIP="${NAME// /}.zip"
 TEAM=S4AV4J8F99
 NOTARY_PROFILE=family-notary
 BUILD=$(date +%Y%m%d%H%M)
 ARCHIVE="build/$SCHEME.xcarchive"
-OUT=build/mac
+OUT=build/mac/$SLUG
 
 if ! security find-identity -v -p codesigning | grep -q "Developer ID Application"; then
   echo "No Developer ID Application certificate on this Mac. Create one in Xcode ›" >&2
@@ -61,7 +69,7 @@ ditto -c -k --keepParent "$APP" "$OUT/notarize.zip"
 xcrun notarytool submit "$OUT/notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait
 xcrun stapler staple "$APP"
 spctl --assess --type execute "$APP"
-ditto -c -k --keepParent "$APP" "$OUT/$NAME.zip"
+ditto -c -k --keepParent "$APP" "$OUT/$ZIP"
 
 PROJECT_REF=evemrivkogdwmrgrdayc
 SUPABASE_URL="https://$PROJECT_REF.supabase.co"
@@ -81,9 +89,9 @@ public() { echo "$SUPABASE_URL/storage/v1/object/public/$BUCKET/$1"; }
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
 printf '{"version":"%s (%s)","build":"%s","publishedAt":"%s","download":"%s"}\n' \
-  "$VERSION" "$BUILD" "$BUILD" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(public "$PREFIX/$BUILD/$NAME.zip")" > "$OUT/latest.json"
+  "$VERSION" "$BUILD" "$BUILD" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(public "$PREFIX/$BUILD/$ZIP")" > "$OUT/latest.json"
 
-upload "$OUT/$NAME.zip" "$PREFIX/$BUILD/$NAME.zip" application/zip
+upload "$OUT/$ZIP" "$PREFIX/$BUILD/$ZIP" application/zip
 # Last, so a Mac never sees a build whose file isn't there yet.
 upload "$OUT/latest.json" "$PREFIX/latest.json" application/json
-echo "Published $NAME for Mac, build $BUILD — https://family.mason.io/install/tuttles"
+echo "Published $NAME for Mac, build $BUILD — https://family.mason.io/install/$SLUG"
