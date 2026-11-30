@@ -110,6 +110,18 @@ export function driveEventTitle(args: {
   )} (${est}${args.driveMinutes} min drive)`;
 }
 
+/** A school day's block (School, 00237), named after the school: "Bentley
+ * drop-off". The kids are named only when it isn't all of them ("Bentley
+ * pick-up · Oscar"); the block's place on the calendar already says when. */
+export function schoolDriveTitle(
+  duty: Duty,
+  schoolName: string,
+  kidNames: string[] | null,
+): string {
+  const what = `${schoolName} ${duty === "dropoff" ? "drop-off" : "pick-up"}`;
+  return kidNames?.length ? `${what} · ${kidNames.join(" + ")}` : what;
+}
+
 // ---------------------------------------------------------------------------
 // Cross-event merge. When the SAME parent has several same-direction blocks
 // (drop-offs for two kids' practices, say) whose windows overlap or leave less
@@ -141,6 +153,9 @@ export interface PlannedDriveBlock {
    * block's stop-list description. */
   anchor: string;
   isEstimate: boolean;
+  /** A school day's block: its school, and how many kids go there, so a run
+   * for all of them is just "Bentley drop-off". */
+  school?: { id: string; name: string; kids: number };
 }
 
 export interface DriveCluster {
@@ -174,6 +189,12 @@ function toCluster(
   // leg) — hence estimate.
   const verb = members[0].duty === "dropoff" ? "Drop off" : "Pickup";
   const names = [...new Set(members.map((m) => m.kidName))];
+  // Every stop the same school's: one run, named after the school.
+  const school = members[0].school;
+  const title =
+    school && members.every((m) => m.school?.id === school.id) && members[0].duty !== "combined"
+      ? schoolDriveTitle(members[0].duty, school.name, names.length >= school.kids ? null : names)
+      : `${verb} ${names.join(" + ")} @ ${clockTime(members[0].anchor, timeZone)}`;
   const end = members.reduce(
     (max, m) => (m.window.end > max ? m.window.end : max),
     members[0].window.end,
@@ -181,10 +202,7 @@ function toCluster(
   return {
     members,
     window: { start: members[0].window.start, end },
-    title: `${verb} ${names.join(" + ")} @ ${clockTime(
-      members[0].anchor,
-      timeZone,
-    )}`,
+    title,
     location: members[0].location,
     isEstimate: true,
   };

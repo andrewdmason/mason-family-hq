@@ -27,8 +27,10 @@ import {
 type AdminClient = ReturnType<typeof createAdminClient>;
 
 /** How far ahead days are filled in, and so how far ahead the weekly choice's
- * drive blocks reach Google. */
-export const DEFAULT_FILL_DAYS = 14;
+ * (and School's plan's) drive blocks reach Google: as far as the drive sweep
+ * looks (drive-events.ts), so a week two months out already shows who's
+ * driving. Andrew's call, 2026-11-29 (it was two weeks). */
+export const DEFAULT_FILL_DAYS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A day that started a moment ago still gets its row (and block).
 const FILL_PAST_MS = 2 * 60 * 60 * 1000;

@@ -1155,3 +1155,21 @@ private func event(
         #expect(SchoolDayChange(off: true).body["off"] as? Bool == true)
     }
 }
+
+@Suite struct SchoolDriveColour {
+    @Test func aSchoolRunIsSchoolsColourNotAKids() {
+        let kid = Member(email: "seb@x.io", name: "Sebastian Mason", role: .kid, color: "#ea580c")
+        let parent = Member(email: "andrew@x.io", name: "Andrew Mason", role: .owner, color: "#2563eb")
+        var snapshot = CalendarSnapshot()
+        snapshot.members = [parent, kid]
+        snapshot.events = [
+            event(1, "seb@x.io", from: 8 * 60, to: 15 * 60) { $0.title = "Bentley"; $0.schoolID = id(900); $0.schoolDay = day.description },
+            event(2, "andrew@x.io", from: 7 * 60 + 35, to: 8 * 60 + 15) { $0.driveSourceEventID = id(1); $0.driveDuty = .dropoff },
+            event(3, "seb@x.io", from: 16 * 60, to: 17 * 60) { $0.title = "Piano"; $0.location = "Somewhere" },
+            event(4, "andrew@x.io", from: 15 * 60 + 35, to: 16 * 60) { $0.driveSourceEventID = id(3); $0.driveDuty = .dropoff },
+        ]
+        let board = Board.build(snapshot, me: "andrew@x.io", in: pacific)
+        #expect(board.item(id(2))?.color == CalendarRules.schoolColor)
+        #expect(board.item(id(4))?.color == "#ea580c")
+    }
+}

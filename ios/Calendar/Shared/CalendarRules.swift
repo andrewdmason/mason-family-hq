@@ -146,6 +146,8 @@ enum CalendarRules {
 
     static let caregivers = ["Marina", "Elias"]
     static let caregiverColor = "#64748b"
+    /// School's drive blocks: one run for all the kids, so no one kid's colour.
+    static let schoolColor = "#0f766e"
     static let familyColor = "#8a8a80"
 
     // MARK: Days

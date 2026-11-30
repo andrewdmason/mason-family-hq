@@ -224,7 +224,7 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag("general")
             SchoolSettingsView()
-                .tabItem { Label("School", systemImage: "backpack") }
+                .tabItem { Label("School", systemImage: "graduationcap") }
                 .tag("school")
         }
         .frame(width: 560, height: 640)

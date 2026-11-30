@@ -4,7 +4,7 @@ import SwiftUI
 // (who drives, when, or no school), and the School tab in Settings. See
 // Shared/School.swift and docs/plans/2026-11-29-002-feat-calendar-school-plan.md.
 
-/// The school icon in a day's header: a dot when the day differs from the
+/// The school mark in a day's header (a light graduation cap): a dot when the day differs from the
 /// plan, struck through on a day off. Opens the day's popover.
 struct SchoolMark: View {
     let day: Day
@@ -18,12 +18,13 @@ struct SchoolMark: View {
                 window.schoolDay = day
             } label: {
                 HStack(spacing: 3) {
-                    Image(systemName: "backpack.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(school.off ? AnyShapeStyle(.tertiary) : AnyShapeStyle(CalendarStyle.accent))
+                    // Light and grey: it marks the day without weighing on it.
+                    Image(systemName: "graduationcap")
+                        .font(.system(size: 11, weight: .light))
+                        .foregroundStyle(school.off ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
                         .overlay {
                             if school.off {
-                                Capsule().fill(.secondary).frame(width: 16, height: 1.5).rotationEffect(.degrees(-40))
+                                Capsule().fill(.tertiary).frame(width: 15, height: 1).rotationEffect(.degrees(-35))
                             }
                         }
                         .overlay(alignment: .topTrailing) {
@@ -58,7 +59,7 @@ struct SchoolMark: View {
 
 /// One school day: drop-off and pick-up, each a time and a driver for both
 /// kids, or one for each after Split. Changes go at once (a time after a
-/// pause). Also: no school this day, and the way to School settings.
+/// pause). Also: no school this day.
 struct SchoolDayCard: View {
     let day: Day
     /// The drive picked out, when it was opened from a drive block.
@@ -73,7 +74,6 @@ struct SchoolDayCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let school = store.schoolDay(day) {
-                header(school)
                 if school.off {
                     offView(school)
                 } else {
@@ -81,19 +81,14 @@ struct SchoolDayCard: View {
                         dutySection(duty, school)
                     }
                     Divider()
-                    HStack {
-                        Button("No School This Day", systemImage: "backpack") {
-                            store.setSchoolDay(SchoolDayChange(off: true), on: school, report: report)
-                        }
-                        Spacer()
-                        settingsLink
+                    Button("No School This Day", systemImage: "graduationcap") {
+                        store.setSchoolDay(SchoolDayChange(off: true), on: school, report: report)
                     }
                     .buttonStyle(.borderless)
                     .font(.callout)
                 }
             } else {
                 Text("No school this day.").foregroundStyle(.secondary)
-                settingsLink.buttonStyle(.borderless)
             }
         }
         .padding(16)
@@ -105,45 +100,19 @@ struct SchoolDayCard: View {
         }
     }
 
-    private func header(_ school: SchoolDay) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(day.at(minutes: 12 * 60).formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                .font(.headline)
-            Text(subtitle(school)).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-        }
-    }
-
-    private func subtitle(_ school: SchoolDay) -> String {
-        let kids = school.school.kids.compactMap { store.board.member($0)?.firstName }
-        let names = ListFormatter.localizedString(byJoining: kids)
-        return [school.school.name, names.isEmpty ? nil : names].compactMap { $0 }.joined(separator: " · ")
-    }
-
     @ViewBuilder
     private func offView(_ school: SchoolDay) -> some View {
         let run = school.school.daysOff.first { $0.covers(day) }
         VStack(alignment: .leading, spacing: 8) {
-            Label(run?.label ?? "No school", systemImage: "backpack")
+            Label(run?.label ?? "No school", systemImage: "graduationcap")
                 .foregroundStyle(.secondary)
             if let run, run.first != run.last {
                 Text("\(run.first.at(minutes: 12 * 60).formatted(.dateTime.month(.abbreviated).day())) – \(run.last.at(minutes: 12 * 60).formatted(.dateTime.month(.abbreviated).day()))")
                     .font(.callout).foregroundStyle(.tertiary)
             }
-            HStack {
-                Button("School After All") {
-                    store.setSchoolDay(SchoolDayChange(off: false), on: school, report: report)
-                }
-                Spacer()
-                settingsLink.buttonStyle(.borderless)
+            Button("School After All") {
+                store.setSchoolDay(SchoolDayChange(off: false), on: school, report: report)
             }
-        }
-    }
-
-    private var settingsLink: some View {
-        Button("School Settings…") {
-            model.window.schoolDay = nil
-            UserDefaults.standard.set("school", forKey: SettingsTab.key)
-            model.showSettings()
         }
     }
 
@@ -168,16 +137,20 @@ struct SchoolDayCard: View {
             }
             if isSplit {
                 ForEach(school.kids) { kid in
-                    HStack(spacing: 8) {
-                        Avatar(member: store.board.member(kid.email), size: 20)
-                        Text(store.board.member(kid.email)?.firstName ?? kid.email)
-                            .frame(width: 70, alignment: .leading)
-                            .lineLimit(1)
-                        controls(duty, school, time: kid.time(duty), state: kid.state(duty), kids: [kid.email])
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Avatar(member: store.board.member(kid.email), size: 20)
+                            Text(store.board.member(kid.email)?.firstName ?? kid.email)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            timeField(duty, school, time: kid.time(duty), kids: [kid.email])
+                        }
+                        drivers(duty, school, state: kid.state(duty), kids: [kid.email])
                     }
                 }
             } else if let kid = school.kids.first {
-                controls(duty, school, time: kid.time(duty), state: kid.state(duty), kids: nil)
+                timeField(duty, school, time: kid.time(duty), kids: nil)
+                drivers(duty, school, state: kid.state(duty), kids: nil)
             }
         }
         .padding(8)
@@ -187,8 +160,8 @@ struct SchoolDayCard: View {
         )
     }
 
-    private func controls(_ duty: DutyKind, _ school: SchoolDay, time: Int, state: DutyState?, kids: [String]?) -> some View {
-        HStack(spacing: 8) {
+    private func timeField(_ duty: DutyKind, _ school: SchoolDay, time: Int, kids: [String]?) -> some View {
+        HStack(spacing: 6) {
             DatePicker("", selection: Binding(
                 get: { day.at(minutes: time, in: CalendarRules.familyCalendar) },
                 set: { date in
@@ -207,41 +180,50 @@ struct SchoolDayCard: View {
                 .buttonStyle(.borderless)
                 .help("Back to \(SchoolHours.clock(school.plannedTime(duty)))")
             }
-            Spacer(minLength: 0)
-            driverMenu(duty, school, state: state, kids: kids)
         }
     }
 
-    private func driverMenu(_ duty: DutyKind, _ school: SchoolDay, state: DutyState?, kids: [String]?) -> some View {
+    /// Who drives, as the event card picks it: a face for each parent and
+    /// caregiver, ringed when chosen, and Not needed. Under it, when the day
+    /// isn't as planned, the way back.
+    private func drivers(_ duty: DutyKind, _ school: SchoolDay, state: DutyState?, kids: [String]?) -> some View {
         let planned = school.school.planned(duty, on: day)
-        return Menu {
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                ForEach(store.board.parents) { parent in
+                    Button { pick(.parent(parent.email), duty, school, kids: kids) } label: {
+                        PersonChoice(member: parent, name: parent.firstName, color: parent.color, selected: state?.assignee == parent.email)
+                    }
+                }
+                ForEach(CalendarRules.caregivers, id: \.self) { name in
+                    Button { pick(.caregiver(name), duty, school, kids: kids) } label: {
+                        PersonChoice(member: nil, name: name, color: CalendarRules.caregiverColor, selected: state?.caregiver == name)
+                    }
+                }
+                Button { pick(.notNeeded, duty, school, kids: kids) } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "minus")
+                            .font(.caption.weight(.bold))
+                            .frame(width: 30, height: 30)
+                            .background(Color.primary.opacity(state?.isNa == true ? 0.16 : 0.06), in: .circle)
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(state?.isNa == true ? 0.7 : 0), lineWidth: 2))
+                            .padding(3)
+                        Text("Not needed").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .opacity(state == nil || state?.isNa == true ? 1 : 0.45)
+                }
+            }
+            .buttonStyle(.plain)
             if let planned, planned != state {
-                Button("As Planned: \(name(planned))") { send(SchoolDayChange(kids: kids, drivers: [duty: .plan]), school) }
-                Divider()
-            }
-            ForEach(store.board.parents) { parent in
-                Button(parent.firstName) { pick(.parent(parent.email), duty, school, kids: kids) }
-            }
-            ForEach(CalendarRules.caregivers, id: \.self) { name in
-                Button(name) { pick(.caregiver(name), duty, school, kids: kids) }
-            }
-            Divider()
-            Button("Not Needed") { pick(.notNeeded, duty, school, kids: kids) }
-        } label: {
-            HStack(spacing: 5) {
-                if let email = state?.assignee, let member = store.board.member(email) {
-                    Avatar(member: member, size: 16)
+                HStack(spacing: 6) {
+                    Text("Usually \(name(planned))").foregroundStyle(.secondary)
+                    Button("As planned") { send(SchoolDayChange(kids: kids, drivers: [duty: .plan]), school) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(CalendarStyle.accent)
                 }
-                Text(state.map(name) ?? "Nobody yet")
-                    .foregroundStyle(state == nil ? .secondary : .primary)
-                if state != planned, planned != nil {
-                    Circle().fill(CalendarStyle.accent).frame(width: 5, height: 5)
-                        .help("Not as planned")
-                }
+                .font(.caption)
             }
         }
-        .menuStyle(.button)
-        .fixedSize()
     }
 
     private func name(_ state: DutyState) -> String {
@@ -254,6 +236,9 @@ struct SchoolDayCard: View {
     // MARK: Changes
 
     private func pick(_ state: DutyState, _ duty: DutyKind, _ school: SchoolDay, kids: [String]?) {
+        // The one already chosen stays chosen: a school day always has someone, or Not needed.
+        if let kids, let kid = school.kids.first(where: { kids.contains($0.email) }), kid.state(duty) == state { return }
+        if kids == nil, school.joined(duty), school.kids.first?.state(duty) == state { return }
         let driver: SchoolDayChange.Driver = state == school.school.planned(duty, on: day) ? .plan : .state(state)
         send(SchoolDayChange(kids: kids, drivers: [duty: driver]), school)
     }
@@ -284,7 +269,7 @@ struct SchoolDayCard: View {
     }
 }
 
-/// Which Settings tab is showing, kept so "School Settings…" can open it.
+/// Which Settings tab is showing, kept between openings.
 enum SettingsTab {
     static let key = "settingsTab"
 }

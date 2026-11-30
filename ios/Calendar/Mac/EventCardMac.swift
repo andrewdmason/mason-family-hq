@@ -1189,7 +1189,7 @@ struct EventCardMac: View {
 
 /// Someone to pick: their face, ringed in their colour when chosen, faded
 /// when not. `holder` adds the calendar badge: the event is on their calendar.
-private struct PersonChoice: View {
+struct PersonChoice: View {
     let member: Member?
     let name: String
     let color: String
