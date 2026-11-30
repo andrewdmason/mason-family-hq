@@ -267,13 +267,13 @@ targets:
     platform: iOS
     sources:
       - path: Tuttles/iPhone
-        excludes: ["Math/MathAssets"]
       # Math's models, sounds and questions, copied into the app as a folder
       # (the models look for their textures beside them).
-      - path: Tuttles/iPhone/Math/MathAssets
+      - path: Tuttles/Shared/Math/MathAssets
         type: folder
         buildPhase: resources
       - path: Tuttles/Shared
+        excludes: ["Math/MathAssets"]
     dependencies:
       - package: MasonKit
       - package: Supabase
@@ -317,12 +317,19 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: true
-  # Tuttles on the Mac: the same tutor at a desk, for the family Mac mini. No
-  # camera or voice; homework is dragged, pasted or picked in.
+  # Tuttles on the Mac: the same tutor, Vocab, Math and house at a desk, for
+  # the family Mac mini. No camera or voice; homework is dragged, pasted or
+  # picked in.
   TuttlesMac:
     type: application
     platform: macOS
-    sources: [Tuttles/Mac, Tuttles/Shared]
+    sources:
+      - path: Tuttles/Mac
+      - path: Tuttles/Shared/Math/MathAssets
+        type: folder
+        buildPhase: resources
+      - path: Tuttles/Shared
+        excludes: ["Math/MathAssets"]
     dependencies:
       - package: MasonKit
       - package: Supabase
@@ -350,6 +357,24 @@ targets:
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
         ENABLE_HARDENED_RUNTIME: YES
+    scheme:
+      testTargets: [TuttlesMacTests]
+  # The same tests, against the Mac app: Math and the house are built for both.
+  TuttlesMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tuttles/Tests]
+    dependencies:
+      - target: TuttlesMac
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        # The app is Tuttles.app (PRODUCT_NAME), not the target's name.
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Tuttles.app/Contents/MacOS/Tuttles
+        BUNDLE_LOADER: $(TEST_HOST)
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
   # Workouts: today's workout from the calendar, logged set by set at the gym,
   # with estimated 1RMs and personal records. Opening a calendar workout goes
   # through the website (/workouts/api/open), which holds the model key.

@@ -39,7 +39,8 @@ export type MathSync = {
   tz: string;
   /** The state kept here, only when it's newer than the phone's. */
   state: MathState | null;
-  today: { day: string; answered: number };
+  /** Today's answers, from every device the kid plays on; `correct` of them right. */
+  today: { day: string; answered: number; correct: number };
   board: BoardEntry[];
   /** The stars top 10s: the kids' runs, and the one asking's own. */
   top: { today: TopRun[]; all: TopRun[] };
@@ -240,7 +241,10 @@ export async function loadMathSync(profile: Profile, name: string, input: Pick<S
     }),
   );
   // (Someone playing who isn't one of the kids on the board still gets their own day.)
-  const mine = tallies.get(profile.userId)?.answeredToday ?? (await countAnswers(admin, profile.userId, { day: today }));
+  const [mine, mineRight] = await Promise.all([
+    tallies.get(profile.userId)?.answeredToday ?? countAnswers(admin, profile.userId, { day: today }),
+    countAnswers(admin, profile.userId, { day: today, correct: true }),
+  ]);
   // The top 10 is the kids', and a parent playing as themselves sees their own on it too.
   const names = new Map(kids.map((k) => [k.userId, k.name] as [string, string]));
   if (!names.has(profile.userId)) names.set(profile.userId, name);
@@ -250,7 +254,7 @@ export async function loadMathSync(profile: Profile, name: string, input: Pick<S
     level: profile.level,
     tz: WORDS_TZ,
     state: stateForPhone(stored, input.phoneRev),
-    today: { day: today, answered: mine },
+    today: { day: today, answered: mine, correct: mineRight },
     board: board(
       kids.map((k) => ({ kid: k.userId, name: k.name })),
       profile.userId,

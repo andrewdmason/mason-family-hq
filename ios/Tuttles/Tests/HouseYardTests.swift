@@ -2,7 +2,7 @@ import SceneKit
 import XCTest
 @testable import Tuttles
 
-/// The dream home (Tuttles/iPhone/House): the back field and the yard, the
+/// The dream home (Tuttles/Shared/House): the back field and the yard, the
 /// newer rooms and everything in them, what the season puts out, the shelf
 /// that's won and not bought, and the family who are about in the open house.
 @MainActor

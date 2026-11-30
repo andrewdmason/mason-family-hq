@@ -279,16 +279,12 @@ struct VocabHomeView: View {
         .toolbar {
             if let overview = store.vocab?.overview {
                 ToolbarItem(placement: .tuttlesTrailing) {
-                    #if os(iOS)
                     // Today's ten minutes and the purse, as on Math; it opens the house (HouseViews.swift).
                     if store.showingParentView {
                         VocabStreak(days: overview.streak).padding(.horizontal, 6)
                     } else {
                         HouseStatusButton(day: overview.day)
                     }
-                    #else
-                    VocabStreak(days: overview.streak).padding(.horizontal, 6)
-                    #endif
                 }
             }
         }
@@ -318,13 +314,12 @@ struct VocabHomeView: View {
         .animation(.default, value: store.vocab?.overview)
     }
 
-    /// Vocab's first screen again and then, on the phone, the purse: what's
-    /// been won goes in once the ten minutes are done, for the button at the top.
+    /// Vocab's first screen again and then the purse: what's been won goes
+    /// in once the ten minutes are done, for the button at the top. (On the
+    /// iPhone and the Mac alike: a chest won at either is paid in.)
     private func refresh() async {
         await store.refreshVocab()
-        #if os(iOS)
         store.openHouse()
-        #endif
     }
 
     /// Across the top of the path: today against the ten minutes and the

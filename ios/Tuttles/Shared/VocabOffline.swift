@@ -513,11 +513,18 @@ extension ChatStore {
     /// One at a time: a second caller waits for the one under way, then goes itself.
     @discardableResult
     func vocabSync() async -> VocabSyncOutcome {
-        while let under = vocabSyncing { _ = await under.value }
+        while let under = vocabSyncing {
+            _ = await under.value
+            // It's done: say so, whoever started it. (Waiting on a finished task
+            // doesn't give way, so a caller left to wait for its starter to
+            // clear this would go round for ever, and the app with it.)
+            if vocabSyncing == under { vocabSyncing = nil }
+        }
         let task = Task { await self.vocabSyncOnce() }
         vocabSyncing = task
         let outcome = await task.value
-        vocabSyncing = nil
+        // (Only if it's still this one: another may have started since.)
+        if vocabSyncing == task { vocabSyncing = nil }
         return outcome
     }
 

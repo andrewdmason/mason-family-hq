@@ -56,7 +56,7 @@ struct DashboardPayload: Decodable {
             let avgMs: Int
         }
         struct Miss: Decodable, Hashable {
-            /// The question's id in the bank (iPhone/Math/MathBank.swift).
+            /// The question's id in the bank (Shared/Math/MathBank.swift).
             let question: String
             let topic: String
             let section: String
@@ -171,9 +171,7 @@ struct ParentDashboardView: View {
                 DashboardToday(kid: kid, today: payload.today, daysLeft: payload.daysLeft)
                 DashboardPractice(kid: kid)
                 if let math = kid.math { DashboardMath(kid: kid, math: math) }
-                #if os(iOS)
                 DashboardHouse(kid: kid)
-                #endif
                 DashboardTrends(kid: kid)
                 DashboardWeeks(kid: kid)
             } else if loaded {
@@ -200,7 +198,7 @@ private struct DashboardToday: View {
     let today: String
     let daysLeft: Int?
 
-    /// Math's questions a day (MathStore.dayGoal, which only the iPhone has).
+    /// Math's questions a day (MathStore.dayGoal).
     static let mathGoal = 20
 
     var body: some View {
@@ -315,13 +313,8 @@ private struct DashboardMath: View {
             if !math.misses.isEmpty {
                 DisclosureGroup("Missed lately (\(math.misses.count))") {
                     ForEach(Array(math.misses.enumerated()), id: \.offset) { _, miss in
-                        #if os(iOS)
-                        // The question as it was asked, from the bank (iPhone/Math/MathParent.swift).
+                        // The question as it was asked, from the bank (Shared/Math/MathParent.swift).
                         MathMissRow(miss: miss)
-                        #else
-                        // The bank is the iPhone's: here, what it was about.
-                        Text(miss.timedOut ? "\(miss.topic.capitalized) (ran out of time)" : miss.topic.capitalized)
-                        #endif
                     }
                 }
             }
@@ -335,16 +328,13 @@ private struct DashboardMath: View {
     /// "41 runs · most stars 18,420 · furthest: Gym · 6 right in a row · 70% right overall"
     private var totals: String {
         var parts = ["\(math.runs) \(math.runs == 1 ? "run" : "runs")", "most stars \(math.best.score.formatted())"]
-        #if os(iOS)
         parts.append("furthest: \(math.best.furthest)")
-        #endif
         parts.append("\(math.best.streak) right in a row")
         parts.append("\(Int((Double(math.correctTotal) / Double(math.answeredTotal) * 100).rounded()))% right overall")
         return parts.joined(separator: " · ")
     }
 }
 
-#if os(iOS)
 /// Their house and what's in the purse; it opens the street, where the parents can walk into either house (HouseViews.swift).
 private struct DashboardHouse: View {
     let kid: DashboardPayload.Kid
@@ -369,7 +359,6 @@ private struct DashboardHouse: View {
         return "\(house.rooms) \(house.rooms == 1 ? "room" : "rooms") · \(house.coins.formatted()) \(house.coins == 1 ? "coin" : "coins") · \(house.gems) \(house.gems == 1 ? "gem" : "gems")"
     }
 }
-#endif
 
 /// The last four weeks, a bar a day.
 private struct DashboardTrends: View {

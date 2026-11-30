@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build every sound for the Math runner (ios/Tuttles/iPhone/Math/MathAssets/audio).
+"""Build every sound for the Math runner (ios/Tuttles/Shared/Math/MathAssets/audio).
 
     python3 scripts/math-audio/build.py <jam-folder> [out-folder] [--only a,b] [--keep-wav dir]
 
@@ -24,7 +24,7 @@ from synth import (SR, FFMPEG, n_, osc, white, bell, decay, hann, fade, gain, mu
                    load, encode_m4a)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_OUT = os.path.normpath(os.path.join(HERE, "../../ios/Tuttles/iPhone/Math/MathAssets/audio"))
+DEFAULT_OUT = os.path.normpath(os.path.join(HERE, "../../ios/Tuttles/Shared/Math/MathAssets/audio"))
 
 IMP = "kenney-impact-sounds/audio/Audio/"
 UI = "kenney-interface-sounds/audio/Audio/"
