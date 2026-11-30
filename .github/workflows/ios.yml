@@ -2,22 +2,60 @@ name: iOS apps
 
 # Builds the family iOS apps and runs their tests on a simulator whenever they
 # change. Agents working in the cloud have no Xcode, so this is where their
-# Swift is first compiled. Add each new app's scheme to the matrix. The Mac
-# versions of Tuttles and Calendar are built as well (no tests of their own).
+# Swift is first compiled. The Mac versions of Tuttles and Calendar are built
+# as well (no tests of their own).
+#
+# Only the apps a change touches are built (.github/scripts/ios-affected.py;
+# add each new app there). Hosted Mac runners are scarce, and a job that waits
+# too long for one is cancelled, failing the run with nothing wrong: the fewer
+# asked for, the better. ios-retry.yml runs the ones cancelled that way again.
 on:
   pull_request:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", ".github/workflows/ios.yml", ".github/scripts/ios-affected.py"]
   push:
     branches: [main]
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", ".github/workflows/ios.yml", ".github/scripts/ios-affected.py"]
+
+# A new push to a pull request replaces the run for the push before it, giving
+# its runners back. Every merge to main keeps its own run.
+concurrency:
+  group: ios-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
+  # Which apps this change touches. On Linux, where runners are plentiful.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      test: ${{ steps.pick.outputs.test }}
+      mac: ${{ steps.pick.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -o pipefail
+          # No list (a failed call, or nothing to compare with) builds every app.
+          gh api "repos/${{ github.repository }}/compare/$BASE...$HEAD" \
+            --jq '.files[].filename' > changed.txt || : > changed.txt
+          python3 .github/scripts/ios-affected.py < changed.txt | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.test != '[]'
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
       matrix:
-        app: [Practice, MusicMinusOne, Tuttles, Workouts, Calendar]
+        app: ${{ fromJSON(needs.changes.outputs.test) }}
     defaults:
       run:
         working-directory: ios
@@ -37,11 +75,13 @@ jobs:
   # apps (ios/Tuttles/Shared, ios/Calendar/Shared), so a change made for the
   # phone is compiled for the Mac here too.
   mac:
+    needs: changes
+    if: needs.changes.outputs.mac != '[]'
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
       matrix:
-        app: [TuttlesMac, CalendarMac]
+        app: ${{ fromJSON(needs.changes.outputs.mac) }}
     defaults:
       run:
         working-directory: ios

@@ -1075,7 +1075,8 @@ MasonKit, with:
   redirect;
 - `keychain-access-groups: [$(AppIdentifierPrefix)io.mason.shared]`, so it
   opens signed in;
-- its scheme in the CI matrix (`.github/workflows/ios.yml`).
+- its folder and scheme in CI's list of apps
+  (`.github/scripts/ios-affected.py`).
 
 Then add its redirect URL in Supabase and its record in App Store Connect
 (below).
@@ -1096,8 +1097,10 @@ xcodebuild -project MasonApps.xcodeproj -scheme Practice \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath build/dd test
 ```
 
-CI runs the same for every app on every change under `ios/`
-(`.github/workflows/ios.yml`).
+CI runs the same for each app a change touches, and for every app when the
+change is to something they share, like `project.yml` or MasonKit
+(`.github/workflows/ios.yml`). Jobs GitHub cancels for want of a Mac runner
+are run again (`ios-retry.yml`).
 
 ## Install
 
