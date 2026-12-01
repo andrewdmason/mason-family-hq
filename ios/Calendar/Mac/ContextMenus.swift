@@ -14,10 +14,24 @@ import SwiftUI
 
 // MARK: Copying an event
 
-/// An event copied from its menu, to paste on a day or a time.
+/// Events copied from a menu or with ⌘C, to paste on a day or a time:
+/// one, or several picked out together.
 struct CopiedEvent {
-    var draft: CardDraft
+    var drafts: [CardDraft]
     var title: String
+
+    init(draft: CardDraft, title: String) {
+        drafts = [draft]
+        self.title = title
+    }
+
+    init(drafts: [CardDraft]) {
+        self.drafts = drafts
+        title = "\(drafts.count) Events"
+    }
+
+    /// "Paste “Piano”", "Paste 3 Events".
+    var pasteLabel: String { drafts.count == 1 ? "Paste “\(title)”" : "Paste \(title)" }
 }
 
 extension CalendarStore {
@@ -36,6 +50,15 @@ extension CalendarStore {
         save(CardSave(event: nil, before: draft, after: draft), report: report)
         return Day(draft.event.start, in: calendar)
     }
+
+    /// Copies pasted together: the earliest on `day`, the rest keeping
+    /// their days (and at `minutes`, their times) after it
+    /// (`EventCopy.placements`). Says the first day one went on.
+    @discardableResult
+    func addCopies(_ copied: [CardDraft], on day: Day, at minutes: Int?, report: @escaping (String) -> Void) -> Day {
+        let places = EventCopy.placements(copied.map(\.event), on: day, at: minutes, in: board.calendar(on: day))
+        return zip(copied, places).map { draft, place in addCopy(draft, on: place.day, at: place.minutes, report: report) }.min() ?? day
+    }
 }
 
 extension AppModel {
@@ -46,12 +69,18 @@ extension AppModel {
         let opened = store.board.opened(item)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(EventCopy.text(opened.event, in: opened.calendar()), forType: .string)
+        copied = CopiedEvent(draft: copyDraft(opened), title: opened.title)
+    }
+
+    /// An event as it pastes: one that can't be changed here pastes onto
+    /// the signed-in member's own calendar.
+    func copyDraft(_ opened: EventItem) -> CardDraft {
         var draft = store.cardDraft(for: opened)
         if !store.board.isEditable(opened.event), let me {
             draft.event.memberEmail = me
             draft.going = []
         }
-        copied = CopiedEvent(draft: draft, title: opened.title)
+        return draft
     }
 
     /// The copied event pasted in the window on `day`, at `minutes` (nil:
@@ -59,7 +88,7 @@ extension AppModel {
     func paste(on day: Day, at minutes: Int?) {
         guard let copied else { return }
         let window = window
-        let landed = store.addCopy(copied.draft, on: day, at: minutes) { window.report($0) }
+        let landed = store.addCopies(copied.drafts, on: day, at: minutes) { window.report($0) }
         if !daysInView.contains(landed) { window.day = landed }
     }
 
@@ -91,6 +120,9 @@ struct EventMenuActions {
     var report: (String) -> Void
     /// Open a trip's card in the window.
     var showTrip: (UUID) -> Void
+    /// In the window's grid, where events are picked out: on one of several
+    /// picked out, the menu is theirs (`SelectionMenu`).
+    var picks = false
 }
 
 /// The menu on an event: open it (or its drive's event), star it, join,
@@ -105,6 +137,15 @@ struct EventMenu: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        if actions.picks, model.window.inGroup(item, in: store.board) {
+            SelectionMenu()
+        } else {
+            single
+        }
+    }
+
+    @ViewBuilder
+    private var single: some View {
         let board = store.board
         let drive = item.event.isDrive
         // A drive's menu is its event's, less what changes the event.
@@ -266,7 +307,8 @@ extension WindowState {
         EventMenuActions(
             open: { [weak self] item, deleting in self?.open(item, anchor: anchor, in: model.store, deleting: deleting) },
             report: { [weak self] in self?.report($0) },
-            showTrip: { [weak model] in model?.showTrip($0) }
+            showTrip: { [weak model] in model?.showTrip($0) },
+            picks: true
         )
     }
 }
@@ -336,7 +378,7 @@ struct DayMenu: View {
             }
         }
         if let copied = model.copied {
-            Button("Paste “\(copied.title)” \(on)", systemImage: "doc.on.clipboard") { model.paste(on: day, at: minutes) }
+            Button("\(copied.pasteLabel) \(on)", systemImage: "doc.on.clipboard") { model.paste(on: day, at: minutes) }
         }
         if showDay || showWeek || !model.daysInView.contains(.today()) { Divider() }
         if showDay {

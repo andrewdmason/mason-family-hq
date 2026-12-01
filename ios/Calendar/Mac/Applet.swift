@@ -263,9 +263,9 @@ struct AppletView: View {
             }
         }
         if let copied = model.copied {
-            Button("Paste “\(copied.title)” on \(MacStyle.shortDate(day))", systemImage: "doc.on.clipboard") {
+            Button("\(copied.pasteLabel) on \(MacStyle.shortDate(day))", systemImage: "doc.on.clipboard") {
                 let state = state
-                state.pick(store.addCopy(copied.draft, on: day, at: nil) { state.report($0) })
+                state.pick(store.addCopies(copied.drafts, on: day, at: nil) { state.report($0) })
             }
         }
         Divider()

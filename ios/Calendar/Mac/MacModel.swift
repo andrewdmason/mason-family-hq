@@ -101,10 +101,13 @@ struct GridDrag: Equatable {
 }
 
 /// A change to a repeating event made by dragging, waiting on "this one or
-/// all of them".
+/// all of them": one event's, or the events picked out moved together.
 struct PendingSave: Identifiable {
     let id = UUID()
-    var save: CardSave
+    var saves: [CardSave]
+
+    init(save: CardSave) { saves = [save] }
+    init(saves: [CardSave]) { self.saves = saves }
 }
 
 /// What the pointer is over on the grid: someone else's event, to say what it is.
@@ -153,6 +156,14 @@ final class WindowState {
     var iconFor: IconSubject?
     /// The School week open off the toolbar's School button.
     var schoolWeek: SchoolWeekRequest?
+    /// The events picked out on the grid, by event (a drive's is the event
+    /// it's for): the one whose card is open, or several ⌘- or ⇧-clicked,
+    /// for the batch menu and keys (Selection.swift).
+    var selection: Set<UUID> = []
+    /// The events picked out, being dragged together: how far.
+    var groupMove: GroupMove?
+    /// The events picked out, their delete being asked about.
+    var deletingSelection = false
 
     /// A trip dialog is up: a new trip, a trip being edited, a piece,
     /// attaching, an icon being picked.
@@ -200,6 +211,7 @@ final class WindowState {
             return
         }
         cardAnchor = anchor
+        selection = [opened.id]
         card = CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting)
     }
 
@@ -208,6 +220,7 @@ final class WindowState {
     func compose(for member: String, on day: Day, from start: Int, to end: Int, reveal: Bool = false, in store: CalendarStore) {
         putAwayCard()
         peek = nil
+        selection = []
         if reveal { self.reveal = start / 60 }
         let calendar = store.board.calendar(on: day)
         ghost = GridDrag(kind: .create, day: day, start: start, end: end)
