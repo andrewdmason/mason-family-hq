@@ -81,6 +81,10 @@ final class HouseBustle {
     let node = SCNNode()
     private let lock = NSLock()
     private var started = false
+    private var talkative = false
+    private var held: Int?
+    /// Who's out and where, as of the last moment.
+    private var out: [(n: Int, at: SIMD2<Float>)] = []
     private var strollers: [Stroller] = []
     private var cars: [Car] = []
     private var scenes: [Scene: SCNNode] = [:]
@@ -220,6 +224,8 @@ final class HouseBustle {
     // MARK: Who's about
 
     private final class Stroller {
+        /// Which of them it is, in the order they're set going: who they are (HouseChats.walkers).
+        let n: Int
         let figure: MathCharacter
         let holder = SCNNode()
         let way: Way
@@ -235,7 +241,8 @@ final class HouseBustle {
         var rested: Float = 0
         var yaw: Float = 0
 
-        init(look: MathLook, height: Float, way: Way, at s: Float, speed: Float, back: Bool, night: Bool) {
+        init(n: Int, look: MathLook, height: Float, way: Way, at s: Float, speed: Float, back: Bool, night: Bool) {
+            self.n = n
             figure = MathCharacter(look: look, height: height)
             (self.way, self.s, self.speed, self.back, self.night) = (way, s, speed, back, night)
             figure.play(speed > 2.5 ? "sprint" : "walk", speed: speed > 2.5 ? 1.0 : 1.15)
@@ -284,7 +291,7 @@ final class HouseBustle {
         for (n, round) in rounds.enumerated() {
             for i in 0..<round.1 {
                 let jogger = n == 0 && i == 0, kid = n == 1 && i == 2
-                let who = Stroller(look: Self.someone(&rng), height: kid ? 1.2 : 1.42 + rng.unit() * 0.12, way: round.0,
+                let who = Stroller(n: made.count, look: Self.someone(&rng), height: kid ? 1.2 : 1.42 + rng.unit() * 0.12, way: round.0,
                                    at: round.0.length * (Float(i) + rng.unit() * 0.6) / Float(round.1),
                                    speed: jogger ? 3.1 : kid ? 1.7 : 1.15 + rng.unit() * 0.3, back: i % 2 == 1, night: i == 0 && n < 2)
                 // One of them on Avalon has a dog along.
@@ -325,6 +332,26 @@ final class HouseBustle {
         lock.unlock()
     }
 
+    /// Whether whoever's playing can stop the people out walking for a chat: set from the main thread.
+    var chatty: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return talkative }
+        set { lock.lock(); talkative = newValue; lock.unlock() }
+    }
+
+    /// Stop one of them for a chat, by their number (nil lets them go): they stand and face whoever's playing until let go.
+    func hold(_ n: Int?) {
+        lock.lock()
+        held = n
+        lock.unlock()
+    }
+
+    /// Who's out walking and can be spoken to just now, and where: kept up by the renderer's thread.
+    var about: [(n: Int, at: SIMD2<Float>)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return talkative ? out : []
+    }
+
     /// Where the cars are, as round things for somebody on foot to keep out of.
     var inTheRoad: [HouseGround.Post] {
         lock.lock()
@@ -344,7 +371,7 @@ final class HouseBustle {
     /// A moment of the town's comings and goings. `player` is where whoever's playing is, if anyone is.
     func step(_ dt: Float, player: SIMD3<Float>?) {
         lock.lock()
-        let (going, people, wheels, odd, on, dark) = (started, strollers, cars, scenes, showing, lit)
+        let (going, people, wheels, odd, on, dark, stopped) = (started, strollers, cars, scenes, showing, lit, held)
         lock.unlock()
         guard going else { return }
         clock += dt
@@ -356,6 +383,12 @@ final class HouseBustle {
             who.figure.update(dt)
             var spot = who.way.at(who.s)
             who.rested += dt
+            // Stopped for a chat: they stand, and keep facing whoever stopped them, for as long as it lasts.
+            if who.n == stopped {
+                if who.waving <= 0, who.figure.has("idle") { who.figure.play("idle") }
+                who.waving = max(who.waving, 0.25)
+                who.rested = 0
+            }
             // Somebody's come close: they stop, turn and wave. (Not again for a while: they've places to be.)
             if who.waving <= 0, who.rested > 14, let near, simd_distance(near, spot.p) < 2.4 {
                 who.waving = 2.6
@@ -384,6 +417,11 @@ final class HouseBustle {
                 dog.simdEulerAngles.y = who.yaw
             }
         }
+        // Who's out, and where, for whoever's playing to stop for a chat.
+        let seen = people.filter { !$0.holder.isHidden }.map { (n: $0.n, at: SIMD2($0.holder.simdPosition.x, $0.holder.simdPosition.z)) }
+        lock.lock()
+        out = seen
+        lock.unlock()
         // The ducks are in the road while they're crossing: the cars wait for them.
         var inTheWay: [SIMD2<Float>] = []
         if let near { inTheWay.append(near) }

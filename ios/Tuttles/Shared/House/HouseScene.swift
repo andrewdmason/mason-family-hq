@@ -974,7 +974,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         let others = Array(visitors.values), walker = self.walker
         let open = openNow, shown = lifeFloor
         var follow = following
-        let all = targets
+        var all = targets
         lock.unlock()
         /// Indoors (or upstairs, or down) they're seen when that house is open on that floor; out of doors, always.
         func hidden(_ who: HouseWalker) -> Bool {
@@ -1056,6 +1056,11 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
                 if began { self.changed?() }
             }
         }
+        // The people out walking, wherever they've got to, to stop for a chat (HouseChats.swift).
+        for person in bustle.about where HouseChats.walkers.indices.contains(person.n) {
+            all.append(HouseTarget(id: "walker:\(person.n)", at: SIMD3(person.at.x, 0, person.at.y),
+                                   label: "Talk to \(HouseChats.walkers[person.n].name)", reach: 2.2, symbol: "bubble.left.fill"))
+        }
         // What's in reach: the nearest thing that can be used, on the floor they're on.
         var best: (target: HouseTarget, gap: Float)?
         if walker.free {
@@ -1068,12 +1073,17 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         let was = reached
         reached = best?.target
         lock.unlock()
-        if was != best?.target {
+        // (Somebody walking moves every moment: it's still them, and only a different somebody, or a different
+        // button, is news.)
+        if was.map(Self.button) != best.map({ Self.button($0.target) }) {
             let now = best?.target
             DispatchQueue.main.async { [weak self] in self?.inReach?(now) }
         }
         return follow
     }
+
+    /// What the button for a target shows, without where the target is.
+    private static func button(_ target: HouseTarget) -> String { "\(target.id)|\(target.label)|\(target.symbol)|\(target.reach)" }
 
     /// How high the ground is at a point of the town, whether it's water, and which house it's indoors of.
     private static func surface(_ p: SIMD2<Float>, _ floor: Int, _ houses: [(kid: String, built: HouseBuilt)],

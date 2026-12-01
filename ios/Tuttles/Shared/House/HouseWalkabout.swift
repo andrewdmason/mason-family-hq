@@ -76,7 +76,7 @@ final class HouseWalkabout {
     }
 
     @ObservationIgnored let stage: HouseStage
-    @ObservationIgnored private let house = HouseStore.shared
+    @ObservationIgnored let house = HouseStore.shared
     @ObservationIgnored private weak var store: ChatStore?
 
     /// Who's playing: their own id, the house they live in, and whether they're a kid, Dad ("owner") or Mom ("parent").
@@ -88,7 +88,12 @@ final class HouseWalkabout {
 
     /// What's in reach, for the button that uses it.
     var prompt: HouseTarget?
-    var said: Said?
+    var said: Said? {
+        // (Whoever was stopped in the street for a chat goes on their way once it's over.)
+        didSet { if said == nil, holding != nil { holding = nil; stage.bustle.hold(nil) } }
+    }
+    /// One of the people out walking, stood still for a chat (HouseChats.swift).
+    @ObservationIgnored var holding: Int?
     /// What's said, being typed out on the card.
     @ObservationIgnored let speech = HouseSpeech()
     var toast: String?
@@ -103,10 +108,10 @@ final class HouseWalkabout {
     @ObservationIgnored var vocab: [HuzzWord] = []
 
     /// How many things each neighbour has said today.
-    @ObservationIgnored private var turns: [String: Int] = [:]
+    @ObservationIgnored var turns: [String: Int] = [:]
     /// How far talking to Tuttles has got today, and what picking each of the replies he's waiting on does.
     @ObservationIgnored private(set) var tuttlesChat = HouseTuttles.Chat()
-    @ObservationIgnored private var answering: [() -> Void] = []
+    @ObservationIgnored var answering: [() -> Void] = []
     /// Things that are there for a moment: water from a can.
     @ObservationIgnored private var effects: [(prop: HouseProp, until: Date)] = []
     @ObservationIgnored private var telling = 0
@@ -277,6 +282,8 @@ final class HouseWalkabout {
         props += effects.map(\.prop)
         stage.setProps(props)
         stage.setTargets(playing ? targets : [])
+        // The people out walking can be stopped for a chat by whoever's playing (they're the stage's to place: HouseScene).
+        stage.bustle.chatty = playing
     }
 
     /// Say something for a moment, over the top of the scene.
@@ -305,6 +312,8 @@ final class HouseWalkabout {
     /// Use whatever's in reach (the E key, or the button).
     func use() {
         guard playing, let target = stage.act() else { return }
+        // (Somebody stopped for a chat is let go of, unless it's them again.)
+        if let n = holding, target.id != "walker:\(n)" { holding = nil; stage.bustle.hold(nil) }
         let parts = target.id.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return }
         switch parts[0] {
@@ -315,15 +324,13 @@ final class HouseWalkabout {
         case "shoo": shoo(parts[1])
         case "sign": sheet = .project(parts[1]); MathAudio.shared.play("tap", volume: 0.4)
         case "talk": talk(parts[1])
+        case "walker": if let n = Int(parts[1]) { talkToWalker(n) }
         case "tuttles": talkToTuttles()
         case "huzz": huzz.use(parts[1])
         case "plinth": look(parts[1])
         case "pet": pet(parts[1])
         case "odd":
-            if let scene = HouseBustle.Scene(rawValue: parts[1]) {
-                said = Said(who: scene.said.who, text: scene.said.text, symbol: "questionmark.bubble.fill")
-                MathAudio.shared.play("tap", volume: 0.5)
-            }
+            if let scene = HouseBustle.Scene(rawValue: parts[1]) { lookAt(scene) }
         default: break
         }
     }
@@ -796,10 +803,14 @@ final class HouseWalkabout {
     private func pet(_ name: String) {
         stage.life.delight(name)
         MathAudio.shared.play("equip", volume: 0.5)
-        guard house.state.carrying("treat") > 0 else {
-            tell("\(name) likes that. A treat would go down better: there's one for each of the day's goals.")
-            return
-        }
+        // What they're thinking, in a voice of their own.
+        let turn = turns["pet:\(name)", default: Int(HouseFinds.seed(name, MathStore.day()) % 4)]
+        turns["pet:\(name)"] = turn + 1
+        answering = []
+        said = Said(who: name, text: HouseChats.thought(name, turn: turn), symbol: "pawprint.fill",
+                    footnote: house.state.carrying("treat") > 0 ? nil : "A treat would go down better: there's one for each of the day's goals, and Dumpling has one for a word.",
+                    voice: HouseChats.petVoice(name))
+        guard house.state.carrying("treat") > 0 else { return }
         house.perform(.pocket(what: "treat", by: -1))
         let lives = town.pets[name.lowercased()]?.home ?? HouseTown.parentsID
         house.post("treat", to: home, data: .init(pet: name.lowercased()))
@@ -884,7 +895,7 @@ final class HouseWalkabout {
     }
 
     /// What's going on in the town, for a neighbour to pass on.
-    private func news() -> [String] {
+    func news() -> [String] {
         let town = self.town
         var lines: [String] = []
         for project in HouseProjects.all {
@@ -900,21 +911,6 @@ final class HouseWalkabout {
         if left > 0 { lines.append("There \(left == 1 ? "is one thing" : "are \(left) things") lying about town today that nobody's picked up. Look for the glint.") }
         if !vocabDone || !mathDone { lines.append("More turns up around town once the day's practice is done. Don't ask me how it knows.") }
         return lines
-    }
-
-    private func talk(_ id: String) {
-        guard let resident = HouseNeighbours.residents.first(where: { $0.id == id }) else { return }
-        let turn = turns[id, default: 0]
-        turns[id] = turn + 1
-        let line = HouseNeighbours.line(resident, turn: turn, day: MathStore.day(), words: words, news: news())
-        said = Said(who: resident.name, text: line.text, symbol: "bubble.left.fill", footnote: line.word.map { "\($0.word): \($0.meaning)" }, voice: .resident(resident.id))
-        MathAudio.shared.play("tap", volume: 0.5)
-        // They give a little hop as they say it.
-        if let body = stage.prop("res:\(id)") {
-            let hop = SCNAction.sequence([.moveBy(x: 0, y: 0.25, z: 0, duration: 0.12), .moveBy(x: 0, y: -0.25, z: 0, duration: 0.14)])
-            hop.timingMode = .easeOut
-            body.childNode(withName: "body", recursively: false)?.runAction(hop)
-        }
     }
 
     // MARK: Tuttles
