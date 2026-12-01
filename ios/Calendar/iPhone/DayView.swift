@@ -6,12 +6,14 @@ import UIKit
 struct DayPager: View {
     let me: String?
     @Environment(CalendarNav.self) private var nav
+    /// The page the pager is on, its own: the day only takes it once a swipe
+    /// has settled. Bound straight to the day, the day changed mid-swipe (as
+    /// the page crossed halfway) and came back to the pager as a scroll of its
+    /// own, which cut the paging off and left it stuck between two days.
+    @State private var page: Day?
 
     var body: some View {
-        let day = Binding<Day?>(
-            get: { nav.day },
-            set: { if let new = $0, new != nav.day { nav.scrolled(to: new) } }
-        )
+        let shown = Binding<Day?>(get: { page ?? nav.day }, set: { page = $0 })
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 ForEach(CalendarNav.days, id: \.self) { day in
@@ -24,7 +26,14 @@ struct DayPager: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollIndicators(.hidden)
-        .scrollPosition(id: day)
+        .scrollPosition(id: shown)
+        .onScrollPhaseChange { _, phase in
+            if phase == .idle, let page, page != nav.day { nav.scrolled(to: page) }
+        }
+        // The day changed elsewhere (the week strip, Today, a jump): go there.
+        .onChange(of: nav.day) { _, day in
+            if page != nil, page != day { page = day }
+        }
     }
 }
 
