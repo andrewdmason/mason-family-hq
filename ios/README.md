@@ -915,6 +915,19 @@ is whoever signs in.
   the event's card with its delete question up, and Delete Trip… asks.
   Pasting a TeamSnap or feed event puts the copy on your own calendar; a copy
   doesn't repeat and has no RSVP or drives.
+- **Picking out events** (`Selection.swift`), as in Calendar and the Finder.
+  A click picks an event out and opens its card, and it stays picked out (a
+  solid fill and white words; a ring on what's solid already; a thicker line
+  or ringed face for the family's) once the card goes. ⌘- or ⇧-click adds an
+  event or takes it away, with no card; a click on empty grid, Esc, or going
+  to another week picks out nothing, and ⌘A picks out all your events in
+  view. A right-click on one of several picked out is their menu: Star or
+  Unstar, Copy, Duplicate, Hide, Select None, Delete N Events…. Dragging one
+  moves them all by as much (asking once "this one or all" when any repeat).
+  ⌫ deletes after asking (this one or the whole series, and which can't be
+  deleted here), ⌘C copies, and ⌘D duplicates. Copied together, they paste
+  together: the earliest where you paste, the rest keeping their days and
+  times after it. A drive is picked out as its event.
 - **Waiting on you** (`SidebarPending.swift`, rules in `Shared/Pending.swift`).
   Under the sidebar's month, two lists, each gone when it's empty:
   - **Needs a response**: Google invites to you that you haven't answered

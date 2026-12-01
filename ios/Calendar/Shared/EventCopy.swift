@@ -46,6 +46,27 @@ enum EventCopy {
         return draft
     }
 
+    /// Where each of several events copied together goes when they're pasted
+    /// on `day`, in the same order: the earliest day's lands on `day`, and
+    /// the rest keep their days after it. At `minutes`, the earliest timed
+    /// one starts then and the other timed ones keep their distance from it,
+    /// running on into the next day if they must; nil keeps their own times.
+    /// An all-day one has no time (nil).
+    static func placements(_ events: [EventDraft], on day: Day, at minutes: Int?, in calendar: Calendar = .current) -> [(day: Day, minutes: Int?)] {
+        let days = events.map { Day($0.start, in: calendar) }
+        guard let first = days.min() else { return [] }
+        let timed = events.filter { !$0.allDay }.map(\.start).min()
+        let from = timed.map { (Day($0, in: calendar), CalendarRules.minutes($0, in: calendar)) }
+        return zip(events, days).map { event, own in
+            let after = first.days(to: own, in: calendar)
+            guard !event.allDay, let minutes, let from else { return (day.adding(days: after, in: calendar), nil) }
+            // Minutes from the earliest timed one's start, kept.
+            let gap = from.0.days(to: own, in: calendar) * 24 * 60 + CalendarRules.minutes(event.start, in: calendar) - from.1
+            let total = max(minutes + gap, 0) + first.days(to: from.0, in: calendar) * 24 * 60
+            return (day.adding(days: total / (24 * 60), in: calendar), total % (24 * 60))
+        }
+    }
+
     private static func date(_ day: Day, in calendar: Calendar) -> String {
         var style = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: calendar.timeZone)
         style = style.weekday(.abbreviated).month(.abbreviated).day()
