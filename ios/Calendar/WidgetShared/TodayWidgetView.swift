@@ -141,10 +141,11 @@ struct TodayWidgetView: View {
     /// One line of the list, and how tall it is.
     private enum Line: Identifiable {
         case stop(Rundown.Part, detail: String?)
-        /// `listed`: the family's events follow on lines of their own, so
-        /// they're not named here.
+        /// `listed`: the family's events follow on lines of their own (on a
+        /// day with nothing of the member's), so they're not named here.
         case gap(Rundown.Part, lead: String?, clock: Bool, listed: Bool)
-        /// Someone else's event on a line of its own.
+        /// Someone else's event on a line of its own, on a day the member has
+        /// nothing of their own.
         case family(Agenda.Row, in: String)
 
         var id: String {
@@ -167,10 +168,10 @@ struct TodayWidgetView: View {
     private static let live = CalendarStyle.accent
 
     /// The day from now on, as lines. A widget can't be scrolled or tapped
-    /// open, so what's over is left off; `open` lists the family's events
-    /// under each gap, for when there's the room, where otherwise the gap's
-    /// own line names them.
-    private func lines(_ day: Rundown, open: Bool) -> [Line] {
+    /// open, so what's over is left off. The family's events are named on the
+    /// gap's own line, "45m  (J: Surfing)", as in the Mac's menu bar applet;
+    /// they only get lines of their own when the member has nothing on.
+    private func lines(_ day: Rundown) -> [Line] {
         let anyStops = day.parts.contains { $0.kind == .stop }
         let isLive = day.parts.contains { $0.phase == .now }
         var lines: [Line] = []
@@ -189,11 +190,7 @@ struct TodayWidgetView: View {
                 lines.append(.stop(part, detail: detail))
                 // The family's, wholly inside it.
                 if !part.others.isEmpty {
-                    if open {
-                        lines += part.others.map { .family($0, in: part.id) }
-                    } else {
-                        lines.append(.gap(part, lead: nil, clock: false, listed: false))
-                    }
+                    lines.append(.gap(part, lead: nil, clock: false, listed: false))
                 }
             case .gap:
                 let isNow = part.phase == .now
@@ -208,7 +205,7 @@ struct TodayWidgetView: View {
                 } else {
                     nil
                 }
-                let listed = open || !anyStops
+                let listed = !anyStops
                 if lead != nil || (!listed && !part.others.isEmpty) {
                     lines.append(.gap(part, lead: lead, clock: part.end != nil && (isNow || part.length != nil), listed: listed))
                 }
@@ -228,11 +225,8 @@ struct TodayWidgetView: View {
 
     private func list(_ model: TodayWidgetModel, _ day: Rundown) -> some View {
         GeometryReader { geo in
-            // The family's events on lines of their own if all of that fits;
-            // if not, named on the gaps' lines.
             let room = geo.size.height - (day.agenda.upcoming ? 16 : 0)
-            let opened = lines(day, open: true)
-            let all = opened.reduce(0) { $0 + $1.height } <= room ? opened : lines(day, open: false)
+            let all = lines(day)
             // As many as fit, with room kept for saying there are more.
             let fits: Int = {
                 var used: CGFloat = 0
