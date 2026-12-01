@@ -29,11 +29,13 @@ private final class HouseHeldKeys {
 }
 
 /// Walking by the keys, while the town's on screen: W A S D or the arrows steer (Shift runs), E or Space
-/// uses what's in reach, and 1, 2 and 3 wave, shake a head and hop. A key typed into a text field, or with
-/// ⌘ held, or while a sheet's up, is left alone.
+/// uses what's in reach, and 1, 2 and 3 wave, shake a head and hop (or, with replies waiting on the card,
+/// pick one). A key typed into a text field, or with ⌘ held, or while a sheet's up, is left alone.
 private struct HouseWalkKeys: ViewModifier {
     let stage: HouseStage
     let use: () -> Void
+    /// Picks the nth reply on the card, if there are replies waiting: true if it did.
+    let pick: (Int) -> Bool
     @State private var monitor: Any?
     @State private var resigned: Any?
     @State private var keys = HouseHeldKeys()
@@ -42,7 +44,7 @@ private struct HouseWalkKeys: ViewModifier {
         content
             .onAppear {
                 guard monitor == nil else { return }
-                let (keys, stage, use) = (keys, stage, use)
+                let (keys, stage, use, pick) = (keys, stage, use, pick)
                 monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
                     MainActor.assumeIsolated {
                         // (A card that's up is a window of its own, and the keys are its: to answer with, to close it by.)
@@ -72,9 +74,9 @@ private struct HouseWalkKeys: ViewModifier {
                             guard !event.isARepeat else { return [14, 49, 18, 19, 20].contains(event.keyCode) ? nil : event }
                             switch event.keyCode {
                             case 14, 49: use(); return nil
-                            case 18: stage.emote(0); return nil
-                            case 19: stage.emote(1); return nil
-                            case 20: stage.emote(2); return nil
+                            case 18: if !pick(0) { stage.emote(0) }; return nil
+                            case 19: if !pick(1) { stage.emote(1) }; return nil
+                            case 20: if !pick(2) { stage.emote(2) }; return nil
                             default: return event
                             }
                         }
@@ -101,9 +103,9 @@ private struct HouseWalkKeys: ViewModifier {
 
 extension View {
     /// Walking by the keys, on the Mac. (The phone has the stick: `HouseStick`.)
-    func houseWalkKeys(_ stage: HouseStage, use: @escaping () -> Void) -> some View {
+    func houseWalkKeys(_ stage: HouseStage, pick: @escaping (Int) -> Bool = { _ in false }, use: @escaping () -> Void) -> some View {
         #if os(macOS)
-        modifier(HouseWalkKeys(stage: stage, use: use))
+        modifier(HouseWalkKeys(stage: stage, use: use, pick: pick))
         #else
         self
         #endif
@@ -176,37 +178,75 @@ enum HouseWalkLook {
     static let ink = Color(red: 0.35, green: 0.23, blue: 0.16)
 }
 
-/// What somebody's just said, or what something says of itself: who, the words, and a line under them.
+/// What somebody's just said, or what something says of itself: who, the words, and a line under them. With
+/// replies to pick from (Tuttles waiting on an answer), a button for each under it, and only the cross closes it.
 struct HouseSaidCard: View {
     let said: HouseWalkabout.Said
+    var answer: (Int) -> Void = { _ in }
     let close: () -> Void
 
     var body: some View {
-        Button(action: close) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 7) {
-                    Image(systemName: said.symbol).foregroundStyle(TuttlesLook.accent)
-                    Text(said.who).font(.system(.headline, design: .rounded).weight(.heavy))
-                    Spacer(minLength: 8)
-                    Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                }
-                Text(said.text)
-                    .font(.system(.body, design: .rounded))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let footnote = said.footnote {
-                    Text(footnote).font(.system(.footnote, design: .rounded).weight(.semibold)).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                }
+        if said.replies.isEmpty {
+            Button(action: close) { card(cross: Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("house.said")
+        } else {
+            card(cross: Button(action: close) {
+                Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary).padding(6).contentShape(.rect)
             }
-            .padding(.horizontal, 16).padding(.vertical, 13)
-            .frame(maxWidth: 460, alignment: .leading)
-            .foregroundStyle(HouseWalkLook.ink)
-            .background(.white.opacity(0.92), in: .rect(cornerRadius: 20))
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close"))
+            .accessibilityIdentifier("house.said")
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("house.said")
+    }
+
+    private func card(cross: some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                Image(systemName: said.symbol).foregroundStyle(TuttlesLook.accent)
+                Text(said.who).font(.system(.headline, design: .rounded).weight(.heavy))
+                Spacer(minLength: 8)
+                cross
+            }
+            Text(said.text)
+                .font(.system(.body, design: .rounded))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if let footnote = said.footnote {
+                Text(footnote).font(.system(.footnote, design: .rounded).weight(.semibold)).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+            }
+            if !said.replies.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(said.replies.enumerated()), id: \.offset) { n, reply in
+                        Button { answer(n) } label: {
+                            HStack(spacing: 8) {
+                                #if os(macOS)
+                                Text("\(n + 1)")
+                                    .font(.system(.caption, design: .rounded).weight(.heavy))
+                                    .frame(width: 20, height: 20)
+                                    .background(.white.opacity(0.9), in: .rect(cornerRadius: 5))
+                                #endif
+                                Text(reply).font(.system(.subheadline, design: .rounded).weight(.bold)).multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(TuttlesLook.accent.opacity(0.12), in: .rect(cornerRadius: 12))
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("house.reply.\(n)")
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .frame(maxWidth: 460, alignment: .leading)
+        .foregroundStyle(HouseWalkLook.ink)
+        .background(.white.opacity(0.92), in: .rect(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
     }
 }
 

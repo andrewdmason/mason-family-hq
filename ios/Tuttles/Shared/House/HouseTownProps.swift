@@ -46,6 +46,7 @@ enum HouseTownProps {
         all += ["dig", "glint", "ripple", "site", "pond", "fountain", "bandstand", "bigtree", "swings", "museum", "plinth"]
         all += exhibitKinds.map { "exhibit:\($0)" }
         all.append("case")
+        all.append("tuttles")
         return all
     }()
 
@@ -77,6 +78,7 @@ enum HouseTownProps {
         case "museum": return museum()
         case "plinth": return plinth()
         case "case": return glassCase()
+        case "tuttles": return HouseTuttles.model()
         default: break
         }
         let parts = key.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
