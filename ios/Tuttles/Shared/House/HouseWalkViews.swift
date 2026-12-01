@@ -180,24 +180,37 @@ enum HouseWalkLook {
 
 /// What somebody's just said, or what something says of itself: who, the words, and a line under them. With
 /// replies to pick from (Tuttles waiting on an answer), a button for each under it, and only the cross closes it.
+/// Somebody talking (a `voice` on what's said) has it typed out and babbled as it goes (HouseBabble.swift): a tap
+/// hurries it to the end, and the replies come up once it's all said.
 struct HouseSaidCard: View {
     let said: HouseWalkabout.Said
+    /// What types it out; without one, it's all there at once.
+    var speech: HouseSpeech? = nil
     var answer: (Int) -> Void = { _ in }
     let close: () -> Void
 
+    /// Still being said.
+    private var typing: Bool { speech.map { $0.line == said.text && $0.typing } ?? false }
+
     var body: some View {
-        if said.replies.isEmpty {
-            Button(action: close) { card(cross: Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)) }
+        Group {
+            if said.replies.isEmpty {
+                Button { if typing { speech?.finish() } else { close() } } label: {
+                    card(cross: Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary))
+                }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("house.said")
-        } else {
-            card(cross: Button(action: close) {
-                Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary).padding(6).contentShape(.rect)
+            } else {
+                card(cross: Button(action: close) {
+                    Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary).padding(6).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close"))
+                .accessibilityIdentifier("house.said")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close"))
-            .accessibilityIdentifier("house.said")
         }
+        .onChange(of: said.id, initial: true) { speech?.say(said.text, voice: said.voice) }
+        .onDisappear { speech?.stop() }
     }
 
     private func card(cross: some View) -> some View {
@@ -208,10 +221,14 @@ struct HouseSaidCard: View {
                 Spacer(minLength: 8)
                 cross
             }
-            Text(said.text)
+            Text(speech?.typed(said.text) ?? AttributedString(said.text))
                 .font(.system(.body, design: .rounded))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .onTapGesture { speech?.finish() }
+                .accessibilityLabel(said.text)
             if let footnote = said.footnote {
                 Text(footnote).font(.system(.footnote, design: .rounded).weight(.semibold)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
@@ -240,6 +257,12 @@ struct HouseSaidCard: View {
                     }
                 }
                 .padding(.top, 4)
+                // (Room kept for them while it's said, so the card doesn't jump when they come.)
+                .opacity(typing ? 0 : 1)
+                .offset(y: typing ? 6 : 0)
+                .allowsHitTesting(!typing)
+                .accessibilityHidden(typing)
+                .animation(.easeOut(duration: 0.22), value: typing)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 13)

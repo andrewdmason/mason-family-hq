@@ -111,6 +111,8 @@ final class HuzzDesk {
     }
 
     var card: Card?
+    /// What she's saying, being typed out and babbled in her voice (HouseBabble.swift).
+    @ObservationIgnored let speech = HouseSpeech()
 
     @ObservationIgnored private unowned let walk: HouseWalkabout
     @ObservationIgnored private var answer: ((Int) -> Void)?

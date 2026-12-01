@@ -1033,7 +1033,7 @@ struct HouseHomeView: View {
             // Walking about: what somebody's just said, and the button for whatever's in reach.
             if playing, !covered, placing == nil, !moving {
                 if let said = walkabout.said {
-                    HouseSaidCard(said: said, answer: { walkabout.answer($0) }) { walkabout.said = nil }
+                    HouseSaidCard(said: said, speech: walkabout.speech, answer: { walkabout.answer($0) }) { walkabout.said = nil }
                         .padding(.horizontal, 16)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if let target = walkabout.prompt {

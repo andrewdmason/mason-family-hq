@@ -19,6 +19,7 @@ enum DebugRender {
         let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal"), today = Launch.value("render-today")
         let dashboard = Launch.value("render-dashboard")
         if let folder = Launch.value("render-music") { renderMusic(to: folder) }
+        if let folder = Launch.value("render-babble") { renderBabble(to: folder) }
         guard run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
@@ -56,6 +57,36 @@ enum DebugRender {
                 print("MUSIC \(url.path) \(Int(sound.seconds))s")
             } catch {
                 print("MUSIC failed \(piece.name): \(error)")
+            }
+        }
+        exit(0)
+    }
+
+    /// `--render-babble=<folder>`: everybody in town saying a line of their own, the way the card says it, as .wav
+    /// files to listen to. Nothing's played; it quits when they're written.
+    private static func renderBabble(to folder: String) {
+        NSApp.setActivationPolicy(.prohibited)
+        var lines: [(name: String, voice: HouseVoice, text: String)] = [
+            ("tuttles", .tuttles, "Can you hear it? The hum. Under the street. It's been going since Sunday. It's in B flat, and it's getting closer."),
+            ("nana", .huzz("nana"), "It's my house. My rules. Wipe your feet, and don't touch the good cushions!"),
+        ]
+        for resident in HouseNeighbours.residents {
+            lines.append((resident.id, .resident(resident.id), resident.chatter.first ?? "Hello there. Lovely day for it, isn't it?"))
+        }
+        for girl in HuzzHouse.girls { lines.append((girl.id, .huzz(girl.id), "Oh, hi! Did you come all the way down Bay Road just to see me?")) }
+        let format = AVAudioFormat(standardFormatWithSampleRate: Double(HouseBabble.rate), channels: 1)!
+        for line in lines {
+            let samples = HouseBabble.render(line.text, voice: line.voice)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)), let channel = buffer.floatChannelData else { continue }
+            buffer.frameLength = AVAudioFrameCount(samples.count)
+            samples.withUnsafeBufferPointer { channel[0].update(from: $0.baseAddress!, count: $0.count) }
+            let url = URL(fileURLWithPath: folder).appending(path: line.name + ".wav")
+            do {
+                let file = try AVAudioFile(forWriting: url, settings: format.settings)
+                try file.write(from: buffer)
+                print("BABBLE \(url.path) peak \(samples.reduce(0) { max($0, abs($1)) }) nan \(samples.contains { $0.isNaN })")
+            } catch {
+                print("BABBLE failed \(line.name): \(error)")
             }
         }
         exit(0)

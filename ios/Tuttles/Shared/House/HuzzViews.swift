@@ -188,10 +188,16 @@ struct HuzzSheet: View {
 
     private func speech(_ card: HuzzDesk.Card) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(card.text)
+            // (Typed out as she says it, in her voice; a tap hurries it along.)
+            Text(desk.speech.typed(card.text))
                 .font(.system(.title3, design: .rounded))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .onTapGesture { desk.speech.finish() }
+                .accessibilityLabel(card.text)
+                .onChange(of: card.text, initial: true) { if !flat { desk.speech.say(card.text, voice: .huzz(card.who)) } }
+                .onDisappear { desk.speech.stop() }
             if card.gained != nil || card.note != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if let gained = card.gained, gained != 0 {
@@ -271,10 +277,17 @@ struct HuzzSheet: View {
     }
 
     private func replies(_ card: HuzzDesk.Card) -> some View {
-        ForEach(Array(card.replies.enumerated()), id: \.element.id) { n, reply in
+        // (They come up once she's finished saying it.)
+        let typing = desk.speech.line == card.text && desk.speech.typing
+        return ForEach(Array(card.replies.enumerated()), id: \.element.id) { n, reply in
             HuzzRow(symbol: "bubble.right.fill", title: reply.text, key: n + 1, action: { desk.reply(reply.id) })
                 .keyboardShortcut(KeyEquivalent(Character("\(n + 1)")), modifiers: [])
                 .accessibilityIdentifier("huzz.reply.\(n)")
+                .disabled(typing)
+                .opacity(typing ? 0 : 1)
+                .offset(y: typing ? 6 : 0)
+                .accessibilityHidden(typing)
+                .animation(.easeOut(duration: 0.22).delay(Double(n) * 0.05), value: typing)
         }
     }
 

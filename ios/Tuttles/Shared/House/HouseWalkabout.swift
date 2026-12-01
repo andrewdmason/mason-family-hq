@@ -60,6 +60,9 @@ final class HouseWalkabout {
         var footnote: String? = nil
         /// Ways of answering it, when there are any: picked with `answer(_:)` (Tuttles, HouseTuttles.swift).
         var replies: [String] = []
+        /// How they sound, for somebody talking: it's typed out and babbled in it (HouseBabble.swift). Without one, it's
+        /// all there at once, quietly.
+        var voice: HouseVoice? = nil
     }
 
     /// Somebody of the family: who they are, what they're called, the house they live in, and their own house's purse and pockets.
@@ -86,6 +89,8 @@ final class HouseWalkabout {
     /// What's in reach, for the button that uses it.
     var prompt: HouseTarget?
     var said: Said?
+    /// What's said, being typed out on the card.
+    @ObservationIgnored let speech = HouseSpeech()
     var toast: String?
     var sheet: Sheet?
 
@@ -902,7 +907,7 @@ final class HouseWalkabout {
         let turn = turns[id, default: 0]
         turns[id] = turn + 1
         let line = HouseNeighbours.line(resident, turn: turn, day: MathStore.day(), words: words, news: news())
-        said = Said(who: resident.name, text: line.text, symbol: "bubble.left.fill", footnote: line.word.map { "\($0.word): \($0.meaning)" })
+        said = Said(who: resident.name, text: line.text, symbol: "bubble.left.fill", footnote: line.word.map { "\($0.word): \($0.meaning)" }, voice: .resident(resident.id))
         MathAudio.shared.play("tap", volume: 0.5)
         // They give a little hop as they say it.
         if let body = stage.prop("res:\(id)") {
@@ -930,6 +935,8 @@ final class HouseWalkabout {
     @discardableResult
     func answer(_ n: Int) -> Bool {
         guard let said, !said.replies.isEmpty, answering.indices.contains(n) else { return false }
+        // (Still being said: the replies aren't up yet, and the key hurries it along instead.)
+        if speech.typing { speech.finish(); return true }
         let pick = answering[n]
         answering = []
         pick()
@@ -948,13 +955,13 @@ final class HouseWalkabout {
             tuttlesChat.muttered += 1
             let text = n % 2 == 0 ? drama.after : HouseTuttles.mutters[(n / 2 + abs(VocabDay.number(today))) % HouseTuttles.mutters.count]
             answering = []
-            said = Said(who: "Tuttles", text: text, symbol: "drop.fill", footnote: "That's today's crisis. He'll be in another by tomorrow.")
+            said = Said(who: "Tuttles", text: text, symbol: "drop.fill", footnote: "That's today's crisis. He'll be in another by tomorrow.", voice: .tuttles)
             MathAudio.shared.play("tap", volume: 0.5)
             return
         }
         let beat = drama.beats[tuttlesChat.beat]
         answering = beat.replies.map { reply in { [weak self] in self?.tuttlesAnswered(reply, of: drama) } }
-        said = Said(who: "Tuttles", text: beat.line, symbol: "drop.fill", footnote: "Today: \(drama.title)", replies: beat.replies.map(\.say))
+        said = Said(who: "Tuttles", text: beat.line, symbol: "drop.fill", footnote: "Today: \(drama.title)", replies: beat.replies.map(\.say), voice: .tuttles)
         MathAudio.shared.play("tap", volume: 0.5)
     }
 
@@ -964,11 +971,11 @@ final class HouseWalkabout {
         tuttlesShudder()
         MathAudio.shared.play("tap", volume: 0.45)
         if over {
-            said = Said(who: "Tuttles", text: reply.back, symbol: "drop.fill", footnote: "That's today's crisis. He'll be in another by tomorrow.")
+            said = Said(who: "Tuttles", text: reply.back, symbol: "drop.fill", footnote: "That's today's crisis. He'll be in another by tomorrow.", voice: .tuttles)
         } else {
             // There's more of it: the card waits for "Go on".
             answering = [{ [weak self] in self?.talkToTuttles() }]
-            said = Said(who: "Tuttles", text: reply.back, symbol: "drop.fill", footnote: "He isn't finished.", replies: ["Go on\u{2026}"])
+            said = Said(who: "Tuttles", text: reply.back, symbol: "drop.fill", footnote: "He isn't finished.", replies: ["Go on\u{2026}"], voice: .tuttles)
         }
     }
 
