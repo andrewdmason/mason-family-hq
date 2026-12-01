@@ -1,14 +1,19 @@
 import SwiftUI
 
-// Starred on the phone: the star in the top bar opens the list of the big
-// days you've starred and the trips you're going on, however far ahead,
-// each with its icon, when it is and how long until, with the trips the
-// calendar suggests under them. A tap on an icon picks another. The rules
-// are Shared/Stars.swift and Shared/Icons.swift; the Mac's version is
-// Mac/SidebarStarred.swift.
+// Up Next on the phone, the Mac sidebar's lists in one sheet: the tray in
+// the top bar (badged with how many conflicts there are) opens the clashes
+// on your calendar and the kids' in the next 30 days with the events you've
+// flagged, then the big days you've starred and the trips you're going on,
+// however far ahead, each with its icon, when it is and how long until,
+// then the trips the calendar suggests. A conflict is one tap, to its day
+// and time on the calendar, where it's sorted out; a swipe keeps both, or
+// unflags. A tap on an icon picks another. The rules are Shared/Pending.swift,
+// Shared/Flags.swift, Shared/Stars.swift and Shared/Icons.swift; the Mac's
+// version is its sidebar (Mac/SidebarPending.swift, Mac/SidebarStarred.swift).
 
-/// From the star: what's starred, the suggested trips, and a new trip.
-struct StarredSheet: View {
+/// From the tray: conflicts, what's starred, the suggested trips, and a
+/// new trip.
+struct UpNextSheet: View {
     let me: String?
     @Environment(CalendarStore.self) private var store
     @Environment(CalendarNav.self) private var nav
@@ -21,10 +26,42 @@ struct StarredSheet: View {
 
     var body: some View {
         let today = Day.today()
+        let conflicts = store.conflictList(today: today)
         let entries = store.starredList(today: today)
         let suggestions = store.board.suggestions.sorted { $0.start < $1.start }
         NavigationStack(path: $path) {
             List {
+                if !conflicts.isEmpty {
+                    Section("Conflicts") {
+                        ForEach(conflicts) { entry in
+                            switch entry {
+                            case .clash(let clash):
+                                ClashRow(clash: clash)
+                                    .contentShape(.rect)
+                                    .onTapGesture { go(clash) }
+                                    .swipeActions {
+                                        Button("Keep Both", systemImage: "checkmark.circle") {
+                                            withAnimation { store.keep(clash.pair, report: report) }
+                                        }
+                                        .tint(CalendarStyle.olive)
+                                    }
+                            case .flag(let item):
+                                FlaggedRow(item: item, me: me)
+                                    .contentShape(.rect)
+                                    .onTapGesture {
+                                        nav.reveal(item.day, minutes: item.event.allDay ? nil : CalendarRules.minutes(item.event.start, in: item.calendar()))
+                                    }
+                                    .swipeActions {
+                                        Button("Unflag", systemImage: "exclamationmark.triangle") {
+                                            withAnimation { store.toggleFlag(item, report: report) }
+                                        }
+                                        .tint(CalendarStyle.amber)
+                                    }
+                            }
+                        }
+                    }
+                }
+                Section("Starred") {
                 if entries.isEmpty {
                     Text("Star the big days to keep them here, counting down: long-press an event and choose Star, or tap the star on its card. Trips you're going on are starred for you.")
                         .foregroundStyle(.secondary)
@@ -54,6 +91,7 @@ struct StarredSheet: View {
                             }
                     }
                 }
+                }
                 if !suggestions.isEmpty {
                     Section("Suggested trips") {
                         ForEach(suggestions) { s in
@@ -63,7 +101,7 @@ struct StarredSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .navigationTitle("Starred")
+            .navigationTitle("Up Next")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: TripRef.self) { ref in
                 TripPage(id: ref.id, me: me)
@@ -92,6 +130,111 @@ struct StarredSheet: View {
             }
         }
         .presentationBackground { CalendarStyle.ground.opacity(0.82).background(.ultraThinMaterial) }
+    }
+}
+
+extension UpNextSheet {
+    /// A clash: to its day, with where they overlap in view (a Tight one's:
+    /// where the first ends).
+    private func go(_ clash: PendingConflict) {
+        let a = clash.a.event, b = clash.b.event
+        let from = clash.tight != nil ? (a.end ?? a.start) : max(a.start, b.start)
+        nav.reveal(clash.a.day, minutes: a.allDay && b.allDay ? nil : CalendarRules.minutes(from, in: clash.a.calendar()))
+    }
+}
+
+/// "Tue, Dec 8": a row's day.
+private func rowDate(_ day: Day) -> String {
+    day.at(minutes: 12 * 60).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+}
+
+/// One clash, as the Mac's sidebar has it: whose, the two titles, and the
+/// time they share (a Tight one: the drive and the time there is for it).
+private struct ClashRow: View {
+    let clash: PendingConflict
+    @Environment(CalendarStore.self) private var store
+
+    var body: some View {
+        let (a, b) = (clash.a, clash.b)
+        HStack(spacing: 12) {
+            Avatar(member: store.board.member(clash.pair.member), size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                (Text(a.title) + Text(" & ").foregroundStyle(.secondary) + Text(b.title))
+                    .font(.body.weight(.semibold))
+                    .lineLimit(2)
+                HStack(spacing: 5) {
+                    if clash.tight != nil {
+                        Text("Tight")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(CalendarStyle.amber)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(CalendarStyle.amber.opacity(0.15), in: .capsule)
+                    }
+                    Text(overlap).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(clash.tight == nil ? "Conflict" : "Tight"): \(a.title) and \(b.title), \(overlap)")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// "Thu, Dec 10 · 5:30pm – 6pm", or "Wed, Dec 2 · 22 min drive, 15 min".
+    private var overlap: String {
+        if let tight = clash.tight {
+            return "\(rowDate(clash.b.day)) · \(Travel.length(tight.drive)) drive, \(tight.gap) min"
+        }
+        let calendar = clash.a.calendar()
+        let date = rowDate(clash.a.day)
+        if clash.a.event.allDay || clash.b.event.allDay { return date }
+        let from = max(clash.a.event.start, clash.b.event.start)
+        let ends = [clash.a.event, clash.b.event].map { $0.end ?? $0.start.addingTimeInterval(2 * 3600) }
+        let to = min(ends[0], ends[1])
+        return "\(date) · \(CalendarRules.shortClock(from, in: calendar)) – \(CalendarRules.shortClock(to, in: calendar))"
+    }
+}
+
+/// An event you flagged: the ⚠️, its title, when, and the face of whoever's
+/// it is when it isn't yours.
+private struct FlaggedRow: View {
+    let item: EventItem
+    let me: String?
+    @Environment(CalendarStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 15))
+                .foregroundStyle(CalendarStyle.amber)
+                .frame(width: 34, height: 34)
+                .background(CalendarStyle.amber.opacity(0.14), in: .rect(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).font(.body.weight(.semibold)).lineLimit(2)
+                Text(when).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if item.event.memberEmail != me {
+                Avatar(member: store.board.member(item.event.memberEmail), size: 22)
+            }
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Flagged: \(item.title), \(when)")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// "Tue, Dec 8 · 9am – 10am"; just the day for an all-day event.
+    private var when: String {
+        let date: String
+        if let last = item.through, last != item.day {
+            date = TripFormat.dates(item.day, last)
+        } else {
+            date = rowDate(item.day)
+        }
+        return item.event.allDay ? date : "\(date) · \(CalendarRules.timeRange(item.event, in: item.calendar()))"
     }
 }
 

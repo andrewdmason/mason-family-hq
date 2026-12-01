@@ -90,6 +90,9 @@ private struct DayPage: View {
                 // The pages either side follow the one in view.
                 if day != nav.day { position.scrollTo(y: offset) }
             }
+            .onChange(of: nav.jump) {
+                if day == nav.day { withAnimation(.snappy) { position.scrollTo(y: nav.gridScroll) } }
+            }
             .refreshable { await store.sync() }
             .overlay(alignment: .top) {
                 VStack(spacing: 0) {
@@ -513,7 +516,7 @@ private struct OwnCard: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(CalendarStyle.ink(item.color))
                         .lineLimit(height >= 54 ? 2 : 1)
-                    if item.conflict { ConflictMark() }
+                    if item.alert { ConflictMark(label: item.alertLabel) }
                     if height < 44, let guests {
                         GuestMark(mark: guests, compact: true).foregroundStyle(CalendarStyle.ink(item.color).opacity(0.75))
                     }
@@ -701,7 +704,7 @@ private struct AllDayStrip: View {
                                 .foregroundStyle(CalendarStyle.ink(item.color))
                                 .strikethrough(item.hidden && !item.hiddenByMe)
                                 .lineLimit(1)
-                            if item.conflict { ConflictMark() }
+                            if item.alert { ConflictMark(label: item.alertLabel) }
                             Spacer(minLength: 0)
                             Avatar(member: store.board.member(item.event.memberEmail), size: 16)
                         }

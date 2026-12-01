@@ -113,7 +113,7 @@ struct CalendarScreen: View {
             .padding(.bottom, 4)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { nav.screenHeight = $0 }
-        .modifier(ConvertAlert(active: nav.card == nil && !nav.showSettings && nav.trip == nil && !nav.starredOpen && nav.iconFor == nil && nav.newTrip == nil && nav.suggestion == nil))
+        .modifier(ConvertAlert(active: nav.card == nil && !nav.showSettings && nav.trip == nil && !nav.upNextOpen && nav.iconFor == nil && nav.newTrip == nil && nav.suggestion == nil))
         .environment(nav)
         .animation(.snappy, value: nav.peek)
         .animation(.snappy, value: nav.problem)
@@ -128,8 +128,8 @@ struct CalendarScreen: View {
         .sheet(item: $nav.trip) { ref in
             TripSheet(id: ref.id, me: me).environment(nav)
         }
-        .sheet(isPresented: $nav.starredOpen) {
-            StarredSheet(me: me).environment(nav)
+        .sheet(isPresented: $nav.upNextOpen) {
+            UpNextSheet(me: me).environment(nav)
         }
         .sheet(item: $nav.iconFor) { subject in
             StoredIconSheet(subject: subject).environment(nav)

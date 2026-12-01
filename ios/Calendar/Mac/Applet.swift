@@ -907,7 +907,7 @@ private struct MineRow: View {
                         .strikethrough(item.hidden && !item.hiddenByMe)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    if item.conflict { ConflictMark() }
+                    if item.alert { ConflictMark(label: item.alertLabel) }
                 }
                 if let detail {
                     Text(detail)

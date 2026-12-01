@@ -273,6 +273,7 @@ struct EventCardMac: View {
         HStack(spacing: 8) {
             GlassCircleButton(symbol: "xmark", label: "Close") { cancel() }
             Spacer()
+            if item != nil { flagButton }
             starButton
             if let item, editable {
                 GlassCircleButton(symbol: "trash", label: "Delete") { asking = asking == .delete ? nil : .delete }
@@ -297,6 +298,23 @@ struct EventCardMac: View {
         }
         .foregroundStyle(starred ? AnyShapeStyle(CalendarStyle.olive) : AnyShapeStyle(.primary))
         .keyboardShortcut("l", modifiers: [.command, .shift])
+    }
+
+    /// The flag (⇧⌘F), on an event that's there: flagged or unflagged at
+    /// once, with nothing to save.
+    @ViewBuilder
+    private var flagButton: some View {
+        if let item, !item.event.isDrive {
+            let flagged = store.isFlagged(item)
+            GlassCircleButton(
+                symbol: flagged ? "exclamationmark.triangle.fill" : "exclamationmark.triangle",
+                label: flagged ? "Unflag" : "Flag"
+            ) {
+                withAnimation(.snappy) { store.toggleFlag(item, report: report) }
+            }
+            .foregroundStyle(flagged ? AnyShapeStyle(CalendarStyle.amber) : AnyShapeStyle(.primary))
+            .keyboardShortcut("f", modifiers: [.command, .shift])
+        }
     }
 
     /// ✕, or Escape: back out of whatever's open in the card, then put it

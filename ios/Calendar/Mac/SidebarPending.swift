@@ -6,6 +6,8 @@ import SwiftUI
 // list is gone when there's nothing in it. Answering takes a row away;
 // clicking a row opens the event's card (or the suggestion's) off it. A
 // clash is one click, to its day on the calendar, where it's sorted out.
+// An event you flagged (Shared/Flags.swift) is in Conflicts too, however
+// far ahead, until you unflag it or it's over.
 
 /// "Thu, Nov 26 · 5:30 – 6:30pm": when, for a row.
 private func when(_ item: EventItem) -> String {
@@ -246,12 +248,15 @@ struct SidebarConflicts: View {
 
     var body: some View {
         if let me = model.me {
-            let clashes = store.board.pendingConflicts(me: me)
-            if !clashes.isEmpty {
+            let entries = store.board.conflictList(me: me)
+            if !entries.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    PendingHeading(text: "Conflicts", count: clashes.count)
-                    ForEach(clashes) { clash in
-                        ConflictRow(clash: clash)
+                    PendingHeading(text: "Conflicts", count: entries.count)
+                    ForEach(entries) { entry in
+                        switch entry {
+                        case .clash(let clash): ConflictRow(clash: clash)
+                        case .flag(let item): FlaggedRow(item: item)
+                        }
                     }
                 }
             }
@@ -342,6 +347,76 @@ private struct ConflictRow: View {
         let from = clash.tight != nil ? (clash.a.event.end ?? clash.a.event.start) : max(clash.a.event.start, clash.b.event.start)
         withAnimation(.snappy) { window.day = clash.a.day }
         window.reveal = CalendarRules.minutes(from, in: calendar) / 60
+    }
+}
+
+/// An event you flagged: the ⚠️, its title, and when, with the face of
+/// whoever's it is when it isn't yours. A click goes to its day with its
+/// card open off the row; its right-click menu is the event's, Unflag in it.
+private struct FlaggedRow: View {
+    let item: EventItem
+    @Environment(AppModel.self) private var model
+    @Environment(CalendarStore.self) private var store
+    @State private var hover = false
+
+    var body: some View {
+        let window = model.window
+        let anchor = "flagged.\(item.id.uuidString)"
+        let selected = window.card?.itemID == item.id && window.cardAnchor == anchor
+        let mine = item.event.memberEmail == model.me
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(CalendarStyle.amber)
+                .frame(width: 22, height: 22)
+                .background(CalendarStyle.amber.opacity(0.15), in: .circle)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(2)
+                Text(when(item)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if !mine {
+                Avatar(member: store.board.member(item.event.memberEmail), size: 16)
+                    .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? CalendarStyle.olive.opacity(0.16) : hover ? Color.primary.opacity(0.05) : .clear)
+        }
+        .contentShape(.rect)
+        .onHover { hover = $0 }
+        .onTapGesture { open(anchor) }
+        .popover(item: Binding(
+            get: { window.cardAnchor == anchor ? window.card : nil },
+            set: { if $0 == nil, window.cardAnchor == anchor { window.closeCard() } }
+        ), arrowEdge: .trailing) { card in
+            EventPopover(request: card)
+        }
+        .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: anchor, model: model)) }
+        .help(mine ? item.title : "\(store.board.member(item.event.memberEmail)?.firstName ?? ""): \(item.title)")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Flagged: \(item.title), \(when(item))")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// To its day, scrolled to it, with its card open off the row; a second
+    /// click puts the card away.
+    private func open(_ anchor: String) {
+        let window = model.window
+        if window.card?.itemID == item.id, window.cardAnchor == anchor {
+            window.closeCard()
+            return
+        }
+        window.closeTripCard()
+        withAnimation(.snappy) { window.day = item.day }
+        if !item.event.allDay {
+            window.reveal = CalendarRules.minutes(item.event.start, in: item.calendar()) / 60
+        }
+        window.open(item, anchor: anchor, in: store)
     }
 }
 

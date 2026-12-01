@@ -185,7 +185,7 @@ struct ScheduleRow: View {
                             .strikethrough(item.hidden && !item.hiddenByMe)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
-                        if item.conflict { ConflictMark() }
+                        if item.alert { ConflictMark(label: item.alertLabel) }
                     }
                     let place = CalendarRules.whereLine(item.event)
                     let guests = GuestMark.of(item, in: store.board)

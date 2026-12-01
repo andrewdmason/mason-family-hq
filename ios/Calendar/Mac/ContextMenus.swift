@@ -125,7 +125,7 @@ struct EventMenuActions {
     var picks = false
 }
 
-/// The menu on an event: open it (or its drive's event), star it, join,
+/// The menu on an event: open it (or its drive's event), star it, flag it, join,
 /// map, show its trip, say who's going, copy it, duplicate it, hide it,
 /// delete it.
 struct EventMenu: View {
@@ -160,6 +160,9 @@ struct EventMenu: View {
         }
         if !drive, store.isStarred(opened) {
             Button("Change Icon…", systemImage: "square.grid.3x3") { model.window.pickIcon(.event(opened)) }
+        }
+        FlagButton(flagged: store.isFlagged(opened)) {
+            withAnimation(.snappy) { store.toggleFlag(opened, report: actions.report) }
         }
         if let join = event.joinURL, let url = URL(string: join) {
             Button("Join \(CalendarRules.joinName(join))", systemImage: "video") { openURL(url) }
@@ -348,6 +351,18 @@ struct StarButton: View {
         } else {
             button
         }
+    }
+}
+
+/// Flag or Unflag (⇧⌘F): the member's own ⚠️, which puts the event in
+/// their Conflicts list until it's over.
+struct FlagButton: View {
+    let flagged: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(flagged ? "Unflag" : "Flag", systemImage: "exclamationmark.triangle", action: action)
+            .keyboardShortcut("f", modifiers: [.command, .shift])
     }
 }
 
