@@ -298,6 +298,7 @@ struct EventCard: View {
                 }
             }
             Spacer()
+            if let item, !item.event.isDrive { flagButton(item) }
             if !(item?.event.isDrive ?? false) { starButton }
         }
         .buttonStyle(.plain)
@@ -329,6 +330,25 @@ struct EventCard: View {
         .glassEffect(.regular.interactive(), in: .circle)
         .sensoryFeedback(.selection, trigger: starred)
         .accessibilityLabel(starred ? "Unstar" : "Star")
+    }
+
+    /// The flag, on an event that's there: flagged or unflagged at once,
+    /// with nothing to save.
+    private func flagButton(_ item: EventItem) -> some View {
+        let flagged = store.isFlagged(item)
+        return Button {
+            let nav = nav
+            withAnimation(.snappy) { store.toggleFlag(item) { nav.problem = $0 } }
+        } label: {
+            Image(systemName: flagged ? "exclamationmark.triangle.fill" : "exclamationmark.triangle")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(flagged ? AnyShapeStyle(CalendarStyle.amber) : AnyShapeStyle(.primary))
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+        }
+        .glassEffect(.regular.interactive(), in: .circle)
+        .sensoryFeedback(.selection, trigger: flagged)
+        .accessibilityLabel(flagged ? "Unflag" : "Flag")
     }
 
     private func leave() {

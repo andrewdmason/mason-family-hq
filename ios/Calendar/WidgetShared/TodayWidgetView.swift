@@ -357,7 +357,7 @@ struct TodayWidgetView: View {
                             Text(part.leg?.title ?? item.title)
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .lineLimit(1)
-                            if item.conflict {
+                            if item.alert {
                                 Image(systemName: "exclamationmark.triangle.fill")
                                     .font(.system(size: 8))
                                     .foregroundStyle(CalendarStyle.amber)
@@ -578,7 +578,7 @@ struct TodayWidgetView: View {
                 Text(item.title)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(height >= 52 ? 2 : 1)
-                if item.conflict {
+                if item.alert {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 8))
                         .foregroundStyle(CalendarStyle.amber)

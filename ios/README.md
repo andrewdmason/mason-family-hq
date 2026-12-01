@@ -702,14 +702,19 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
     ("Costa Rica · Day 4 of 7", tonight's bed, "4 to book"). A tap opens the
     trip's page. The trip's days carry a short olive bar under their date.
     On a day the calendar suggests a trip for, the band offers it.
-  - **The star** in the top bar opens Starred (`iPhone/StarredPage.swift`),
-    the Mac sidebar's list on the phone: the events you've starred and the
-    trips you're going on, however far ahead, each with its icon, its date
-    and a countdown, the face of whoever's it is on someone else's event and
-    what's left to book on a trip. A tap on an event goes to its day with
-    its card open, on a trip opens its page; a tap on the icon picks
-    another; a swipe unstars. The suggested trips are listed under it, and
-    + makes a new trip.
+  - **Up Next**: the tray in the top bar (`iPhone/StarredPage.swift`) opens
+    the Mac sidebar's lists on the phone, and carries an amber badge with
+    how many conflicts there are. **Conflicts** come first: the clashes on
+    your calendar and the kids' in the next 30 days ("CrossFit & Dentist",
+    the day and the time they share, Tight ones too) and the events you've
+    flagged, however far ahead. A tap goes to that day with the time in
+    view, to sort it out there; a swipe keeps both, or unflags. Then
+    **Starred**: the events you've starred and the trips you're going on,
+    however far ahead, each with its icon, its date and a countdown, the
+    face of whoever's it is on someone else's event and what's left to book
+    on a trip. A tap on an event goes to its day with its card open, on a
+    trip opens its page; a tap on the icon picks another; a swipe unstars.
+    The suggested trips are listed under it, and + makes a new trip.
   - **Starring** on the phone: Star in an event's long-press menu (then
     Change Icon…), the star at the top right of its card (a new event is
     starred when it's added), or the star on a trip's page. A starred event
@@ -736,8 +741,7 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
   Auto, None, 15 to 60 minutes, There and Back or There Only. Schedule says
   "Leave 3:35 PM" on the member's own away events, and the widget's grid
   has the bands too. Settings › *Show travel time* is the member's, shared
-  with the Mac. The Mac's Tight conflicts have nowhere to go here yet: the
-  phone has no Conflicts list.
+  with the Mac. Tight conflicts are in Up Next's Conflicts.
 - Settings are this phone's: who shows and in what order, pins or blocks, the
   view it opens on, hidden events. Travel time's switch is the member's
   (above). Calendar setup stays on the website.
@@ -937,8 +941,8 @@ is whoever signs in.
     row does; Accept / Maybe / Decline (or Going / Maybe / Not Going) are
     glass buttons under it, the yes in olive. A right-click is the event's menu. The website's `respond` action writes your answer to your
     copy on Google, which tells the organizer (`src/lib/calendar/invites.ts`).
-  - **Conflicts**: the clashes on your calendar and the kids' in the next two
-    weeks, one line a pair ("CrossFit & Dentist", then the day and the time
+  - **Conflicts**: the clashes on your calendar and the kids' in the next 30
+    days, one line a pair ("CrossFit & Dentist", then the day and the time
     they share). A click takes the window to that day, scrolled to the clash,
     to sort out on the calendar. A pair goes from the list the moment one
     side is not going, declined, hidden or deleted, before the board is
@@ -949,6 +953,16 @@ is whoever signs in.
   - **Tight** ones too, with travel time on: two of a person's events with
     less time between them than the drive ("Tight · Wed, Dec 2 · 22 min
     drive, 15 min"). Keep Both works the same.
+  - **Flagged** events too, however far ahead, in date order with the
+    clashes: your own ⚠️ on an event you have to deal with and can't yet,
+    for whatever reason (`Shared/Flags.swift`, `calendar_flags`, migration
+    00245). Yours alone, as stars are; any event you can see; one occurrence
+    of a repeating event. Flag / Unflag in every event's right-click menu, the
+    ⚠️ button in its card (⇧⌘F with it open), and on the phone its long-press
+    menu and the ⚠️ by its card's star. It's drawn as a clash's ⚠️ wherever
+    that is (the window, the applet, the phone, the widget), and it stays
+    when the event moves. A row goes to the day with the card open off it;
+    it leaves when you unflag it or the event is over.
   - `--render-sidebar <file.png>` draws the sidebar into a picture and quits,
     opening nothing (`--demo --me andrew` has an invite, a clash and two
     starred events).

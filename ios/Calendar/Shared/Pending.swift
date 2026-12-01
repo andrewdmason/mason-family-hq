@@ -1,7 +1,8 @@
 import Foundation
 
 // What waits on the signed-in member, for the Mac sidebar: invites and
-// TeamSnap RSVPs to answer, and clashes to sort out.
+// TeamSnap RSVPs to answer, and clashes to sort out (with what they've
+// flagged, Shared/Flags.swift).
 
 /// One clash, with both of its events as drawn: they overlap, or (Tight)
 /// there's less time between them than the drive.
@@ -32,7 +33,7 @@ extension Board {
     /// The clashes on `me`'s calendar and the kids', that haven't ended and
     /// start in the next `days` days, the Tight ones with them: earliest
     /// first.
-    func pendingConflicts(me: String, now: Date = Date(), days: Int = 14) -> [PendingConflict] {
+    func pendingConflicts(me: String, now: Date = Date(), days: Int = Board.conflictDays) -> [PendingConflict] {
         let horizon = now.addingTimeInterval(TimeInterval(days) * 86_400)
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         func pending(_ pair: ConflictPair, tight: TightPair? = nil) -> PendingConflict? {

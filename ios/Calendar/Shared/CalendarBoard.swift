@@ -24,6 +24,9 @@ struct EventItem: Identifiable, Hashable, Sendable {
     /// name; whose it is, the sheet already shows.
     var sourceName: String?
     var conflict = false
+    /// Flagged by the signed-in member (Shared/Flags.swift): drawn with the
+    /// same ⚠️ as a clash.
+    var flagged = false
     /// Out of sight unless Settings asks for hidden events: declined or not
     /// going, or hidden by the signed-in member themselves.
     var hidden = false
@@ -342,6 +345,7 @@ struct Board: Sendable {
             return .unset
         }
 
+        let flagNames = Flags.names(of: snapshot.flags)
         board.items = logical.events.map { e in
             let source = e.sourceID.flatMap { board.sources[$0] }
             let isHidden = hidden(e)
@@ -384,6 +388,7 @@ struct Board: Sendable {
                 label: CalendarRules.calendarLabel(e, source: source, activeSourcesOfOwner: activeSources[e.memberEmail] ?? 0),
                 sourceName: source?.name,
                 conflict: conflicts.contains(e.id),
+                flagged: Flags.isFlagged(e, flagged: flagNames),
                 hidden: isHidden || mine.contains(e.id),
                 hiddenByMe: mine.contains(e.id),
                 involved: CalendarRules.isInvolved(

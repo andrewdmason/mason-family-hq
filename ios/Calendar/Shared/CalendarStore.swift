@@ -242,6 +242,7 @@ final class CalendarStore {
             async let dismissals = fetchTripDismissals()
             async let keeps = fetchKeeps()
             async let stars = fetchStars()
+            async let flags = fetchFlags()
             async let icons = fetchEventIcons()
             async let showTravel = fetchShowTravel()
             async let travel = fetchTravel()
@@ -260,6 +261,7 @@ final class CalendarStore {
             fresh.tripDismissals = (try? await dismissals) ?? snapshot.tripDismissals
             fresh.keeps = (try? await keeps) ?? snapshot.keeps
             fresh.stars = (try? await stars) ?? snapshot.stars
+            fresh.flags = (try? await flags) ?? snapshot.flags
             fresh.eventIcons = (try? await icons) ?? snapshot.eventIcons
             fresh.showTravel = (try? await showTravel) ?? snapshot.showTravel
             fresh.travel = (try? await travel) ?? snapshot.travel
@@ -1337,6 +1339,90 @@ final class CalendarStore {
                 }
             }
         }
+    }
+
+    // MARK: Flags
+
+    // A flag, like a star, is the member's own: written straight to Supabase
+    // under their sign-in, shown at once and put back if it fails.
+
+    /// Whether the event (a drive's own event, for a drive) is flagged.
+    func isFlagged(_ item: EventItem) -> Bool { isFlagged(board.opened(item).event) }
+
+    func isFlagged(_ event: CalEvent) -> Bool {
+        let names = Flags.names(of: snapshot.flags)
+        if Flags.isFlagged(event, flagged: names) { return true }
+        // Made here a moment ago: its flag is under the website's id for it.
+        return serverIDs[event.id].map { names.contains($0.uuidString.lowercased()) } ?? false
+    }
+
+    /// The Conflicts list: clashes in the next 30 days, and what's flagged.
+    func conflictList(now: Date = Date(), today: Day = .today()) -> [ConflictEntry] {
+        guard let me else { return [] }
+        return board.conflictList(me: me, now: now, today: today)
+    }
+
+    /// Flag the event, or take its flag away.
+    func toggleFlag(_ item: EventItem, report: @escaping (String) -> Void) {
+        let event = board.opened(item).event
+        guard !event.isDrive else { return }
+        if isFlagged(event) { unflag(event, report: report) } else { flag(event, report: report) }
+    }
+
+    /// The flags as they are now, on the board at once.
+    private func showFlags() { board.markFlags(Flags.names(of: snapshot.flags)) }
+
+    /// One occurrence only, of a repeating event: its own Google id. A new
+    /// event's flag waits for the website's id for it.
+    private func flag(_ event: CalEvent, report: @escaping (String) -> Void) {
+        let flag = EventFlag(target: CalendarRules.hideTarget(event))
+        snapshot.flags.append(flag)
+        showFlags()
+        let making = creating[event.id]
+        write(revert: {
+            self.snapshot.flags.removeAll { $0.id == flag.id }
+            self.showFlags()
+        }, failed: {
+            report("“\(event.title)” wasn't flagged: \($0)")
+        }) {
+            var row = flag
+            if let making {
+                guard let real = await making.value else {
+                    self.snapshot.flags.removeAll { $0.id == flag.id }
+                    return
+                }
+                row.target = real.uuidString.lowercased()
+                if let at = self.snapshot.flags.firstIndex(where: { $0.id == flag.id }) {
+                    self.snapshot.flags[at].target = row.target
+                }
+            }
+            try await self.db.from("calendar_flags").insert(row).execute()
+        }
+    }
+
+    private func unflag(_ event: CalEvent, report: @escaping (String) -> Void) {
+        var names = Set(Stars.names(event))
+        if let real = serverIDs[event.id] { names.insert(real.uuidString.lowercased()) }
+        let removed = snapshot.flags.filter { names.contains($0.target) }
+        guard !removed.isEmpty else { return }
+        let ids = Set(removed.map(\.id))
+        snapshot.flags.removeAll { ids.contains($0.id) }
+        showFlags()
+        write(revert: {
+            self.snapshot.flags += removed
+            self.showFlags()
+        }, failed: {
+            report("“\(event.title)” is still flagged: \($0)")
+        }) {
+            try await self.db.from("calendar_flags")
+                .delete()
+                .in("id", values: ids.map { $0.uuidString.lowercased() })
+                .execute()
+        }
+    }
+
+    private func fetchFlags() async throws -> [EventFlag] {
+        try await db.from("calendar_flags").select(EventFlag.columns).execute().value
     }
 
     // MARK: Icons
