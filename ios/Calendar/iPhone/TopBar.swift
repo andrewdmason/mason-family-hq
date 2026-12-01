@@ -197,18 +197,12 @@ private struct WeekStrip: View {
         return stride(from: 0, through: first.days(to: last), by: 7).map { first.adding(days: $0) }
     }()
 
+    /// The week the strip is on, its own, handed to the day only once a
+    /// swipe has settled (as the Day pager does, so it doesn't stick halfway).
+    @State private var week: Day?
+
     var body: some View {
-        // Swiping a week keeps the weekday: Wednesday stays Wednesday.
-        let week = Binding<Day?>(
-            get: { nav.day.weekStart() },
-            set: { new in
-                guard let new, new != nav.day.weekStart() else { return }
-                let target = new.adding(days: nav.day.weekdayIndex())
-                if let first = CalendarNav.days.first, let last = CalendarNav.days.last {
-                    nav.scrolled(to: min(max(target, first), last))
-                }
-            }
-        )
+        let shown = Binding<Day?>(get: { week ?? nav.day.weekStart() }, set: { week = $0 })
         VStack(spacing: 2) {
             HStack(spacing: 0) {
                 ForEach(weekdayLetters, id: \.self) { letter in
@@ -237,7 +231,18 @@ private struct WeekStrip: View {
             }
             .scrollTargetBehavior(.paging)
             .scrollIndicators(.hidden)
-            .scrollPosition(id: week)
+            .scrollPosition(id: shown)
+            .onScrollPhaseChange { _, phase in
+                // Swiping a week keeps the weekday: Wednesday stays Wednesday.
+                guard phase == .idle, let week, week != nav.day.weekStart() else { return }
+                let target = week.adding(days: nav.day.weekdayIndex())
+                if let first = CalendarNav.days.first, let last = CalendarNav.days.last {
+                    nav.scrolled(to: min(max(target, first), last))
+                }
+            }
+            .onChange(of: nav.day.weekStart()) { _, start in
+                if week != nil, week != start { week = start }
+            }
             .frame(height: 36)
         }
     }
