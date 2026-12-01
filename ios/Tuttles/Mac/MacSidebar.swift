@@ -67,7 +67,7 @@ struct MacSidebar: View {
                     place("Vocab", "character.book.closed").tag(Item.vocab)
                     place("Reading", "text.book.closed").tag(Item.reading)
                     place("Math", "figure.run").tag(Item.math)
-                    place("House", "house").tag(Item.house)
+                    place("Tuttle Town", "house").tag(Item.house)
                 }
             }
             if store.asParent {
@@ -76,7 +76,7 @@ struct MacSidebar: View {
                     place("Vocab", "character.book.closed").tag(Item.myVocab)
                     place("Reading", "text.book.closed").tag(Item.myReading)
                     place("Math", "figure.run").tag(Item.myMath)
-                    place("House", "house").tag(Item.myHouse)
+                    place("Tuttle Town", "house").tag(Item.myHouse)
                 }
             }
             Section(store.asParent ? "Your chats" : "Chats") {

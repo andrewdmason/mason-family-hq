@@ -443,7 +443,7 @@ struct HouseHomeView: View {
             }
         }
         .gameBarClear()
-        .houseWalkKeys(stage) { use() }
+        .houseWalkKeys(stage, pick: { walkabout.answer($0) }) { use() }
         .navigationTitle("")
         // In the app's own bar, on the ☰'s line: the way out to the street, and the purse. (Slid up over a
         // game there's no bar, and they're in a row of their own with the X: `overlay`.)
@@ -1033,7 +1033,7 @@ struct HouseHomeView: View {
             // Walking about: what somebody's just said, and the button for whatever's in reach.
             if playing, !covered, placing == nil, !moving {
                 if let said = walkabout.said {
-                    HouseSaidCard(said: said) { walkabout.said = nil }
+                    HouseSaidCard(said: said, answer: { walkabout.answer($0) }) { walkabout.said = nil }
                         .padding(.horizontal, 16)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if let target = walkabout.prompt {

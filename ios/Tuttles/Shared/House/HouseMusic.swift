@@ -34,10 +34,11 @@ import Observation
 // MARK: - The scores
 
 enum HouseMusicScore {
-    /// When a piece suits: the day, the evening as the sun goes, and the night. And `party`, which is no time of
-    /// day: it's what's on at the Huzz House, whenever anybody comes near it.
+    /// When a piece suits: the day, the evening as the sun goes, and the night. And `party` and `dread`, which are
+    /// no time of day: what's on at the Huzz House whenever anybody comes near it, and what comes over everything
+    /// close to Tuttles (HouseTuttles.swift).
     enum Band: CaseIterable {
-        case day, evening, night, party
+        case day, evening, night, party, dread
 
         /// By the hour of the day (0 to 24): day from six, evening from five, night from nine.
         static func at(hour: Double) -> Band {
@@ -62,9 +63,16 @@ enum HouseMusicScore {
 
     /// The scale a piece's numbers count along.
     enum Mode {
-        case major, mixolydian
+        case major, mixolydian, minor
 
-        var steps: [Int] { self == .major ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 4, 5, 7, 9, 10] }
+        var steps: [Int] {
+            switch self {
+            case .major: [0, 2, 4, 5, 7, 9, 11]
+            case .mixolydian: [0, 2, 4, 5, 7, 9, 10]
+            // (Natural minor: "#7" for the leading note, and "5" for the major chord on the fifth.)
+            case .minor: [0, 2, 3, 5, 7, 8, 10]
+            }
+        }
     }
 
     /// One thing a groove does in its bar: at this beat, for this long, this hard.
@@ -223,6 +231,7 @@ enum HouseMusicScore {
     static let kinds: [String: [Int]] = [
         "": [0, 4, 7], "m": [0, 3, 7], "M7": [0, 4, 7, 11], "m7": [0, 3, 7, 10], "7": [0, 4, 7, 10],
         "6": [0, 4, 7, 9], "m6": [0, 3, 7, 9], "add9": [0, 4, 7, 14], "M9": [0, 4, 7, 11, 14], "sus": [0, 5, 7],
+        "dim": [0, 3, 6],
     ]
 
     struct Piece {
@@ -486,8 +495,95 @@ enum HouseMusicScore {
 
 extension HouseMusicScore {
     /// Every piece there is: four that suit the day, four the evening and three the night (three of them do for two),
-    /// and three for the party at the Huzz House.
-    static let pieces: [Piece] = [morning, strolling, lemonade, puddles, goldenHour, fireflies, goodnight, pastBedtime, bonfireBounce, flamingos, bellyFlop]
+    /// three for the party at the Huzz House, and three for close to Tuttles.
+    static let pieces: [Piece] = [morning, strolling, lemonade, puddles, goldenHour, fireflies, goodnight, pastBedtime, bonfireBounce, flamingos, bellyFlop,
+                                  hollowLullaby, underTheStreet, middleOfTheCircle]
+
+    // Close to Tuttles (Andrew, 2026-11-30: "when I get really close to Tuttles the music should become dark and
+    // forboding"). Minor, slow and low: a music box gone wrong, a heartbeat, a clock, and the pad holding everything
+    // a little too long.
+
+    /// Two soft thumps close together, twice a bar of four: a heart, not a drum.
+    private static let heartbeat = [Hit(0, "k", 0.2, 0.6), Hit(0.45, "k", 0.2, 0.42), Hit(2, "k", 0.2, 0.55), Hit(2.45, "k", 0.2, 0.38)]
+
+    /// D minor in three: a music box waltz, the kind that plays in an empty room, over a clock that ticks on two and three.
+    static let hollowLullaby = Piece(
+        name: "Lullaby for a Hollow Thing", bands: [.dread], tonic: 62, mode: .minor, beats: 3, bpm: 66, echo: 1.5,
+        sections: [
+            "I": Section(chords: "1m | 1m"),
+            "A": Section(
+                chords: "1m | 6 | 4m | 5 | 1m | 3 | 4m 5 | 1m",
+                lead: "5:1 3:1 1:1 | 6:1.5 5:.5 3:1 | 4:1 6:1 1':1 | 2:1 #7,:1 5,:1 | 5:1 1':1 5:1 | 3:1.5 5:.5 7:1 | 4:1 2:.5 #7,:1 2:.5 | 1:3"),
+            "B": Section(
+                chords: "1m | 1m/7 | 6 | 5 | 4m | 6 | 5 | 5",
+                lead: "1':2 -:1 | 7:2 -:1 | 6:2 5:1 | #7:2 5:1 | 4:1 6:1 1':1 | 1':1.5 7:.5 6:1 | 5:3 | -:3"),
+        ],
+        grooves: [
+            "tick": Groove(bass: [Hit(0, "r", 2.5, 0.7)], layers: [Layer(voice: .keys, low: 50, gain: 0.3, pan: -0.3, hits: [Hit(1, "bc", 1.8, 0.32)])],
+                           pad: 0.4, drums: [Hit(1, "w", 0.1, 0.22), Hit(2, "w", 0.1, 0.18)]),
+            "heart": Groove(bass: [Hit(0, "r", 2.8, 0.8)], pad: 0.55,
+                            drums: [Hit(0, "k", 0.2, 0.55), Hit(0.4, "k", 0.2, 0.4), Hit(1, "w", 0.1, 0.2), Hit(2, "w", 0.1, 0.16)]),
+        ],
+        form: [
+            Part("I", "tick"),
+            Part("A", "tick", lead: .box, up: 1),
+            Part("A", "heart", lead: .box, up: 1, double: .flute),
+            Part("B", "heart", lead: .box, up: 1),
+            Part("A", "tick", lead: .box, up: 1),
+        ])
+
+    /// A minor, very slow: a low flute over a drone and a heartbeat, the chord a semitone above home leaning on it.
+    static let underTheStreet = Piece(
+        name: "Under the Street", bands: [.dread], tonic: 57, mode: .minor, beats: 4, bpm: 58, echo: 1.5,
+        sections: [
+            "I": Section(chords: "1m | 1m"),
+            "A": Section(
+                chords: "1m | b2 | 1m | 5 | 6 | b2 | 5 | 1m",
+                lead: "1:2 3:1 5:1 | 4:1 b2:3 | 1:4 | 5,:1 #7,:1 2:2 | 3:1 6:2 5:1 | 4:2 b2:2 | #7,:3 -:1 | 1:4"),
+            "B": Section(
+                chords: "4m | 4m | 1m | 1m | b2 | b2 | 5 | 5",
+                lead: "6:2 4:2 | 5:1 4:1 3:2 | 1:4 | -:4 | b2':2 4':2 | 3':2 b2':2 | #7:2 2':2 | #7:4"),
+        ],
+        grooves: [
+            "deep": Groove(bass: [Hit(0, "r", 3.8, 0.75)], pad: 0.6, drums: heartbeat),
+            "drip": Groove(bass: [Hit(0, "r", 3.8, 0.7)], layers: [Layer(voice: .mallet, low: 64, gain: 0.3, pan: 0.4, hits: [Hit(1.5, "c", 0.3, 0.3), Hit(3.5, "b", 0.3, 0.25)])],
+                           pad: 0.5, drums: heartbeat + [Hit(3, "w", 0.1, 0.2)]),
+        ],
+        form: [
+            Part("I", "deep"),
+            Part("A", "deep", lead: .flute),
+            Part("A", "drip", lead: .flute, double: .box, doubleUp: 1),
+            Part("B", "deep", lead: .keys),
+            Part("A", "deep", lead: .flute),
+        ])
+
+    /// C minor: something creeping on tiptoe round the circle, the bass stepping down under it, and then a music box very high up.
+    static let middleOfTheCircle = Piece(
+        name: "The Middle of the Circle", bands: [.dread], tonic: 60, mode: .minor, beats: 4, bpm: 76, echo: 1,
+        sections: [
+            "I": Section(chords: "1m | 1m"),
+            "A": Section(
+                chords: "1m | 1m/7 | 6 | 5 | 1m | 1m/7 | 6 | 5",
+                lead: "1:.5 -:.5 3:.5 -:.5 5:.5 -:.5 3:.5 -:.5 | 7,:.5 -:.5 3:.5 -:.5 5:.5 -:.5 3:.5 -:.5 | 6,:.5 -:.5 1:.5 -:.5 3:.5 -:.5 1:.5 -:.5 | "
+                    + "5,:.5 -:.5 #7,:.5 -:.5 2:.5 -:.5 4:.5 -:.5 | 1:.5 -:.5 3:.5 -:.5 5:.5 -:.5 3:.5 -:.5 | 7,:.5 -:.5 3:.5 -:.5 5:.5 -:.5 3:.5 -:.5 | "
+                    + "6,:.5 -:.5 1:.5 -:.5 3:.5 -:.5 1:.5 -:.5 | 5,:.5 #7,:.5 2:.5 4:.5 #7,:2"),
+            "B": Section(
+                chords: "4m | 2dim | 6 | 6 | 4m | 5 | 1m | 1m",
+                lead: "1':2 6:2 | 4:2 6:2 | 3':4 | 1':2 7:2 | 6:2 4:2 | #7:2 2':2 | 1':4 | -:4"),
+        ],
+        grooves: [
+            "creep": Groove(bass: [Hit(0, "r", 0.8, 0.8), Hit(1, "f", 0.8, 0.6), Hit(2, "r", 0.8, 0.7), Hit(3, "a", 0.8, 0.6)],
+                            pad: 0.3, drums: [Hit(1, "w", 0.1, 0.28), Hit(3, "w", 0.1, 0.28), Hit(3.5, "b", 0.2, 0.2)]),
+            "looming": Groove(bass: [Hit(0, "r", 3.8, 0.8)], layers: [Layer(voice: .keys, low: 48, gain: 0.4, pan: -0.3, hits: [Hit(0, "abc", 3.5, 0.4)])],
+                              pad: 0.6, drums: heartbeat),
+        ],
+        form: [
+            Part("I", "creep"),
+            Part("A", "creep", lead: .pluck),
+            Part("A", "creep", lead: .pluck, double: .box, doubleUp: 1),
+            Part("B", "looming", lead: .box, up: 1),
+            Part("A", "creep", lead: .pluck),
+        ])
 
     // The party (Andrew, 2026-11-30: "when I get close to the huzz house can you fade in background music tracks
     // that are more like party music"). Straight, quick, a kick on every beat and a clap on two and four.
@@ -1351,10 +1447,28 @@ final class HouseMusic {
     func party(_ near: Bool) {
         guard near != partying else { return }
         partying = near
-        player.party(near)
+        settle()
+    }
+
+    /// Whoever's walking has come close to Tuttles, or gone away from him: his pieces come in over whatever was playing
+    /// (a party included), and go again.
+    func dread(_ near: Bool) {
+        guard near != dreading else { return }
+        dreading = near
+        settle()
     }
 
     @ObservationIgnored private(set) var partying = false
+    @ObservationIgnored private(set) var dreading = false
+    @ObservationIgnored private var special: HouseMusicScore.Band?
+
+    /// Which pieces are wanted now, if not the time of day's: Tuttles's over a party's.
+    private func settle() {
+        let band: HouseMusicScore.Band? = dreading ? .dread : partying ? .party : nil
+        guard band != special else { return }
+        special = band
+        player.special(band)
+    }
 }
 
 /// The engine, and everything that happens off the main thread: all of it on
@@ -1386,9 +1500,9 @@ private final class HouseMusicPlayer: @unchecked Sendable {
 
     /// The house is on screen and the music's on.
     private var wanted = false
-    /// It's the party's pieces that are wanted, not the time of day's; and the next one's to come in as soon as it's
-    /// ready, over whatever's playing, not when that's done.
-    private var partying = false
+    /// The pieces that are wanted instead of the time of day's (a party's, or Tuttles's); and the next one's to come
+    /// in as soon as it's ready, over whatever's playing, not when that's done.
+    private var special: HouseMusicScore.Band?
     private var hurry = false
     /// The hour it was when the house came on screen, and when that was.
     private var clock = (hour: 12.0, at: Date())
@@ -1446,12 +1560,12 @@ private final class HouseMusicPlayer: @unchecked Sendable {
         }
     }
 
-    /// The party's on, or off: whatever's being got ready is dropped, and something of the right kind is got ready
-    /// instead, to cross over to as soon as it's there.
-    func party(_ on: Bool) {
+    /// The party's on, or Tuttles is near, or neither any more: whatever's being got ready is dropped, and something of
+    /// the right kind is got ready instead, to cross over to as soon as it's there.
+    func special(_ band: HouseMusicScore.Band?) {
         queue.async { [self] in
-            guard on != partying else { return }
-            partying = on
+            guard band != special else { return }
+            special = band
             guard wanted else { return }
             coming = nil
             fetching = false
@@ -1556,8 +1670,8 @@ private final class HouseMusicPlayer: @unchecked Sendable {
 
     /// Gets the next thing ready: a recording if there are any, or else a piece for this time of day, rendered on the side.
     private func fetch() {
-        // (A party has its own pieces, whatever recordings there are for the town.)
-        while !recordings.isEmpty, !partying {
+        // (A party has its own pieces, and so does Tuttles, whatever recordings there are for the town.)
+        while !recordings.isEmpty, special == nil {
             if shuffled.isEmpty {
                 shuffled = recordings.shuffled()
                 // Not the one that's just finished, straight away again.
@@ -1576,7 +1690,7 @@ private final class HouseMusicPlayer: @unchecked Sendable {
         }
 
         let hour = clock.hour + Date().timeIntervalSince(clock.at) / 3600
-        let band = partying ? HouseMusicScore.Band.party : HouseMusicScore.Band.at(hour: hour)
+        let band = special ?? HouseMusicScore.Band.at(hour: hour)
         // Never the one that's just been, and where there are enough to choose from not the one before it either.
         let pool = HouseMusicScore.pieces.filter { $0.bands.contains(band) }
         let lately = history.suffix(max(1, pool.count / 2))

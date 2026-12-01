@@ -840,6 +840,8 @@ enum HouseTown {
         }
         for i in 0..<6 { posts.append(.init(at: m + SIMD2((Float(i) - 2.5) * 2.5, -1.3), radius: 0.36)) }
         posts.append(.init(at: pathSign, radius: 0.2))
+        // Tuttles, on the verge of the turning circle (HouseTuttles.swift).
+        posts.append(.init(at: HouseTuttles.spot, radius: HouseTuttles.radius))
         for plinth in HouseTownProps.museumPlinths { posts.append(.init(at: m + SIMD2(plinth.at.x, plinth.at.z), radius: 0.3)) }
         for (x, z, large) in estateTrees + parkTrees { posts.append(.init(at: SIMD2(Float(x), Float(z)), radius: large ? 0.5 : 0.38)) }
         for spot in woods { posts.append(.init(at: SIMD2(spot.at.x, spot.at.z), radius: spot.large ? 0.5 : 0.38)) }

@@ -50,7 +50,7 @@ struct SideMenu: View {
                     place("Study", systemImage: "checklist", .study)
                     place("Vocab", systemImage: "character.book.closed", .vocab)
                     place("Math", systemImage: "figure.run", .math)
-                    place("House", systemImage: "house", .house)
+                    place("Tuttle Town", systemImage: "house", .house)
                 }
             }
             if store.asParent {
@@ -58,7 +58,7 @@ struct SideMenu: View {
                 Section {
                     place("Vocab", systemImage: "character.book.closed", .myVocab)
                     place("Math", systemImage: "figure.run", .myMath)
-                    place("House", systemImage: "house", .myHouse)
+                    place("Tuttle Town", systemImage: "house", .myHouse)
                 } header: {
                     Text("Yours")
                         .font(.subheadline)

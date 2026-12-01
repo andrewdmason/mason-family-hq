@@ -199,6 +199,33 @@ final class HuzzTests: XCTestCase {
         }
     }
 
+    func testTuttlesPiecesAreSoundAndDark() {
+        let dread = HouseMusicScore.pieces.filter { $0.bands.contains(.dread) }
+        XCTAssertEqual(dread.count, 3)
+        XCTAssertTrue(dread.allSatisfy { $0.bands == [.dread] && $0.mode == .minor && $0.bpm <= 80 })
+        for hour in 0..<24 { XCTAssertNotEqual(HouseMusicScore.Band.at(hour: Double(hour)), .dread) }
+        for piece in dread {
+            for (name, section) in piece.sections {
+                let chords = piece.chords(section.chords)
+                XCTAssertEqual(chords.wrong, [], "\(piece.name) \(name)")
+                guard !section.lead.isEmpty else { continue }
+                let tune = piece.tune(section.lead)
+                XCTAssertEqual(tune.wrong, [], "\(piece.name) \(name)")
+                XCTAssertEqual(tune.beats, chords.beats, accuracy: 0.001, "\(piece.name) \(name)")
+            }
+            for part in piece.form {
+                XCTAssertNotNil(piece.sections[part.section], "\(piece.name): no section \(part.section)")
+                XCTAssertNotNil(piece.grooves[part.groove], "\(piece.name): no groove \(part.groove)")
+            }
+            let sound = HouseSynth.render(piece)
+            XCTAssertGreaterThan(sound.left.count, Int(HouseSynth.rate) * 20, piece.name)
+            let peak = max(sound.left.map(abs).max() ?? 0, sound.right.map(abs).max() ?? 0)
+            XCTAssertGreaterThan(peak, 0.2, piece.name)
+            XCTAssertLessThanOrEqual(peak, 1.0, piece.name)
+            XCTAssertFalse(sound.left.contains { $0.isNaN }, piece.name)
+        }
+    }
+
     func testTheHillsKeepOffTheBay() {
         XCTAssertFalse(HouseBay.hill(at: SIMD2(-150, -40), radius: 30))
         XCTAssertFalse(HouseBay.hill(at: SIMD2(-100, -10), radius: 30), "a hill on Bay Rd")

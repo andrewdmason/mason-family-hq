@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import AVFoundation
 import SceneKit
 import SwiftUI
 
@@ -16,6 +17,7 @@ enum DebugRender {
     static func start() {
         let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
         let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal"), today = Launch.value("render-today")
+        if let folder = Launch.value("render-music") { renderMusic(to: folder) }
         guard run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
@@ -29,6 +31,31 @@ enum DebugRender {
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
         if let walk { renderWalk(to: walk, size: size) }
+        exit(0)
+    }
+
+    /// `--render-music=<folder>`: the town's pieces written out as .wav files to listen to, those of one band only with
+    /// `--render-band=<day|evening|night|party|dread>`. Nothing's played; it quits when they're written.
+    private static func renderMusic(to folder: String) {
+        NSApp.setActivationPolicy(.prohibited)
+        let band = Launch.value("render-band")
+        let pieces = HouseMusicScore.pieces.filter { piece in band.map { name in piece.bands.contains { "\($0)" == name } } ?? true }
+        let format = AVAudioFormat(standardFormatWithSampleRate: HouseSynth.rate, channels: 2)!
+        for piece in pieces {
+            let sound = HouseSynth.render(piece)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sound.left.count)), let channels = buffer.floatChannelData else { continue }
+            buffer.frameLength = AVAudioFrameCount(sound.left.count)
+            sound.left.withUnsafeBufferPointer { channels[0].update(from: $0.baseAddress!, count: $0.count) }
+            sound.right.withUnsafeBufferPointer { channels[1].update(from: $0.baseAddress!, count: $0.count) }
+            let url = URL(fileURLWithPath: folder).appending(path: piece.name + ".wav")
+            do {
+                let file = try AVAudioFile(forWriting: url, settings: format.settings)
+                try file.write(from: buffer)
+                print("MUSIC \(url.path) \(Int(sound.seconds))s")
+            } catch {
+                print("MUSIC failed \(piece.name): \(error)")
+            }
+        }
         exit(0)
     }
 
@@ -198,6 +225,21 @@ enum DebugRender {
             if let said = walkabout.said { print("WALK said=\(said.who): \(said.text) [\(said.footnote ?? "")]") }
             if let toast = walkabout.toast { print("WALK toast=\(toast)") }
             if let sheet = walkabout.sheet { print("WALK sheet=\(sheet.id)"); walkabout.sheet = nil }
+        }
+        // `--render-answer=<n>,<n>,…`: then picks those replies to what's been said, one after another (Tuttles).
+        for n in (Launch.value("render-answer") ?? "").split(separator: ",").compactMap({ Int($0) }) {
+            if let said = walkabout.said { print("WALK replies=\(said.replies)") }
+            print("WALK answer \(n): \(walkabout.answer(n) ? "picked" : "nothing to answer")")
+            if let said = walkabout.said { print("WALK said=\(said.who): \(said.text) [\(said.footnote ?? "")]") }
+        }
+        if uses > 0 { print("WALK music party=\(HouseMusic.shared.partying) dread=\(HouseMusic.shared.dreading)") }
+        // `--render-said=<file.png>`: what's just been said, as its card draws it.
+        if let file = Launch.value("render-said"), let said = walkabout.said {
+            let renderer = ImageRenderer(content: HouseSaidCard(said: said, close: {}).padding(20).frame(width: 520).background(Color(red: 0.55, green: 0.72, blue: 0.5)))
+            renderer.scale = 2
+            if let image = renderer.cgImage, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: file))
+            }
         }
         // `--render-huzz=<who>`: speak to one of the Huzz House (or "nana"), wherever they're standing.
         // `--render-huzz-set=<girl>:<points>:<dates>;…` has things already that far along with her (`:steady`, `:home` after it for more);

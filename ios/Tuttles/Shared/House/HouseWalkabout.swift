@@ -58,6 +58,8 @@ final class HouseWalkabout {
         var symbol = "bubble.left.fill"
         /// A line under it: the word they used and what it means.
         var footnote: String? = nil
+        /// Ways of answering it, when there are any: picked with `answer(_:)` (Tuttles, HouseTuttles.swift).
+        var replies: [String] = []
     }
 
     /// Somebody of the family: who they are, what they're called, the house they live in, and their own house's purse and pockets.
@@ -97,6 +99,9 @@ final class HouseWalkabout {
 
     /// How many things each neighbour has said today.
     @ObservationIgnored private var turns: [String: Int] = [:]
+    /// How far talking to Tuttles has got today, and what picking each of the replies he's waiting on does.
+    @ObservationIgnored private(set) var tuttlesChat = HouseTuttles.Chat()
+    @ObservationIgnored private var answering: [() -> Void] = []
     /// Things that are there for a moment: water from a can.
     @ObservationIgnored private var effects: [(prop: HouseProp, until: Date)] = []
     @ObservationIgnored private var telling = 0
@@ -246,6 +251,7 @@ final class HouseWalkabout {
         museum(&props, &targets)
         projects(town, &props, &targets)
         residents(&props, &targets)
+        tuttles(&props, &targets)
         huzz.standing(&props, &targets)
         for key in stage.standingHouses.sorted() {
             doorstep(key, town, today, &props, &targets)
@@ -304,6 +310,7 @@ final class HouseWalkabout {
         case "shoo": shoo(parts[1])
         case "sign": sheet = .project(parts[1]); MathAudio.shared.play("tap", volume: 0.4)
         case "talk": talk(parts[1])
+        case "tuttles": talkToTuttles()
         case "huzz": huzz.use(parts[1])
         case "plinth": look(parts[1])
         case "pet": pet(parts[1])
@@ -903,6 +910,77 @@ final class HouseWalkabout {
             hop.timingMode = .easeOut
             body.childNode(withName: "body", recursively: false)?.runAction(hop)
         }
+    }
+
+    // MARK: Tuttles
+
+    private func tuttles(_ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
+        let spot = HouseTuttles.spot, at = SIMD3(spot.x, 0, spot.y)
+        props.append(HouseProp(key: "tuttles", model: "tuttles", at: at, yaw: HouseStage.corner, scale: HouseTuttles.scale))
+        targets.append(HouseTarget(id: "tuttles:talk", at: at, label: "Talk to Tuttles", reach: 2.4, symbol: "drop.fill"))
+        // Close to him, the town's music gives way to his; it comes back a little further off.
+        if let near = stage.whereabouts?.at {
+            let far = simd_distance(SIMD2(near.x, near.z), spot)
+            if far < HouseTuttles.dreadIn { HouseMusic.shared.dread(true) } else if far > HouseTuttles.dreadOut { HouseMusic.shared.dread(false) }
+        }
+    }
+
+    /// Pick one of the replies to whatever's just been said (the buttons on the card, or 1, 2 and 3 on the Mac). False
+    /// if there's nothing waiting on an answer.
+    @discardableResult
+    func answer(_ n: Int) -> Bool {
+        guard let said, !said.replies.isEmpty, answering.indices.contains(n) else { return false }
+        let pick = answering[n]
+        answering = []
+        pick()
+        return true
+    }
+
+    /// Talk to Tuttles: the next beat of today's crisis, or once it's played out, his muttering about it.
+    private func talkToTuttles() {
+        let today = MathStore.day()
+        tuttlesChat.today(today)
+        let drama = HouseTuttles.drama(on: today)
+        tuttlesShudder()
+        guard tuttlesChat.beat < drama.beats.count else {
+            // The day's line that closes it first, and then his mutterings, in turn.
+            let n = tuttlesChat.muttered
+            tuttlesChat.muttered += 1
+            let text = n % 2 == 0 ? drama.after : HouseTuttles.mutters[(n / 2 + abs(VocabDay.number(today))) % HouseTuttles.mutters.count]
+            answering = []
+            said = Said(who: "Tuttles", text: text, symbol: "drop.fill", footnote: "That's today's crisis. He'll be in another by tomorrow.")
+            MathAudio.shared.play("tap", volume: 0.5)
+            return
+        }
+        let beat = drama.beats[tuttlesChat.beat]
+        answering = beat.replies.map { reply in { [weak self] in self?.tuttlesAnswered(reply, of: drama) } }
+        said = Said(who: "Tuttles", text: beat.line, symbol: "drop.fill", footnote: "Today: \(drama.title)", replies: beat.replies.map(\.say))
+        MathAudio.shared.play("tap", volume: 0.5)
+    }
+
+    private func tuttlesAnswered(_ reply: HouseTuttles.Reply, of drama: HouseTuttles.Drama) {
+        tuttlesChat.beat += 1
+        let over = tuttlesChat.beat >= drama.beats.count
+        tuttlesShudder()
+        MathAudio.shared.play("tap", volume: 0.45)
+        if over {
+            said = Said(who: "Tuttles", text: reply.back, symbol: "drop.fill", footnote: "That's today's crisis. He'll be in another by tomorrow.")
+        } else {
+            // There's more of it: the card waits for "Go on".
+            answering = [{ [weak self] in self?.talkToTuttles() }]
+            said = Said(who: "Tuttles", text: reply.back, symbol: "drop.fill", footnote: "He isn't finished.", replies: ["Go on\u{2026}"])
+        }
+    }
+
+    /// He gives a lurch as he speaks: up, and a judder on the way down.
+    private func tuttlesShudder() {
+        guard let body = stage.prop("tuttles")?.childNode(withName: "body", recursively: false) else { return }
+        let lurch = SCNAction.sequence([
+            .moveBy(x: 0, y: 0.18, z: 0, duration: 0.1),
+            .moveBy(x: 0, y: -0.18, z: 0, duration: 0.16),
+            .moveBy(x: 0.03, y: 0, z: 0, duration: 0.04), .moveBy(x: -0.06, y: 0, z: 0, duration: 0.05), .moveBy(x: 0.03, y: 0, z: 0, duration: 0.04),
+        ])
+        body.runAction(lurch, forKey: "lurch")
     }
 
     // MARK: The museum

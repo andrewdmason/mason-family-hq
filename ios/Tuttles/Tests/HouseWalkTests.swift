@@ -873,6 +873,94 @@ final class HouseWalkTests: XCTestCase {
         }
     }
 
+    func testTuttlesIsInADifferentCrisisEveryDay() {
+        let dramas = HouseTuttles.dramas
+        XCTAssertGreaterThanOrEqual(dramas.count, 14)
+        XCTAssertEqual(Set(dramas.map(\.id)).count, dramas.count)
+        for drama in dramas {
+            XCTAssertFalse(drama.title.isEmpty || drama.after.isEmpty, drama.id)
+            XCTAssertEqual(drama.beats.count, 3, drama.id)
+            for beat in drama.beats {
+                XCTAssertFalse(beat.line.isEmpty, drama.id)
+                XCTAssertEqual(beat.replies.count, 3, drama.id)
+                // Short enough to be a button, and every one answered.
+                for reply in beat.replies {
+                    XCTAssertLessThanOrEqual(reply.say.count, 40, reply.say)
+                    XCTAssertFalse(reply.back.isEmpty, reply.say)
+                }
+                XCTAssertEqual(Set(beat.replies.map(\.say)).count, 3, drama.id)
+            }
+        }
+        // Never the same two days running, and every one of them over as many days as there are.
+        let start = VocabDay.number("2026-11-30")
+        var seen = Set<String>()
+        for n in 0..<dramas.count {
+            let today = HouseTuttles.drama(on: VocabDay.string(start + n)), tomorrow = HouseTuttles.drama(on: VocabDay.string(start + n + 1))
+            XCTAssertNotEqual(today.id, tomorrow.id)
+            seen.insert(today.id)
+        }
+        XCTAssertEqual(seen.count, dramas.count)
+        // He stands clear of the turning circle's pavement, which the walkers go round, and of the museum's square.
+        let spot = HouseTuttles.spot
+        XCTAssertGreaterThan(simd_length(spot) - HouseTuttles.radius * HouseTuttles.scale, HouseTown.bulb + HouseTown.walk)
+        XCTAssertFalse(spot.x > HouseTown.square.lo.x && spot.x < HouseTown.square.hi.x && spot.y > HouseTown.square.lo.y && spot.y < HouseTown.square.hi.y)
+        XCTAssertTrue(HouseTown.ground.posts.contains { $0.at == spot })
+        XCTAssertNotNil(HouseTownProps.made("tuttles"))
+    }
+
+    func testTalkingToTuttles() throws {
+        let me = open()
+        let stage = stage(me, mine: HouseStore.shared.state)
+        let walkabout = HouseWalkabout(stage: stage)
+        walkabout.begin(playing: true, grown: false)
+        let drama = HouseTuttles.drama(on: MathStore.day())
+        // Far off, the town's own music; close to him, his.
+        walkabout.refresh()
+        stage.warp(to: SIMD2(40, HouseTown.avalon(40)))
+        pump(stage, 0.1)
+        walkabout.refresh()
+        XCTAssertFalse(HouseMusic.shared.dreading)
+        use(walkabout, "tuttles:talk")
+        // (Looked at again on the town's once-a-second refresh.)
+        walkabout.refresh()
+        XCTAssertTrue(HouseMusic.shared.dreading)
+        // He starts on today's crisis, and waits on an answer.
+        var said = try XCTUnwrap(walkabout.said)
+        XCTAssertEqual(said.who, "Tuttles")
+        XCTAssertEqual(said.text, drama.beats[0].line)
+        XCTAssertEqual(said.replies, drama.beats[0].replies.map(\.say))
+        // An answer has what he says back to it, and a "Go on" for the rest; the next beat after it.
+        XCTAssertTrue(walkabout.answer(1))
+        said = try XCTUnwrap(walkabout.said)
+        XCTAssertEqual(said.text, drama.beats[0].replies[1].back)
+        XCTAssertEqual(said.replies.count, 1)
+        XCTAssertFalse(walkabout.answer(1), "there's only the one way on")
+        XCTAssertTrue(walkabout.answer(0))
+        XCTAssertEqual(walkabout.said?.text, drama.beats[1].line)
+        // Closing it and talking again picks up where it was.
+        walkabout.said = nil
+        XCTAssertFalse(walkabout.answer(0))
+        use(walkabout, "tuttles:talk")
+        XCTAssertEqual(walkabout.said?.text, drama.beats[1].line)
+        XCTAssertTrue(walkabout.answer(2))
+        XCTAssertTrue(walkabout.answer(0))
+        XCTAssertTrue(walkabout.answer(0))
+        XCTAssertEqual(walkabout.said?.text, drama.beats[2].replies[0].back)
+        XCTAssertEqual(walkabout.said?.replies, [], "that's the end of it")
+        // After that he mutters: the crisis's own last word first.
+        walkabout.said = nil
+        use(walkabout, "tuttles:talk")
+        XCTAssertEqual(walkabout.said?.text, drama.after)
+        walkabout.said = nil
+        use(walkabout, "tuttles:talk")
+        XCTAssertTrue(HouseTuttles.mutters.contains(walkabout.said?.text ?? ""))
+        // Walking off, the town's music comes back.
+        stage.warp(to: SIMD2(40, HouseTown.avalon(40)))
+        pump(stage, 0.1)
+        walkabout.refresh()
+        XCTAssertFalse(HouseMusic.shared.dreading)
+    }
+
     func testTheMuseumFillsWithWhatTheFamilyHasDone() throws {
         // A plinth for every exhibit, hall by hall, each somewhere inside the museum.
         for hall in ["words", "numbers", "finds"] {

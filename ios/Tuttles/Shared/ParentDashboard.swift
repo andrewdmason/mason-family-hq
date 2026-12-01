@@ -340,7 +340,7 @@ private struct DashboardHouse: View {
     let kid: DashboardPayload.Kid
 
     var body: some View {
-        Section("House") {
+        Section("Tuttle Town") {
             NavigationLink(value: Route.house) {
                 HStack(spacing: 12) {
                     Image(systemName: "house.fill").font(.title2).foregroundStyle(TuttlesLook.accent)
