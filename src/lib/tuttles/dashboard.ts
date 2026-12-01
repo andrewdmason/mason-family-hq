@@ -1,5 +1,5 @@
 // The Parent Dashboard in the Tuttles app: each kid's practice over the last
-// few weeks, Vocab and Math side by side, the handful of words worth going
+// few weeks, Vocab, Reading and Math side by side, the words worth going
 // over with them at home today, and where Math is going wrong. It's the
 // parents' one look at the kids: there's no page of Vocab's or Math's own
 // beside it any more. Pure functions over plain data, so
@@ -13,8 +13,8 @@ import { statusOf, type Item, type Progress, type Status } from "@/lib/words/typ
 /** How many days back the dashboard looks. Four weeks: long enough to see a trend, short enough to read on a phone. */
 export const DASHBOARD_DAYS = 28;
 
-/** How many words to practice it offers a day. A few at dinner, not a list to get through. */
-export const PRACTICE_WORDS = 8;
+/** How many words to work on it lists for each kid: a line each, so a longer list than it once was. */
+export const PRACTICE_WORDS = 15;
 
 export type DashboardDay = {
   day: string;
@@ -26,6 +26,10 @@ export type DashboardDay = {
   vocabDone: boolean;
   mathAnswered: number;
   mathCorrect: number;
+  /** Reading Comprehension passages finished, and their questions. */
+  readingDone: number;
+  readingAnswered: number;
+  readingCorrect: number;
   /** Words mastered by the end of the day, all told. */
   mastered: number;
 };
@@ -39,6 +43,9 @@ export type DashboardWeek = {
   vocabDaysDone: number;
   mathAnswered: number;
   mathCorrect: number;
+  readingDone: number;
+  readingAnswered: number;
+  readingCorrect: number;
   /** Words mastered during the week. */
   masteredGained: number;
 };
@@ -89,16 +96,20 @@ export type DashboardHouse = { coins: number; gems: number; rooms: number };
 
 export type VocabSessionDay = { day: string; answered: number; correct: number; elapsed_ms: number; finished_at: string | null };
 
-/** Each of the last `n` days, oldest first: what was done in Vocab and Math, and the words mastered so far. */
+/** A Reading passage done (tuttles_reading_results): when, and its score. */
+export type ReadingResultDay = { done_at: string; correct: number; total: number };
+
+/** Each of the last `n` days, oldest first: what was done in Vocab, Reading and Math, and the words mastered so far. */
 export function dashboardDays(input: {
   today: string;
   tz: string;
   sessions: VocabSessionDay[];
   answers: Pick<Answered, "at" | "correct">[];
   progress: Pick<Progress, "mastered_at" | "stage" | "removed_at">[];
+  readings?: ReadingResultDay[];
   n?: number;
 }): DashboardDay[] {
-  const { today, tz, sessions, answers, progress, n = DASHBOARD_DAYS } = input;
+  const { today, tz, sessions, answers, progress, readings = [], n = DASHBOARD_DAYS } = input;
   const vocab = new Map<string, { ms: number; answered: number; correct: number; finished: number }>();
   for (const s of sessions) {
     const d = vocab.get(s.day) ?? { ms: 0, answered: 0, correct: 0, finished: 0 };
@@ -111,6 +122,15 @@ export function dashboardDays(input: {
   const math = countDays(answers, tz);
   // A word counts as mastered from the day it was, while it still is.
   const dayOf = dayIn(tz);
+  const reading = new Map<string, { done: number; answered: number; correct: number }>();
+  for (const r of readings) {
+    const day = dayOf(r.done_at);
+    const d = reading.get(day) ?? { done: 0, answered: 0, correct: 0 };
+    d.done += 1;
+    d.answered += r.total;
+    d.correct += r.correct;
+    reading.set(day, d);
+  }
   const masteredOn = progress.filter((p) => p.mastered_at && p.stage >= 3 && !p.removed_at).map((p) => dayOf(p.mastered_at!)).sort();
 
   let m = 0;
@@ -119,6 +139,7 @@ export function dashboardDays(input: {
     while (m < masteredOn.length && masteredOn[m] <= day) m++;
     const v = vocab.get(day);
     const a = math.get(day);
+    const r = reading.get(day);
     return {
       day,
       vocabMs: v?.ms ?? 0,
@@ -127,6 +148,9 @@ export function dashboardDays(input: {
       vocabDone: v ? dayDone(day, v.ms, v.finished) : false,
       mathAnswered: a?.answered ?? 0,
       mathCorrect: a?.correct ?? 0,
+      readingDone: r?.done ?? 0,
+      readingAnswered: r?.answered ?? 0,
+      readingCorrect: r?.correct ?? 0,
       mastered: m,
     };
   });
@@ -184,6 +208,9 @@ export function dashboardWeeks(days: DashboardDay[], masteredBefore = 0): Dashbo
       vocabDaysDone: slice.filter((d) => d.vocabDone).length,
       mathAnswered: sum(slice, (d) => d.mathAnswered),
       mathCorrect: sum(slice, (d) => d.mathCorrect),
+      readingDone: sum(slice, (d) => d.readingDone),
+      readingAnswered: sum(slice, (d) => d.readingAnswered),
+      readingCorrect: sum(slice, (d) => d.readingCorrect),
       masteredGained: Math.max(0, last - prevMastered),
     });
     prevMastered = last;

@@ -36,6 +36,12 @@ const days = dashboardDays({
     { mastered_at: "2026-11-24T20:00:00Z", stage: 1, removed_at: null },
     { mastered_at: null, stage: 0, removed_at: null },
   ],
+  readings: [
+    { done_at: "2026-11-26T17:00:00Z", correct: 6, total: 6 },
+    { done_at: "2026-11-26T18:00:00Z", correct: 4, total: 6 },
+    // 3am UTC on the 26th is still the 25th in California.
+    { done_at: "2026-11-26T03:00:00Z", correct: 3, total: 5 },
+  ],
 });
 assert.equal(days.length, 10);
 assert.equal(days[0].day, "2026-11-17");
@@ -46,6 +52,8 @@ assert.deepEqual(
   { ms: 650_000, answered: 35, correct: 29, done: true, math: 2, mathRight: 1, mastered: 2 },
 );
 assert.equal(days[8].mathAnswered, 1);
+assert.deepEqual([t.readingDone, t.readingAnswered, t.readingCorrect], [2, 12, 10]);
+assert.deepEqual([days[8].readingDone, days[8].readingCorrect], [1, 3]);
 assert.equal(days[0].mastered, 0);
 assert.equal(days[1].mastered, 1);
 assert.equal(days[7].mastered, 2);
@@ -55,6 +63,7 @@ assert.equal(days.find((d) => d.day === "2026-11-21")!.vocabDone, false, "two mi
 const weeks = dashboardWeeks(days, 0);
 assert.deepEqual(weeks.map((w) => w.start), ["2026-11-17", "2026-11-20"]);
 assert.equal(weeks[1].vocabAnswered, 60);
+assert.deepEqual([weeks[1].readingDone, weeks[1].readingAnswered, weeks[1].readingCorrect], [3, 17, 13]);
 assert.equal(weeks[0].masteredGained, 1);
 assert.equal(weeks[1].masteredGained, 1);
 assert.equal(dashboardWeeks(days.slice(3), 1)[0].masteredGained, 1);
@@ -128,3 +137,23 @@ assert.equal(dashboardHouse(null), null);
 assert.equal(dashboardHouse(undefined), null);
 
 console.log("tuttles dashboard: ok");
+
+// Reading results as a device sends them: a bad one is dropped, the rest kept, one row a passage.
+{
+  const { parseReadingResults } = await import("../src/lib/tuttles/reading");
+  const parsed = parseReadingResults({
+    results: [
+      { passage: "lb-1", level: "lower", correct: 4, total: 5, ms: 240_000, at: "2026-11-26T18:00:00Z" },
+      { passage: "lb-1", level: "lower", correct: 5, total: 5, ms: 200_000, at: "2026-11-26T19:00:00Z" },
+      { passage: "lb-2", level: "lower", correct: 6, total: 5, ms: 1, at: "2026-11-26T18:00:00Z" },
+      { passage: "lb-3", level: "upper", correct: 1, total: 5, ms: 1, at: "2026-11-26T18:00:00Z" },
+    ],
+  });
+  assert.ok(!("error" in parsed));
+  if (!("error" in parsed)) {
+    assert.deepEqual(parsed.results.map((r) => [r.passage, r.correct]), [["lb-1", 5]]);
+    assert.equal(parsed.dropped, 2);
+  }
+  assert.ok("error" in parseReadingResults({ results: "no" }));
+  assert.ok("error" in parseReadingResults([]));
+}

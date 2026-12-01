@@ -36,7 +36,11 @@ struct ReadingHomeView: View {
     var body: some View {
         Group {
             if let attempt {
-                ReadingSessionView(attempt: attempt, finished: { reading.record($0) }, close: { self.attempt = nil })
+                ReadingSessionView(attempt: attempt, finished: { result in
+                    reading.record(result)
+                    // So the Parent Dashboard counts it (ReadingStore.upload).
+                    Task { await reading.upload(store) }
+                }, close: { self.attempt = nil })
                     .id(attempt.id)
             } else if let level {
                 list(level)
@@ -71,7 +75,11 @@ struct ReadingHomeView: View {
             show(lower ? .lower : .middle)
             return
         }
-        if let owner = store.ownerID { reading.open(for: owner) }
+        if let owner = store.ownerID {
+            reading.open(for: owner)
+            // Any done here before they were sent, or while there was no connection.
+            Task { await reading.upload(store) }
+        }
         // A parent as themselves can do either level, and starts at Lower:
         // that's the one with the real passages from the book.
         if store.asParent {
