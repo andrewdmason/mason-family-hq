@@ -172,13 +172,16 @@ struct DutyGlyphs: View {
     }
 }
 
-/// The amber triangle on an event that overlaps another of the same person's.
+/// The amber triangle on an event that overlaps another of the same person's,
+/// or that the signed-in member has flagged.
 struct ConflictMark: View {
+    var label = "Overlaps another event"
+
     var body: some View {
         Image(systemName: "exclamationmark.triangle.fill")
             .font(.system(size: 9))
             .foregroundStyle(CalendarStyle.amber)
-            .accessibilityLabel("Overlaps another event")
+            .accessibilityLabel(label)
     }
 }
 

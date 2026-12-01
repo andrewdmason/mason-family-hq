@@ -95,8 +95,11 @@ final class CalendarNav {
     var showSettings = false
     /// A trip's page, opened from the band.
     var trip: TripRef?
-    /// The Starred list, from the star.
-    var starredOpen = false
+    /// Up Next, from the tray: conflicts, then what's starred.
+    var upNextOpen = false
+    /// Bumped to send the Day grid in view to `gridScroll`, for a jump from
+    /// Up Next to a time on a day (the pages not in view follow it anyway).
+    var jump = 0
     /// A trip or starred event whose icon is being picked, from a long-press.
     var iconFor: IconSubject?
     /// A trip being made from a suggestion on the band.
@@ -127,6 +130,8 @@ final class CalendarNav {
         if let at = args.firstIndex(of: "--view"), args.count > at + 1, let asked = ViewMode(rawValue: args[at + 1]) {
             self.view = asked
         }
+        // Up Next open from the start, for a look at it: `--demo --up-next`.
+        upNextOpen = args.contains("--up-next")
     }
 
     /// The days the app can show: the window the local copy holds.
@@ -163,13 +168,26 @@ final class CalendarNav {
     /// off to its day with its card open.
     func show(_ item: EventItem, in store: CalendarStore) {
         trip = nil
-        starredOpen = false
+        upNextOpen = false
         suggestion = nil
         Task {
             // A sheet can't open until the one before it has gone.
             try? await Task.sleep(for: .milliseconds(450))
             day = item.day
             open(item, in: store)
+        }
+    }
+
+    /// A conflict from Up Next: that put away, then off to its day with
+    /// `minutes` (the time it's at) in view, to sort it out there.
+    func reveal(_ day: Day, minutes: Int?) {
+        upNextOpen = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            monthOpen = false
+            if let minutes { gridScroll = max(0, CGFloat(minutes) / 60 - 1) * CalendarStyle.hourHeight }
+            withAnimation(.snappy) { self.day = day }
+            jump += 1
         }
     }
 

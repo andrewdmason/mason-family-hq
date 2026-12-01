@@ -237,6 +237,9 @@ enum DemoCalendar {
         snapshot.stars = [recital, isee].map { star in
             EventStar(target: star.uuidString.lowercased())
         }
+        // One Andrew has flagged: it has to move, and he can't move it yet.
+        let checkup = add(andrew, "Dentist checkup", day: 4, h(14), h(15), at: "Piedmont Dental")
+        snapshot.flags = [EventFlag(target: checkup.uuidString.lowercased())]
         // Travel time: two of Andrew's today close enough together to go
         // straight from one to the other, and a coffee on Wednesday that
         // leaves too little time to get to dinner (a Tight conflict).

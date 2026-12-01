@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The long-press menu on an event: star it (and pick its icon once it's
-// starred), or hide it from your own view, with the note and Undo that
+// starred), flag it, or hide it from your own view, with the note and Undo that
 // follow and the list in Settings that brings things back. Nobody else's calendar changes. The rules are in
 // CalendarRules.hiddenByMember.
 
@@ -40,6 +40,11 @@ private struct HideMenu: ViewModifier {
                             }
                             if starred {
                                 Button("Change Icon…", systemImage: "square.grid.3x3") { nav.iconFor = .event(opened) }
+                            }
+                            let flagged = store.isFlagged(opened)
+                            Button(flagged ? "Unflag" : "Flag", systemImage: "exclamationmark.triangle") {
+                                let nav = nav
+                                withAnimation(.snappy) { store.toggleFlag(opened) { nav.problem = $0 } }
                             }
                         }
                         if travels {

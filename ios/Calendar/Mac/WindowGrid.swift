@@ -531,7 +531,7 @@ private struct OwnCard: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(ink)
                         .lineLimit(height >= 58 ? 2 : 1)
-                    if item.conflict { ConflictMark() }
+                    if item.alert { ConflictMark(label: item.alertLabel) }
                     if height < 38, width >= 70, let guests { GuestMark(mark: guests, compact: true).foregroundStyle(ink.opacity(0.75)) }
                     Spacer(minLength: 0)
                     if height < 38 { trailing(onlyUnset: true) }

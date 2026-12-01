@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The top of the calendar, in glass with the day scrolling under it: the
-/// month (tap to drop open a month grid), Today, the week to move between
-/// days.
+/// month (tap to drop open a month grid), Up Next, Today, the week to move
+/// between days.
 struct TopBar: View {
     let me: String?
     @Environment(CalendarStore.self) private var store
@@ -73,17 +73,7 @@ struct TopBar: View {
                 }
             }
 
-            Button {
-                nav.starredOpen = true
-            } label: {
-                Image(systemName: "star")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(CalendarStyle.accent)
-                    .frame(width: 34, height: 30)
-                    .background(CalendarStyle.accent.opacity(0.14), in: .rect(cornerRadius: 9))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Starred")
+            upNextButton
 
             Button {
                 nav.goToToday()
@@ -101,6 +91,36 @@ struct TopBar: View {
             .accessibilityLabel("Today")
         }
         .padding(.horizontal, 18)
+    }
+
+    /// The tray: Up Next, with how many conflicts there are on it.
+    private var upNextButton: some View {
+        let conflicts = store.conflictList().count
+        let full = conflicts > 0 || !store.starredList().isEmpty
+        return Button {
+            nav.upNextOpen = true
+        } label: {
+            Image(systemName: full ? "tray.full" : "tray")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(CalendarStyle.accent)
+                .frame(width: 34, height: 30)
+                .background(CalendarStyle.accent.opacity(0.14), in: .rect(cornerRadius: 9))
+                .overlay(alignment: .topTrailing) {
+                    if conflicts > 0 {
+                        Text(conflicts > 99 ? "99+" : String(conflicts))
+                            .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(CalendarStyle.amber, in: .capsule)
+                            .offset(x: 6, y: -6)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .animation(.snappy, value: conflicts)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(conflicts > 0 ? "Up Next, \(conflicts) conflict\(conflicts == 1 ? "" : "s")" : "Up Next")
     }
 
     private func monthStep(_ by: Int, _ symbol: String, _ label: String) -> some View {
