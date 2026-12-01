@@ -172,11 +172,13 @@ are in `src/lib/tuttles/prompt.ts`.
   themselves a parent has one menu with two groups. The first is about the
   kids: the **Parent Dashboard** and This week. The dashboard
   (`Shared/ParentDashboard.swift`, `/tuttles/api/parent/dashboard`) is the
-  parents' one look at how the kids are doing, with no pages of Vocab's or
-  Math's own beside it: for each kid, where today stands and their streaks,
-  the words to practice with them today (and the way to all their words),
-  the Math topics and questions they miss, their house and purse (the way to
-  the street, on the iPhone), and their last four weeks by day and by week.
+  parents' one look at how the kids are doing, with no pages of Vocab's,
+  Reading's or Math's own beside it. Both kids at once, no picking between
+  them: today's Vocab minutes, Reading passages and Math questions in one
+  table, with how many of each were right; the last four weeks of each as
+  charts (how much a day, and % right over a trailing seven days); and the
+  words each kid needs to work on, a line a word with how often it was missed
+  (and the way to all their words).
   The second,
   "Yours", is the parent's own Vocab, Math and house (`Route.myVocab`,
   `.myMath`, `.myHouse`), kept apart from the kids' and played at Sebastian's
@@ -226,9 +228,10 @@ the top counting up from nothing.
   question quotes the words that settle it (`evidence`), which is how the
   passage finds them; `ReadingTests` checks each quote is there. Published
   passages can't be added to these files: this repository is public.
-- What's done is kept on the Mac only, a file per kid (`ReadingStore`): nothing
-  goes to the website, the Parent Dashboard doesn't show it, and it pays no
-  coins yet.
+- What's done is kept on the device, a file per kid (`ReadingStore`), and each
+  passage's score is sent to `/tuttles/api/reading/results`
+  (`tuttles_reading_results`) so the Parent Dashboard can count it. Its chest
+  pays into the house's purse.
 - `--demo --reading` opens on it (`--reading-lower` for the Lower Level's),
   `--reading-start` straight into the next passage, and `--reading-review` on
   one already marked, with two misses. In a debug build
@@ -261,8 +264,8 @@ written by `scripts/math/teach.mts`; without one, the bank's explanation.
   `scripts/math/source`), so it plays
   with no connection. Runs, answers and how the kid looks are kept on the phone
   (`MathStore.swift`) and go to `/tuttles/api/math/sync` when there's signal;
-  what the parents see of it is on the Parent Dashboard (the topics and
-  questions missed, `/tuttles/api/parent/dashboard`; `/tuttles/api/math/summary`
+  what the parents see of it is on the Parent Dashboard (the day's questions
+  and % right, `/tuttles/api/parent/dashboard`; `/tuttles/api/math/summary`
   is kept for apps from before that).
 - What it pays goes into the house's purse as coins (below). Everyone runs as
   themselves; their look is free to change ("Look" on Math's first screen).
@@ -546,6 +549,8 @@ the clipboard) or the + beside the message box.
   builds): `--render-run=<file.png>` and `--render-town=<file.png>`, with
   `--render-size=1440x900` and `--render-at=<seconds>`, draw the scene
   straight into a picture with no window and quit (`DebugRender.swift`).
+  `--demo --render-dashboard=<file.png>` does the same for the Parent
+  Dashboard on the demo's numbers.
 - For trying it out (debug builds): `--demo` runs on canned chats with no
   sign-in; `--open=<n>`, `--class=<id>`, `--study` and `--classes` open
   somewhere; `--dark` is the dark look; `-tuttles.viewer.demo parent` is the

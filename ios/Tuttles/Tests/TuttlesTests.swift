@@ -420,6 +420,30 @@ final class ParentDashboardTests: XCTestCase {
         XCTAssertNil(payload.kids.last?.house)
     }
 
+    /// Reading's passages a day, which a website from before them doesn't send.
+    func testDecodesReadingDays() throws {
+        let json = """
+        [{"day":"2026-11-30","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":0,"mathCorrect":0,"mastered":0,
+          "readingDone":2,"readingAnswered":12,"readingCorrect":10},
+         {"day":"2026-11-29","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":0,"mathCorrect":0,"mastered":0}]
+        """
+        let days = try JSONDecoder().decode([DashboardPayload.Day].self, from: Data(json.utf8))
+        XCTAssertEqual(days.map(\.passages), [2, 0])
+        XCTAssertEqual(days.first?.readingCorrect, 10)
+        XCTAssertNil(days.last?.readingAnswered)
+    }
+
+    /// % right over a day and the six before it; nothing until there's an answer.
+    func testTrailingScore() throws {
+        let days = try JSONDecoder().decode([DashboardPayload.Day].self, from: Data("""
+        [{"day":"2026-11-01","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":0,"mathCorrect":0,"mastered":0},
+         {"day":"2026-11-02","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":10,"mathCorrect":5,"mastered":0},
+         {"day":"2026-11-03","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":10,"mathCorrect":10,"mastered":0}]
+        """.utf8))
+        let trend = DashboardScore.trailing(days) { ($0.mathCorrect, $0.mathAnswered) }
+        XCTAssertEqual(trend.map(\.percent), [50, 75])
+    }
+
     /// The demo's made-up four weeks hold together.
     func testDemoHasFourWeeks() {
         let payload = DemoDashboard.payload

@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 
 /**
  * The Parent Dashboard in the Tuttles app (src/lib/tuttles/dashboard.ts): for
- * each kid, the last four weeks of Vocab and Math by day and by week, the
+ * each kid, the last four weeks of Vocab, Reading and Math by day and by week, the
  * words worth practicing with them at home today, their streaks, where Math
  * is going wrong, and what's in their purse. It's all the parents see of the
  * kids' Vocab, Math and houses short of the houses themselves.
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
   const kids = await Promise.all(
     students.map(async (s) => {
       const level = s.profile.level;
-      const [progress, sessions, answers, runs] = await Promise.all([
+      const [progress, sessions, answers, runs, readings] = await Promise.all([
         loadProgress(s.userId, level, admin),
         // The newest first, as far back as the streak needs: a thousand is months of them.
         admin
@@ -57,10 +57,20 @@ export async function GET(request: Request) {
           }),
         loadAnswers(admin, s.userId),
         loadRuns(admin, s.userId),
+        // Reading's passages done, as far back as the dashboard looks (and a day more).
+        admin
+          .from("tuttles_reading_results")
+          .select("done_at, correct, total")
+          .eq("user_id", s.userId)
+          .gte("done_at", new Date(Date.parse(`${today}T00:00:00Z`) - (DASHBOARD_DAYS + 2) * 86_400_000).toISOString())
+          .then(({ data, error }) => {
+            if (error) throw new Error(error.message);
+            return data ?? [];
+          }),
       ]);
       const words = wordsFor(level);
       // One day more than shown: the words mastered before the first week, so it says what that week gained.
-      const all = dashboardDays({ today, tz: WORDS_TZ, sessions, answers, progress: [...progress.values()], n: DASHBOARD_DAYS + 1 });
+      const all = dashboardDays({ today, tz: WORDS_TZ, sessions, answers, progress: [...progress.values()], readings, n: DASHBOARD_DAYS + 1 });
       const days = all.slice(1);
       return {
         id: s.userId,

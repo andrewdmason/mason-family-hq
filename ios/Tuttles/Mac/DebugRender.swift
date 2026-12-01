@@ -16,7 +16,8 @@ enum DebugRender {
     static func start() {
         let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
         let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal"), today = Launch.value("render-today")
-        guard run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil else { return }
+        let dashboard = Launch.value("render-dashboard")
+        guard run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
         let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1440, height: 900)
@@ -26,6 +27,7 @@ enum DebugRender {
         if let reading { renderReading(to: reading, size: size) }
         if let reveal { renderReveal(to: reveal, size: size) }
         if let today { renderToday(to: today, size: size) }
+        if let dashboard { renderDashboard(to: dashboard) }
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
         if let walk { renderWalk(to: walk, size: size) }
@@ -71,6 +73,24 @@ enum DebugRender {
 
     /// `--render-today=<file.png>`: the top of Reading's page with two of today's three done
     /// (`--render-day-done` for all three), and some days of the last two weeks.
+    /// `--render-dashboard=<file.png>`: the Parent Dashboard on the demo's numbers, `--dark` in the dark.
+    /// Drawn without a window, so its sections are stacked plainly rather than in the form's grouped boxes.
+    private static func renderDashboard(to path: String) {
+        let dark = CommandLine.arguments.contains("--dark")
+        let view = NavigationStack {
+            VStack(alignment: .leading, spacing: 28) { ParentDashboardSections(payload: DemoDashboard.payload) }
+                .padding(30)
+                .frame(width: 760)
+                .background(dark ? Color(white: 0.12) : Color(red: 0.99, green: 0.95, blue: 0.93))
+        }
+        .environment(\.colorScheme, dark ? .dark : .light)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
+
     private static func renderToday(to path: String, size: CGSize) {
         let day = MathStore.day()
         let scores = CommandLine.arguments.contains("--render-day-done") ? [5, 3, 4] : [5, 3]
