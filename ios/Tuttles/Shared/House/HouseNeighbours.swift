@@ -13,7 +13,8 @@ import simd
 // other thing one of them says uses a word the kid is learning in Vocab
 // just now, with what it means, or the sentence Vocab knows it by: the same
 // words met again, out in the street, from somebody with a character.
-// Nothing's asked and nothing's scored.
+// What there is to say back, and the word each asks a kid once a day for
+// something of their own, is HouseChats.swift.
 
 enum HouseNeighbours {
     struct Resident: Equatable, Identifiable {
