@@ -127,8 +127,9 @@ struct CalendarWindow: View {
             }
 
             .confirmsTripDelete(model)
+            .confirmsSelectionDelete(model)
             .confirmationDialog(
-                "This is a repeating event", isPresented: Binding(get: { window.pending != nil }, set: { if !$0 { window.pending = nil } }),
+                pendingTitle, isPresented: Binding(get: { window.pending != nil }, set: { if !$0 { window.pending = nil } }),
                 titleVisibility: .visible, presenting: window.pending
             ) { pending in
                 Button("This Event Only") { save(pending, series: false) }
@@ -151,10 +152,16 @@ struct CalendarWindow: View {
     }
 
     private func save(_ pending: PendingSave, series: Bool) {
-        var save = pending.save
-        save.series = series
         let window = model.window
-        store.save(save) { window.report($0) }
+        for var save in pending.saves {
+            // Several moved together: "all" is for the ones that repeat.
+            save.series = series && save.event.map(CalendarRules.repeats) == true
+            store.save(save) { window.report($0) }
+        }
+    }
+
+    private var pendingTitle: String {
+        (model.window.pending?.saves.count ?? 1) > 1 ? "Some of these are repeating events" : "This is a repeating event"
     }
 
     /// What needs saying, floating over the foot of the calendar.

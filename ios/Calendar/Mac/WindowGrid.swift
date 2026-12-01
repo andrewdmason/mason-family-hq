@@ -101,6 +101,11 @@ struct CalendarGrid: View {
                         let hour = max(0, min(CalendarRules.minutes(Clock.now()) / 60 - 2, 7))
                         proxy.scrollTo("hour-\(max(hour, 1))", anchor: .top)
                     }
+                    .onChange(of: days) {
+                        // What's picked out is what's in view: nothing off it
+                        // is deleted or moved by a key.
+                        model.window.selection = []
+                    }
                     .onChange(of: model.window.reveal) { _, hour in
                         // A new event made from the menu may be out of sight:
                         // scroll to it, so its card has somewhere to hang.
@@ -326,7 +331,10 @@ private struct EmptyGrid: View {
                 let start = Self.halfHour(at: point.y)
                 compose(start, start + 60)
             }
-            .onTapGesture { window.peek = nil }
+            .onTapGesture {
+                window.peek = nil
+                window.selection = []
+            }
             .gesture(
                 DragGesture(minimumDistance: 6, coordinateSpace: .named("grid"))
                     .onChanged { drag in
@@ -381,9 +389,12 @@ private struct BlockCard: View {
         let rect = rect
         let anchor = GridAnchor.card(day, item.id)
         let dragged = window.drag?.event == item.id
+        let selected = window.isSelected(item, in: store.board)
+        // Picked out with others being dragged: it goes along.
+        let along = selected && movable ? window.groupMove : nil
         Group {
             switch block.kind {
-            case .own: OwnCard(item: item, height: rect.height, width: rect.width)
+            case .own: OwnCard(item: item, height: rect.height, width: rect.width, selected: selected)
             case .drive: DriveCard(item: item, height: rect.height, compact: rect.width < 110)
             case .attending(let eventStart, let eventEnd):
                 AttendingCard(
@@ -394,8 +405,9 @@ private struct BlockCard: View {
             }
         }
         .frame(width: rect.width, height: rect.height, alignment: .topLeading)
+        .selectionRing(selected && block.kind != .own, color: item.color)
         .contentShape(.rect)
-        .onTapGesture { window.open(item, anchor: anchor, in: store) }
+        .onTapGesture { window.click(item, anchor: anchor, in: store) }
         .gesture(move, isEnabled: movable)
         .overlay(alignment: .bottom) {
             if movable, rect.height >= 22 {
@@ -415,11 +427,15 @@ private struct BlockCard: View {
             EventPopover(request: card)
         }
         .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: anchor, model: model)) }
-        .opacity(dragged ? 0.3 : item.hidden ? 0.5 : 1)
-        .offset(x: rect.minX, y: rect.minY)
+        .opacity(dragged ? 0.3 : along != nil ? 0.85 : item.hidden ? 0.5 : 1)
+        .shadow(color: .black.opacity(along != nil ? 0.18 : 0), radius: 4, y: 2)
+        .offset(
+            x: rect.minX + CGFloat(along?.days ?? 0) * metrics.dayWidth,
+            y: rect.minY + GridMetrics.y(along?.minutes ?? 0)
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(item.title), \(CalendarRules.timeRange(item.event, in: item.calendar()))")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
     /// The event's own start and end on the grid (a block can be longer: the
@@ -435,9 +451,19 @@ private struct BlockCard: View {
                 let start = min(max(span.start + shift, 0), 24 * 60 - 15)
                 let over = days[metrics.day(at: drag.location.x)]
                 window.peek = nil
+                if window.inGroup(item, in: store.board) {
+                    // Several picked out: they all go, by as much.
+                    window.groupMove = GroupMove(days: day.days(to: over), minutes: start - span.start)
+                    return
+                }
                 window.drag = GridDrag(kind: .move(item.id), day: over, start: start, end: start + length)
             }
             .onEnded { _ in
+                if let group = window.groupMove {
+                    window.groupMove = nil
+                    model.moveSelection(group)
+                    return
+                }
                 guard let drag = window.drag, drag.kind == .move(item.id) else { return }
                 window.drag = nil
                 let span = span
@@ -487,13 +513,17 @@ private struct OwnCard: View {
     let item: EventItem
     let height: CGFloat
     let width: CGFloat
+    /// Picked out: filled with its colour, the words in white.
+    var selected = false
     @Environment(CalendarStore.self) private var store
 
+    private var fill: Color { selected ? CalendarStyle.muted(item.color) : CalendarStyle.wash(item.color) }
+
     var body: some View {
-        let ink = CalendarStyle.ink(item.color)
+        let ink = selected ? Color.white : CalendarStyle.ink(item.color)
         let guests = GuestMark.of(item, in: store.board)
         HStack(alignment: .top, spacing: 0) {
-            Rectangle().fill(CalendarStyle.muted(item.color)).frame(width: 3.5)
+            Rectangle().fill(selected ? CalendarStyle.ink(item.color) : CalendarStyle.muted(item.color)).frame(width: 3.5)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if store.isStarred(item) { StarMark(size: 8.5).foregroundStyle(ink) }
@@ -532,7 +562,7 @@ private struct OwnCard: View {
             .padding(.vertical, 2.5)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(CalendarStyle.wash(item.color))
+        .background(fill)
         .clipShape(.rect(cornerRadius: 6, style: .continuous))
         .help(ifAny: guests.map { "Invited: \($0.names)" })
     }
@@ -541,7 +571,7 @@ private struct OwnCard: View {
     private func trailing(onlyUnset: Bool) -> some View {
         if width >= 110 {
             DutyGlyphs(item: item, onlyUnset: onlyUnset)
-            Faces(emails: item.attendees, size: 14, limit: width >= 170 ? 3 : 2, ring: CalendarStyle.wash(item.color))
+            Faces(emails: item.attendees, size: 14, limit: width >= 170 ? 3 : 2, ring: fill)
         }
     }
 }
@@ -706,7 +736,8 @@ private struct FamilyLine: View {
         let height = max(GridMetrics.y(line.to) - top, 8) - 1.5
         let colors = line.members.map { CalendarStyle.muted($0.color) }
         let color = colors[0]
-        let hot = window.peek?.item.id == item.id || (window.card?.itemID == item.id && window.cardAnchor == anchor)
+        let selected = window.isSelected(item, in: store.board)
+        let hot = selected || window.peek?.item.id == item.id || (window.card?.itemID == item.id && window.cardAnchor == anchor)
         Group {
             if colors.count > 1 {
                 BarberPole(colors: colors)
@@ -734,7 +765,7 @@ private struct FamilyLine: View {
                 window.peek = nil
             }
         }
-        .onTapGesture { window.open(item, anchor: anchor, in: store) }
+        .onTapGesture { window.click(item, anchor: anchor, in: store) }
         .popover(item: Binding(
             get: { window.cardAnchor == anchor ? window.card : nil },
             set: { if $0 == nil, window.cardAnchor == anchor { window.closeCard() } }
@@ -804,30 +835,33 @@ private struct FamilyPin: View {
             return (0, height)
         }()
         let color = CalendarStyle.muted(item.color)
+        let selected = window.isSelected(item, in: store.board)
         ZStack(alignment: .top) {
             if attending {
-                Capsule().fill(color.opacity(0.18)).frame(width: 2.5, height: height)
-                Capsule().fill(color.opacity(0.45)).frame(width: 2.5, height: coreHeight).offset(y: coreTop)
+                Capsule().fill(color.opacity(selected ? 0.4 : 0.18)).frame(width: selected ? 4.5 : 2.5, height: height)
+                Capsule().fill(color.opacity(selected ? 0.9 : 0.45)).frame(width: selected ? 4.5 : 2.5, height: coreHeight).offset(y: coreTop)
                 Circle()
                     .fill(CalendarStyle.ground)
                     .overlay(Circle().strokeBorder(color.opacity(0.75), lineWidth: 2))
                     .frame(width: 9, height: 9)
                     .offset(y: coreTop - 4.5)
             } else {
-                Capsule().fill(color).frame(width: 2.5, height: height)
+                Capsule().fill(color).frame(width: selected ? 4.5 : 2.5, height: height)
                 Avatar(member: store.board.member(item.event.memberEmail), size: 22)
                     .overlay(Circle().strokeBorder(CalendarStyle.ground, lineWidth: 1.5))
+                    .padding(selected ? 2 : 0)
+                    .overlay { if selected { Circle().strokeBorder(CalendarStyle.ink(item.color), lineWidth: 2) } }
                     .overlay(alignment: .topTrailing) {
                         if store.isStarred(item) {
                             StarMark(size: 7.5).foregroundStyle(color).offset(x: 5, y: -3)
                         }
                     }
-                    .offset(y: -11)
+                    .offset(y: selected ? -13 : -11)
             }
         }
         .frame(width: MacStyle.pinColumn, height: height, alignment: .top)
         .contentShape(.rect)
-        .onTapGesture { window.open(item, anchor: anchor, in: store) }
+        .onTapGesture { window.click(item, anchor: anchor, in: store) }
         .popover(item: Binding(
             get: { window.cardAnchor == anchor ? window.card : nil },
             set: { if $0 == nil, window.cardAnchor == anchor { window.closeCard() } }
@@ -883,13 +917,22 @@ private struct PinLabels: View {
             let window = model.window
             ForEach(entries) { entry in
                 let item = entry.item
+                let selected = window.isSelected(item, in: store.board)
                 Button {
-                    window.open(item, anchor: GridAnchor.card(layout.day, item.id), in: store)
+                    window.click(item, anchor: GridAnchor.card(layout.day, item.id), in: store)
                 } label: {
                     Text("\(Text(CalendarRules.shortClock(item.event.start, in: item.calendar())).foregroundStyle(CalendarStyle.ink(item.color).opacity(0.6)))  \(Text.starred(store.isStarred(item), item.title).foregroundStyle(CalendarStyle.ink(item.color)))")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
                         .lineLimit(1)
                         .frame(width: width, alignment: .leading)
+                        .background {
+                            if selected {
+                                CalendarStyle.wash(item.color, 0.4)
+                                    .clipShape(.rect(cornerRadius: 4, style: .continuous))
+                                    .padding(.horizontal, -4)
+                                    .padding(.vertical, -1)
+                            }
+                        }
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -1089,16 +1132,20 @@ private struct GridHeader: View {
         let width = (metrics.style == .week ? metrics.dayWidth : metrics.cardsWidth) - 6
         ForEach(items.prefix(4)) { item in
             let anchor = GridAnchor.allDay(layout.day, item.id)
+            let selected = window.isSelected(item, in: store.board)
             Button {
-                window.open(item, anchor: anchor, in: store)
+                window.click(item, anchor: anchor, in: store)
             } label: {
                 Text.starred(store.isStarred(item), item.title)
                     .font(.system(size: 11, weight: item.involved ? .semibold : .regular))
-                    .foregroundStyle(CalendarStyle.ink(item.color))
+                    .foregroundStyle(selected ? Color.white : CalendarStyle.ink(item.color))
                     .lineLimit(1)
                     .padding(.horizontal, 6)
                     .frame(width: width, height: 18, alignment: .leading)
-                    .background(CalendarStyle.wash(item.color, item.involved ? 0.26 : 0.1), in: .rect(cornerRadius: 5, style: .continuous))
+                    .background(
+                        selected ? CalendarStyle.muted(item.color) : CalendarStyle.wash(item.color, item.involved ? 0.26 : 0.1),
+                        in: .rect(cornerRadius: 5, style: .continuous)
+                    )
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -1140,8 +1187,9 @@ struct SpanBar: View {
         case .car: "car.fill"
         default: nil
         }
+        let selected = window.isSelected(item, in: store.board)
         Button {
-            window.open(item, anchor: anchor, in: store)
+            window.click(item, anchor: anchor, in: store)
         } label: {
             HStack(spacing: 5) {
                 if continued { Image(systemName: "chevron.left").font(.system(size: 8, weight: .bold)).opacity(0.6) }
@@ -1151,10 +1199,13 @@ struct SpanBar: View {
                 Spacer(minLength: 0)
                 if goesOn { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).opacity(0.6) }
             }
-            .foregroundStyle(CalendarStyle.ink(item.color))
+            .foregroundStyle(selected ? Color.white : CalendarStyle.ink(item.color))
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(CalendarStyle.wash(item.color, item.involved ? 0.26 : 0.1), in: .rect(cornerRadius: 5, style: .continuous))
+            .background(
+                selected ? CalendarStyle.muted(item.color) : CalendarStyle.wash(item.color, item.involved ? 0.26 : 0.1),
+                in: .rect(cornerRadius: 5, style: .continuous)
+            )
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

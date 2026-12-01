@@ -169,7 +169,8 @@ enum Snapshot {
     /// `--render-week <folder>`: travel time, drawn straight into pictures
     /// with no window opened (`--demo --me andrew`): this week and today
     /// on the grid, the sidebar with its Tight conflict, and the applet's
-    /// list. `--no-travel` with it switched off.
+    /// list. `--no-travel` with it switched off; `--select` with every other
+    /// event picked out.
     static func renderWeek(model: AppModel, to folder: URL) {
         let store = model.store
         if CommandLine.arguments.contains("--no-travel") { store.setShowTravel(false) { _ in } }
@@ -187,6 +188,12 @@ enum Snapshot {
         }
         let today = Day.today()
         let week = (0..<7).map { today.weekStart().adding(days: $0) }
+        // `--select`: every other event of the week picked out, the
+        // family's too, to see what picked out looks like.
+        if CommandLine.arguments.contains("--select") {
+            let items = week.flatMap { store.board.events(on: $0, showHidden: false) }.filter { !$0.event.isDrive }
+            model.window.selection = Set(items.enumerated().filter { $0.offset % 2 == 0 }.map(\.element.id))
+        }
         write(GridPreview(days: week, style: .week, width: 1240), width: 1240, "week.png")
         write(GridPreview(days: [today], style: .day, width: 900), width: 900, "day.png")
         write(CalendarSidebar(scrolls: false), width: 260, "sidebar.png")

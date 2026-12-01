@@ -479,6 +479,36 @@ final class ReadingStore {
         try? data.write(to: url, options: .atomic)
     }
 
+    /// Every passage done here, sent to the website so the Parent Dashboard
+    /// can count them (/tuttles/api/reading/results). All of them each time:
+    /// there are only so many passages, and sending one again is harmless.
+    /// Nothing is sent from the parents' view of the kids, the demo or the tests.
+    func upload(_ store: ChatStore) async {
+        guard !bankOnly, owner != nil, !store.isDemo, !store.showingParentView,
+              !saved.results.isEmpty,
+              let token = try? await store.client.auth.session.accessToken else { return }
+        struct Sent: Encodable {
+            let passage: String
+            let level: String
+            let correct: Int
+            let total: Int
+            let ms: Int
+            let at: Date
+        }
+        let results = saved.results.values.map {
+            Sent(passage: $0.passage, level: $0.level.rawValue, correct: $0.correct, total: $0.total, ms: $0.ms, at: $0.at)
+        }
+        guard let body = try? Self.encoder.encode(["results": results]) else { return }
+        var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/reading/results"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // A parent at their own Reading names themselves, as Math does: kept apart from the kids'.
+        store.authorize(&request, token: token, mine: store.playingAsSelf)
+        request.httpBody = body
+        _ = try? await URLSession.shared.data(for: request)
+    }
+
     /// The passages done on a day (the family's, "2026-11-30"), at any level, in the order they were done.
     func done(on day: String) -> [ReadingResult] {
         saved.results.values.filter { MathStore.day($0.at) == day }.sorted { $0.at < $1.at }

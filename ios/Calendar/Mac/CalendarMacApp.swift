@@ -35,7 +35,7 @@ enum CalendarMacApp {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private let model = AppModel()
     private var applet: AppletController?
     private var window: NSWindow?
@@ -191,11 +191,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The window's own keys. True when the key was one of them.
     private func key(_ event: NSEvent) -> Bool {
         guard let window, event.window === window, window.attachedSheet == nil, model.window.card == nil,
-              event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
               !(window.firstResponder is NSText) else { return false }
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let picked = !model.window.selection.isEmpty
+        // The events picked out (Selection.swift): ⌘A, ⌘C, ⌘D.
+        if flags == .command {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "a": model.selectAll()
+            case "c" where picked: model.copySelection()
+            case "d" where picked: model.duplicateSelection()
+            default: return false
+            }
+            return true
+        }
+        guard flags.intersection([.command, .control, .option]).isEmpty else { return false }
         switch event.keyCode {
         case UInt16(kVK_LeftArrow): step(-1)
         case UInt16(kVK_RightArrow): step(1)
+        case UInt16(kVK_Delete), UInt16(kVK_ForwardDelete) where picked: model.askToDeleteSelection()
+        case UInt16(kVK_Escape) where picked: model.window.selection = []
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "t": goToToday()
@@ -215,6 +229,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func goToToday() {
         withAnimation(.snappy) { model.window.day = .today() }
     }
+
+    @objc private func duplicateSelection() { model.duplicateSelection() }
+    @objc private func deleteSelection() { model.askToDeleteSelection() }
 
     @objc private func previous() { step(-1) }
     @objc private func next() { step(1) }
@@ -274,6 +291,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         settings?.makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    /// Duplicate and Delete want events picked out, in the window, with no card open.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(duplicateSelection), #selector(deleteSelection):
+            model.ready && !model.window.selection.isEmpty && model.window.card == nil && window?.isKeyWindow == true
+                && !(window?.firstResponder is NSText)
+        default: true
+        }
     }
 
     // MARK: Quitting
@@ -340,6 +367,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 item("Copy", #selector(NSText.copy(_:)), "c"),
                 item("Paste", #selector(NSText.paste(_:)), "v"),
                 item("Select All", #selector(NSText.selectAll(_:)), "a"),
+                .separator(),
+                // The events picked out; ⌘D and ⌫ themselves are the window's keys.
+                item("Duplicate", #selector(duplicateSelection), "d", target: self),
+                item("Delete", #selector(deleteSelection), "\u{8}", [], target: self),
             ]),
             menu("View", [
                 item("Week", #selector(weekView), "1", target: self),

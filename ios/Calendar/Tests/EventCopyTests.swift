@@ -92,3 +92,43 @@ private func timed(from: Int = 16 * 60, to: Int = 16 * 60 + 45, _ more: (inout C
         #expect(Day(out.event.end, in: pacific) == monday.adding(days: 2))
     }
 }
+
+@Suite struct PastingSeveralEvents {
+    private func at(_ day: Day, _ from: Int, _ to: Int, allDay: Bool = false) -> EventDraft {
+        EventDraft(memberEmail: "seb@x.io", start: day.at(minutes: from, in: pacific), end: day.at(minutes: to, in: pacific), allDay: allDay)
+    }
+
+    private let friday = Day(year: 2026, month: 11, day: 20)
+
+    @Test func keepTheirOwnTimesAndTheDaysBetween() {
+        let wednesday = tuesday.adding(days: 1)
+        let out = EventCopy.placements([at(wednesday, 9 * 60, 10 * 60), at(tuesday, 16 * 60, 17 * 60)], on: friday, at: nil, in: pacific)
+        #expect(out.map(\.day) == [friday.adding(days: 1), friday])
+        #expect(out.map(\.minutes) == [nil, nil])
+    }
+
+    @Test func atATimeKeepTheirDistanceFromTheEarliest() {
+        let out = EventCopy.placements([at(tuesday, 15 * 60, 16 * 60), at(tuesday, 16 * 60 + 30, 17 * 60)], on: friday, at: 9 * 60, in: pacific)
+        #expect(out.map(\.day) == [friday, friday])
+        #expect(out.map(\.minutes) == [9 * 60, 10 * 60 + 30])
+    }
+
+    @Test func runOnIntoTheNextDayRatherThanWrapAround() {
+        let out = EventCopy.placements([at(tuesday, 9 * 60, 10 * 60), at(tuesday, 20 * 60, 21 * 60)], on: friday, at: 18 * 60, in: pacific)
+        #expect(out[1].day == friday.adding(days: 1))
+        #expect(out[1].minutes == 5 * 60)
+    }
+
+    @Test func aDayLaterAtATimeIsTheNextDayAtTheSameDistance() {
+        let wednesday = tuesday.adding(days: 1)
+        let out = EventCopy.placements([at(tuesday, 15 * 60, 16 * 60), at(wednesday, 15 * 60, 16 * 60)], on: friday, at: 10 * 60, in: pacific)
+        #expect(out.map(\.day) == [friday, friday.adding(days: 1)])
+        #expect(out.map(\.minutes) == [10 * 60, 10 * 60])
+    }
+
+    @Test func allDayOnesKeepTheirDayAndHaveNoTime() {
+        let out = EventCopy.placements([at(tuesday, 9 * 60, 10 * 60, allDay: true), at(tuesday.adding(days: 1), 15 * 60, 16 * 60)], on: friday, at: 11 * 60, in: pacific)
+        #expect(out[0].day == friday && out[0].minutes == nil)
+        #expect(out[1].day == friday.adding(days: 1) && out[1].minutes == 11 * 60)
+    }
+}

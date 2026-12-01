@@ -2,11 +2,11 @@ import Charts
 import SwiftUI
 
 // The Parent Dashboard: the parents' one look at how the kids are doing
-// (/tuttles/api/parent/dashboard, src/lib/tuttles/dashboard.ts). For each kid:
-// where today stands, the words worth going over with them at home, where
-// Math is going wrong, their house and purse, and the last four weeks of
-// Vocab and Math. Vocab and Math have no pages of their own for the parents:
-// what those showed is here. Only This week sits beside it in the menu.
+// (/tuttles/api/parent/dashboard, src/lib/tuttles/dashboard.ts). Both kids at
+// once, no picking between them (Andrew, 2026-11-30): today's Vocab minutes,
+// Reading passages and Math questions and how many were right, then the last
+// four weeks of each as charts, then the words each kid needs to work on, a
+// line a word. Only This week sits beside it in the menu.
 
 struct DashboardPayload: Decodable {
     struct Day: Decodable, Hashable, Identifiable {
@@ -18,9 +18,14 @@ struct DashboardPayload: Decodable {
         let mathAnswered: Int
         let mathCorrect: Int
         let mastered: Int
+        /// Reading passages finished, and their questions. Nil from an older website.
+        var readingDone: Int? = nil
+        var readingAnswered: Int? = nil
+        var readingCorrect: Int? = nil
         var id: String { day }
         var date: Date { DashboardDates.date(day) }
         var vocabMinutes: Double { Double(vocabMs) / 60_000 }
+        var passages: Int { readingDone ?? 0 }
     }
     struct Week: Decodable, Hashable, Identifiable {
         let start: String
@@ -149,31 +154,11 @@ struct ParentDashboardView: View {
     @Environment(ChatStore.self) private var store
     @State private var payload: DashboardPayload?
     @State private var loaded = false
-    @State private var kidID: String?
-
-    private var kid: DashboardPayload.Kid? {
-        payload?.kids.first { $0.id == kidID } ?? payload?.kids.first
-    }
 
     var body: some View {
         PageList {
-            if let payload, let kid {
-                if payload.kids.count > 1 {
-                    Section {
-                        Picker("Kid", selection: Binding(get: { kid.id }, set: { kidID = $0 })) {
-                            ForEach(payload.kids) { Text($0.name).tag($0.id) }
-                        }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                    }
-                }
-                DashboardToday(kid: kid, today: payload.today, daysLeft: payload.daysLeft)
-                DashboardPractice(kid: kid)
-                if let math = kid.math { DashboardMath(kid: kid, math: math) }
-                DashboardHouse(kid: kid)
-                DashboardTrends(kid: kid)
-                DashboardWeeks(kid: kid)
+            if let payload, !payload.kids.isEmpty {
+                ParentDashboardSections(payload: payload)
             } else if loaded {
                 ContentUnavailableView("Couldn't load the dashboard", systemImage: "wifi.slash",
                                        description: Text("Pull down to try again."))
@@ -192,257 +177,325 @@ struct ParentDashboardView: View {
     }
 }
 
-/// Where today stands: Vocab's ten minutes and Math's twenty questions, and the days in a row of each.
+/// The page's sections, given the numbers: today, the charts, the words.
+struct ParentDashboardSections: View {
+    let payload: DashboardPayload
+
+    var body: some View {
+        DashboardToday(payload: payload)
+        DashboardCharts(kids: payload.kids)
+        DashboardWords(kids: payload.kids)
+    }
+}
+
+/// Each kid's color on the page: the dot by their name and their bars and lines in the charts.
+enum DashboardKids {
+    static let palette: [Color] = [.blue, .orange, .green, .purple]
+    static func color(_ index: Int) -> Color { palette[index % palette.count] }
+    static func colors(_ kids: [DashboardPayload.Kid]) -> [Color] { kids.indices.map(color) }
+}
+
+/// How many of a day's (or a week's) answers were right, as a whole percent.
+enum DashboardScore {
+    static func percent(_ right: Int, of total: Int) -> Int {
+        total == 0 ? 0 : Int((Double(right) / Double(total) * 100).rounded())
+    }
+
+    /// Green when it's going well, red when it isn't, plain in between.
+    static func color(_ right: Int, of total: Int) -> Color {
+        let p = percent(right, of: total)
+        return p >= 85 ? .green : p < 60 ? .red : .secondary
+    }
+
+    /// For each day, the share right over the seven days up to it: a day on
+    /// its own is too few answers to say much. Nil while those seven have none.
+    static func trailing(_ days: [DashboardPayload.Day], _ score: (DashboardPayload.Day) -> (right: Int, total: Int)) -> [(date: Date, percent: Int)] {
+        days.indices.compactMap { i in
+            let window = days[max(0, i - 6)...i].map(score)
+            let total = window.reduce(0) { $0 + $1.total }
+            guard total > 0 else { return nil }
+            return (days[i].date, percent(window.reduce(0) { $0 + $1.right }, of: total))
+        }
+    }
+}
+
+/// Today, both kids in one table: Vocab's minutes, Reading's passages and
+/// Math's questions, and how many of each one's answers were right.
 private struct DashboardToday: View {
-    let kid: DashboardPayload.Kid
-    let today: String
-    let daysLeft: Int?
+    let payload: DashboardPayload
 
     /// Math's questions a day (MathStore.dayGoal).
     static let mathGoal = 20
 
     var body: some View {
-        let day = kid.days.last.flatMap { $0.day == today ? $0 : nil }
-        let minutes = Int((day?.vocabMinutes ?? 0).rounded(.down))
-        let answered = day?.mathAnswered ?? 0
-        let right = day?.mathCorrect ?? 0
-        // How Vocab's answers have gone today, once there are some.
-        let words = (day?.vocabAnswered ?? 0) > 0 ? ", \(day?.vocabCorrect ?? 0) of \(day?.vocabAnswered ?? 0) right" : ""
         Section {
-            row("Vocab", done: day?.vocabDone == true, started: (day?.vocabMs ?? 0) > 0, streak: kid.vocabStreak,
-                detail: day?.vocabDone == true ? "Done · \(minutes) min\(words)" : (day?.vocabMs ?? 0) > 0 ? "\(minutes) of 10 min\(words)" : "Not yet")
-            row("Math", done: answered >= Self.mathGoal, started: answered > 0, streak: kid.math?.streak,
-                detail: answered >= Self.mathGoal ? "Done · \(answered) questions, \(right) right"
-                    : answered > 0 ? "\(answered) of \(Self.mathGoal) questions, \(right) right" : "Not yet")
-        } header: {
-            Text("Today")
-        } footer: {
-            if let daysLeft, daysLeft >= 0 { Text(VocabRules.countdown(daysLeft: daysLeft)) }
-        }
-    }
-
-    private func row(_ title: String, done: Bool, started: Bool, streak: Int?, detail: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: done ? "checkmark.circle.fill" : started ? "circle.bottomhalf.filled" : "circle")
-                .font(.title2)
-                .foregroundStyle(done ? Color.green : started ? Color.orange : Color.secondary.opacity(0.5))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold))
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if let streak { VocabStreak(days: streak) }
-        }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// The words to go over with them today.
-private struct DashboardPractice: View {
-    let kid: DashboardPayload.Kid
-
-    var body: some View {
-        Section {
-            if kid.practice.isEmpty {
-                Text("Nothing \(kid.name) is stuck on right now.").foregroundStyle(.secondary)
-            }
-            ForEach(kid.practice) { word in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(word.title).font(.system(.title3, design: .serif).weight(.semibold))
-                        Text(word.pos).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(word.reason == "trouble" ? "Missed \(word.misses)×" : "Due for review")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(word.reason == "trouble" ? Color.orange : Color.blue)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background((word.reason == "trouble" ? Color.orange : Color.blue).opacity(0.12), in: .capsule)
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 14) {
+                GridRow(alignment: .bottom) {
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    header("Vocab", "minutes")
+                    header("Reading", "passages")
+                    header("Math", "questions")
+                }
+                ForEach(Array(payload.kids.enumerated()), id: \.element.id) { index, kid in
+                    let day = kid.days.last.flatMap { $0.day == payload.today ? $0 : nil }
+                    GridRow(alignment: .top) {
+                        HStack(spacing: 6) {
+                            Circle().fill(DashboardKids.color(index)).frame(width: 8, height: 8)
+                            Text(kid.name).font(.body.weight(.semibold)).lineLimit(1)
+                        }
+                        .padding(.top, 4)
+                        cell(Int((day?.vocabMinutes ?? 0).rounded(.down)), met: day?.vocabDone == true,
+                             right: day?.vocabCorrect ?? 0, of: day?.vocabAnswered ?? 0)
+                        cell(day?.passages ?? 0, met: (day?.passages ?? 0) >= ReadingRules.daily,
+                             right: day?.readingCorrect ?? 0, of: day?.readingAnswered ?? 0)
+                        cell(day?.mathAnswered ?? 0, met: (day?.mathAnswered ?? 0) >= Self.mathGoal,
+                             right: day?.mathCorrect ?? 0, of: day?.mathAnswered ?? 0)
                     }
-                    Text(word.meaning)
-                    if !word.example.isEmpty {
-                        Text(word.example).font(.subheadline).italic().foregroundStyle(.secondary)
-                    }
-                    if !word.hook.isEmpty {
-                        Label(word.hook, systemImage: "lightbulb").font(.footnote).foregroundStyle(.secondary)
-                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(spoken(kid, day))
                 }
-                .padding(.vertical, 4)
-                .textSelection(.enabled)
-            }
-            // Every word and where it stands (VocabListView), the way in that Vocab's own page for the parents was.
-            if let id = UUID(uuidString: kid.id) {
-                NavigationLink(value: Route.vocabList(kid: id, name: kid.name)) {
-                    Label("All of \(kid.name)'s words", systemImage: "list.bullet")
-                }
-            }
-        } header: {
-            Text("Practice with \(kid.name) today")
-        } footer: {
-            Text("The words \(kid.name) keeps missing come first, then ones up for review that aren't sure yet. Try a couple at dinner or in the car: say the word, ask what it means, then use it in a sentence together. The list changes as they practice.")
-        }
-    }
-}
-
-/// Where Math is going wrong: the topics they miss most, and the questions they got wrong lately.
-private struct DashboardMath: View {
-    let kid: DashboardPayload.Kid
-    let math: DashboardPayload.Math
-
-    var body: some View {
-        Section {
-            if math.topics.isEmpty, math.misses.isEmpty {
-                Text(math.answeredTotal == 0 ? "\(kid.name) hasn't answered any Math yet." : "Nothing \(kid.name) keeps missing so far.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(math.topics, id: \.self) { topic in
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(topic.topic.capitalized)
-                        Text("\(topic.section == "qr" ? "Quantitative Reasoning" : "Mathematics Achievement") · \(topic.avgMs / 1000)s each")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text("\(topic.correct)/\(topic.answered)")
-                        .font(.system(.body, design: .rounded).weight(.bold).monospacedDigit())
-                        .foregroundStyle(Double(topic.correct) / Double(max(1, topic.answered)) < 0.6 ? Color.red : Color.primary)
-                        .accessibilityLabel("\(topic.correct) of \(topic.answered) right")
-                }
-            }
-            if !math.misses.isEmpty {
-                DisclosureGroup("Missed lately (\(math.misses.count))") {
-                    ForEach(Array(math.misses.enumerated()), id: \.offset) { _, miss in
-                        // The question as it was asked, from the bank (Shared/Math/MathParent.swift).
-                        MathMissRow(miss: miss)
-                    }
-                }
-            }
-        } header: {
-            Text("Math to work on")
-        } footer: {
-            if math.answeredTotal > 0 { Text(totals) }
-        }
-    }
-
-    /// "41 runs · most stars 18,420 · furthest: Gym · 6 right in a row · 70% right overall"
-    private var totals: String {
-        var parts = ["\(math.runs) \(math.runs == 1 ? "run" : "runs")", "most stars \(math.best.score.formatted())"]
-        parts.append("furthest: \(math.best.furthest)")
-        parts.append("\(math.best.streak) right in a row")
-        parts.append("\(Int((Double(math.correctTotal) / Double(math.answeredTotal) * 100).rounded()))% right overall")
-        return parts.joined(separator: " · ")
-    }
-}
-
-/// Their house and what's in the purse; it opens the street, where the parents can walk into either house (HouseViews.swift).
-private struct DashboardHouse: View {
-    let kid: DashboardPayload.Kid
-
-    var body: some View {
-        Section("Tuttle Town") {
-            NavigationLink(value: Route.house) {
-                HStack(spacing: 12) {
-                    Image(systemName: "house.fill").font(.title2).foregroundStyle(TuttlesLook.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(kid.name)'s house").font(.body.weight(.semibold))
-                        Text(detail).font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-        }
-    }
-
-    private var detail: String {
-        guard let house = kid.house else { return "Not opened yet" }
-        return "\(house.rooms) \(house.rooms == 1 ? "room" : "rooms") · \(house.coins.formatted()) \(house.coins == 1 ? "coin" : "coins") · \(house.gems) \(house.gems == 1 ? "gem" : "gems")"
-    }
-}
-
-/// The last four weeks, a bar a day.
-private struct DashboardTrends: View {
-    let kid: DashboardPayload.Kid
-
-    var body: some View {
-        Section {
-            chart("Vocab minutes a day", goal: 10, goalLabel: "10 min goal") { day in
-                BarMark(x: .value("Day", day.date, unit: .day), y: .value("Minutes", day.vocabMinutes))
-                    .foregroundStyle(day.vocabDone ? Color.green : Color.green.opacity(0.4))
-            }
-            chart("Math questions a day", goal: 20, goalLabel: "20 a day") { day in
-                BarMark(x: .value("Day", day.date, unit: .day), y: .value("Questions", day.mathAnswered))
-                    .foregroundStyle(Color.purple.opacity(0.75))
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Words mastered").font(.subheadline.weight(.medium))
-                    Spacer()
-                    Text("\(kid.mastered) of \(kid.totalWords)").font(.caption).foregroundStyle(.secondary)
-                }
-                Chart(kid.days) { day in
-                    LineMark(x: .value("Day", day.date, unit: .day), y: .value("Mastered", day.mastered))
-                        .interpolationMethod(.stepEnd)
-                    AreaMark(x: .value("Day", day.date, unit: .day), y: .value("Mastered", day.mastered))
-                        .interpolationMethod(.stepEnd)
-                        .foregroundStyle(Color.accentColor.opacity(0.12))
-                }
-                .chartXAxis { DashboardDates.weekAxis }
-                .frame(height: 120)
             }
             .padding(.vertical, 4)
         } header: {
-            Text("Last four weeks")
+            Text("Today")
+        } footer: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("A check is the day's goal met: 10 minutes of Vocab, \(ReadingRules.daily) Reading passages, \(Self.mathGoal) Math questions. Under each, how many were right.")
+                if let daysLeft = payload.daysLeft, daysLeft >= 0 { Text(VocabRules.countdown(daysLeft: daysLeft)) }
+            }
         }
     }
 
-    private func chart<M: ChartContent>(_ title: String, goal: Int, goalLabel: String,
-                                        @ChartContentBuilder mark: @escaping (DashboardPayload.Day) -> M) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func header(_ title: String, _ unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(unit).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func cell(_ amount: Int, met: Bool, right: Int, of total: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text("\(amount)")
+                    .font(.system(.title2, design: .rounded).weight(.semibold).monospacedDigit())
+                    .foregroundStyle(amount > 0 ? Color.primary : Color.secondary)
+                if met {
+                    Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(.green)
+                }
+            }
+            Group {
+                if total > 0 {
+                    Text("\(DashboardScore.percent(right, of: total))% · \(right)/\(total)")
+                        .foregroundStyle(DashboardScore.color(right, of: total))
+                } else {
+                    Text("–").foregroundStyle(.secondary)
+                }
+            }
+            .font(.footnote.monospacedDigit())
+            .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func spoken(_ kid: DashboardPayload.Kid, _ day: DashboardPayload.Day?) -> String {
+        func right(_ r: Int, _ t: Int) -> String { t > 0 ? ", \(r) of \(t) right" : "" }
+        let minutes = Int((day?.vocabMinutes ?? 0).rounded(.down))
+        return "\(kid.name): Vocab \(minutes) minutes\(right(day?.vocabCorrect ?? 0, day?.vocabAnswered ?? 0)). "
+            + "Reading \(day?.passages ?? 0) passages\(right(day?.readingCorrect ?? 0, day?.readingAnswered ?? 0)). "
+            + "Math \(day?.mathAnswered ?? 0) questions\(right(day?.mathCorrect ?? 0, day?.mathAnswered ?? 0))."
+    }
+}
+
+/// The last four weeks of each, both kids on every chart: how much a day, and
+/// how much of it was right.
+private struct DashboardCharts: View {
+    let kids: [DashboardPayload.Kid]
+
+    private struct Point: Identifiable {
+        let kid: String
+        let date: Date
+        let value: Double
+        var id: String { "\(kid) \(date.timeIntervalSince1970)" }
+    }
+
+    var body: some View {
+        Section {
+            amount("Minutes a day", goal: 10) { $0.vocabMinutes }
+            accuracy { ($0.vocabCorrect, $0.vocabAnswered) }
+            mastered
+        } header: {
+            Text("Vocab, last four weeks")
+        }
+        Section {
+            amount("Passages a day", goal: Double(ReadingRules.daily)) { Double($0.passages) }
+            accuracy { ($0.readingCorrect ?? 0, $0.readingAnswered ?? 0) }
+        } header: {
+            Text("Reading, last four weeks")
+        }
+        Section {
+            amount("Questions a day", goal: Double(DashboardToday.mathGoal)) { Double($0.mathAnswered) }
+            accuracy { ($0.mathCorrect, $0.mathAnswered) }
+        } header: {
+            Text("Math, last four weeks")
+        } footer: {
+            Text("% right is each day with the six before it, so a day with only a few answers doesn't swing it.")
+        }
+    }
+
+    private var names: [String] { kids.map(\.name) }
+
+    private func amount(_ title: String, goal: Double, _ value: @escaping (DashboardPayload.Day) -> Double) -> some View {
+        let points = kids.flatMap { kid in kid.days.map { Point(kid: kid.name, date: $0.date, value: value($0)) } }
+        return VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.weight(.medium))
             Chart {
-                ForEach(kid.days) { mark($0) }
+                ForEach(points) { p in
+                    BarMark(x: .value("Day", p.date, unit: .day), y: .value(title, p.value))
+                        .foregroundStyle(by: .value("Kid", p.kid))
+                        .position(by: .value("Kid", p.kid))
+                }
                 RuleMark(y: .value("Goal", goal))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     .foregroundStyle(.secondary)
-                    .annotation(position: .top, alignment: .leading) {
-                        Text(goalLabel).font(.caption2).foregroundStyle(.secondary)
-                    }
             }
+            .chartForegroundStyleScale(domain: names, range: DashboardKids.colors(kids))
+            .chartLegend(position: .top, alignment: .trailing)
             .chartXAxis { DashboardDates.weekAxis }
-            .frame(height: 120)
+            .frame(height: 130)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func accuracy(_ score: @escaping (DashboardPayload.Day) -> (Int, Int)) -> some View {
+        let points = kids.flatMap { kid in
+            DashboardScore.trailing(kid.days) { let s = score($0); return (s.0, s.1) }
+                .map { Point(kid: kid.name, date: $0.date, value: Double($0.percent)) }
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("% right").font(.subheadline.weight(.medium))
+            if points.isEmpty {
+                Text("No answers yet.").font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Chart(points) { p in
+                    LineMark(x: .value("Day", p.date, unit: .day), y: .value("% right", p.value))
+                        .foregroundStyle(by: .value("Kid", p.kid))
+                        .interpolationMethod(.monotone)
+                }
+                .chartForegroundStyleScale(domain: names, range: DashboardKids.colors(kids))
+                .chartLegend(.hidden)
+                .chartYScale(domain: 0...100)
+                .chartYAxis {
+                    AxisMarks(values: [0, 50, 100]) { value in
+                        AxisGridLine()
+                        AxisValueLabel { Text("\(value.as(Int.self) ?? 0)%") }
+                    }
+                }
+                .chartXAxis { DashboardDates.weekAxis }
+                .frame(height: 100)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var mastered: some View {
+        let points = kids.flatMap { kid in kid.days.map { Point(kid: kid.name, date: $0.date, value: Double($0.mastered)) } }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Words mastered").font(.subheadline.weight(.medium))
+                Spacer()
+                Text(kids.map { "\($0.name) \($0.mastered) of \($0.totalWords)" }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Chart(points) { p in
+                LineMark(x: .value("Day", p.date, unit: .day), y: .value("Mastered", p.value))
+                    .foregroundStyle(by: .value("Kid", p.kid))
+                    .interpolationMethod(.stepEnd)
+            }
+            .chartForegroundStyleScale(domain: names, range: DashboardKids.colors(kids))
+            .chartLegend(.hidden)
+            .chartXAxis { DashboardDates.weekAxis }
+            .frame(height: 100)
         }
         .padding(.vertical, 4)
     }
 }
 
-/// Week by week, the newest first.
-private struct DashboardWeeks: View {
-    let kid: DashboardPayload.Kid
+/// The words each kid needs to work on, a line a word: the word and how many
+/// times they've missed it. Side by side on the Mac; a section each on the phone.
+private struct DashboardWords: View {
+    let kids: [DashboardPayload.Kid]
 
     var body: some View {
-        Section("Week by week") {
-            ForEach(kid.weeks.reversed()) { week in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Week of \(DashboardDates.date(week.start), format: .dateTime.month(.abbreviated).day())")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Vocab: \(week.vocabDaysDone) \(week.vocabDaysDone == 1 ? "day" : "days") done, \(week.vocabMs / 60_000) min\(percent(week.vocabCorrect, of: week.vocabAnswered))")
-                        .font(.subheadline)
-                    Text("Math: \(week.mathAnswered) questions\(percent(week.mathCorrect, of: week.mathAnswered))")
-                        .font(.subheadline)
-                    if week.masteredGained > 0 {
-                        Text("+\(week.masteredGained) \(week.masteredGained == 1 ? "word" : "words") mastered")
-                            .font(.footnote)
-                            .foregroundStyle(.green)
+        #if os(macOS)
+        Section {
+            HStack(alignment: .top, spacing: 28) {
+                ForEach(Array(kids.enumerated()), id: \.element.id) { index, kid in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Circle().fill(DashboardKids.color(index)).frame(width: 8, height: 8)
+                            Text(kid.name).font(.headline)
+                        }
+                        .padding(.bottom, 2)
+                        if kid.practice.isEmpty { empty(kid) }
+                        ForEach(kid.practice) { word in
+                            Divider()
+                            line(word)
+                        }
+                        Divider()
+                        allWords(kid).padding(.top, 2)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.vertical, 2)
+            }
+            .padding(.vertical, 6)
+        } header: {
+            Text("Words to work on")
+        } footer: {
+            footer
+        }
+        #else
+        ForEach(kids) { kid in
+            Section {
+                if kid.practice.isEmpty { empty(kid) }
+                ForEach(kid.practice) { line($0) }
+                allWords(kid)
+            } header: {
+                Text("\(kid.name)'s words to work on")
+            } footer: {
+                if kid.id == kids.last?.id { footer }
+            }
+        }
+        #endif
+    }
+
+    private func line(_ word: DashboardPayload.Word) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(word.title).font(.system(.body, design: .serif).weight(.semibold))
+            Spacer()
+            Text(word.misses > 0 ? "missed \(word.misses)×" : "due for review")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .textSelection(.enabled)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func empty(_ kid: DashboardPayload.Kid) -> some View {
+        Text("Nothing \(kid.name) is stuck on right now.").foregroundStyle(.secondary)
+    }
+
+    /// Every word and where it stands (VocabListView), with each one's meaning.
+    @ViewBuilder private func allWords(_ kid: DashboardPayload.Kid) -> some View {
+        if let id = UUID(uuidString: kid.id) {
+            NavigationLink(value: Route.vocabList(kid: id, name: kid.name)) {
+                Label("All of \(kid.name)'s words", systemImage: "list.bullet")
             }
         }
     }
 
-    private func percent(_ right: Int, of total: Int) -> String {
-        total == 0 ? "" : ", \(Int((Double(right) / Double(total) * 100).rounded()))% right"
+    private var footer: some View {
+        Text("The words they keep missing come first, then ones up for review they aren't sure of yet. The lists change as they practice.")
     }
 }
 
@@ -461,8 +514,11 @@ enum DemoDashboard {
                 let ms = played ? (6 + (i * 7 + seed) % 8) * 60_000 : 0
                 if played, i % 2 == 0 { mastered += 1 + (i + seed) % 3 }
                 let math = played ? 10 + (i * 3 + seed) % 18 : 0
+                let passages = played ? (i + seed) % 4 : 0
+                let questions = passages * (level == "lower" ? 5 : 6)
                 return .init(day: day, vocabMs: ms, vocabAnswered: ms / 20_000, vocabCorrect: ms / 26_000, vocabDone: ms >= 600_000,
-                             mathAnswered: math, mathCorrect: math * 3 / 4, mastered: mastered)
+                             mathAnswered: math, mathCorrect: math * (2 + (i + seed) % 3) / 5, mastered: mastered,
+                             readingDone: passages, readingAnswered: questions, readingCorrect: max(0, questions - (i + seed) % 4))
             }
             let weeks: [DashboardPayload.Week] = stride(from: 0, to: 28, by: 7).map { at in
                 let slice = days[at..<at + 7]
@@ -478,6 +534,12 @@ enum DemoDashboard {
                       example: "She gave a candid answer about the test.", hook: "A candid camera catches you as you really are.", misses: 3, reason: "trouble"),
                 .init(id: "w:diligent", title: "diligent", kind: "word", pos: "adj", meaning: "careful and hard-working",
                       example: "A diligent student checks every answer.", hook: "", misses: 1, reason: "due"),
+                .init(id: "w:ordeal", title: "ordeal", kind: "word", pos: "noun", meaning: "a very painful or difficult experience",
+                      example: "", hook: "", misses: 2 + seed, reason: "trouble"),
+                .init(id: "w:petty", title: "petty", kind: "word", pos: "adj", meaning: "small and unimportant",
+                      example: "", hook: "", misses: 2, reason: "trouble"),
+                .init(id: "w:foster", title: "foster", kind: "word", pos: "verb", meaning: "to encourage the growth of",
+                      example: "", hook: "", misses: 0, reason: "due"),
             ]
             // Questions out of the bank for its level, so the misses read as they were asked.
             let lower = level == "lower"
@@ -492,7 +554,8 @@ enum DemoDashboard {
                     .init(question: lower ? "L-0012" : "M-0021", topic: lower ? "patterns" : "ratios", section: "qr", at: "2026-11-24T18:00:00Z", timedOut: false),
                 ],
                 best: .init(score: 12_000 + seed * 2140, waves: 4 + seed, depth: 4 + seed, streak: 4 + seed), runs: 36 + seed, answeredTotal: 237, correctTotal: 166)
-            return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks, practice: words,
+            return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks,
+                         practice: words.sorted { ($0.reason == "trouble" ? 1 : 0, $0.misses) > ($1.reason == "trouble" ? 1 : 0, $1.misses) },
                          vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed))
         }
         // The ids are DemoVocab's kids', so "All of …'s words" opens the demo's list.
