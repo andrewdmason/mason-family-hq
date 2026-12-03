@@ -48,6 +48,7 @@ enum HouseTownProps {
         all.append("case")
         all.append("tuttles")
         all += HouseCult.propKeys
+        all += HouseBMX.propKeys
         return all
     }()
 
@@ -71,6 +72,7 @@ enum HouseTownProps {
         case "glint": return glint()
         case "ripple": return ripple()
         case "site": return site()
+        case _ where key.hasPrefix("bmx"): return HouseBMX.made(key)
         case "pond": return pond()
         case "fountain": return fountain()
         case "bandstand": return bandstand()

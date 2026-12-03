@@ -251,6 +251,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         light()
         ground.posts = HouseTown.ground.posts
         ground.boxes = HouseTown.ground.boxes
+        ground.dirt = HouseProjects.ground(built: []).dirt
         scene.rootNode.addChildNode(bustle.node)
         scene.rootNode.addChildNode(huzz.node)
         scene.rootNode.addChildNode(cult.node)
@@ -1051,15 +1052,21 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     }
 
     /// What the town's had built that's in the way, or can be stood on (HouseProjects.swift).
-    func setBuilt(posts: [HouseGround.Post], bridges: [HouseGround.Box], decks: [(at: SIMD2<Float>, radius: Float, high: Float)]) {
+    func setBuilt(posts: [HouseGround.Post], bridges: [HouseGround.Box], decks: [(at: SIMD2<Float>, radius: Float, high: Float)], dirt: [HouseDirt.Shape]) {
         lock.lock()
         ground.built = posts
         ground.bridges = bridges
+        ground.dirt = dirt
         self.decks = decks
         // (A bridge is a jetty: boards a little over the water.)
         platforms = HouseTown.platforms + bridges.map { ($0, HouseTownProps.pondJettyEnd.y) }
         lock.unlock()
     }
+
+    /// How far round the BMX track whoever's playing has got (the renderer's thread's), and who's told when they're
+    /// over the line: what's happened, and what they were on.
+    private var lap = HouseBMX.Lap()
+    var lapped: ((HouseBMX.Lap.Event, HouseRide.Kind?) -> Void)?
 
     /// Round places raised off the ground (the bandstand's deck), and square ones (the museum's floor, a jetty).
     private var decks: [(at: SIMD2<Float>, radius: Float, high: Float)] = []
@@ -1131,6 +1138,11 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         }
         if moved, walker.floor == 0 {
             walker.house = Self.surface(SIMD2(walker.at.x, walker.at.z), 0, houses, decks, platforms).house
+        }
+        // Round the BMX track, a lap's a lap, whatever it's done on (HouseBMX.swift).
+        if walker.floor == 0, let event = lap.step(dt, at: SIMD2(walker.at.x, walker.at.z)) {
+            let on = walker.riding
+            DispatchQueue.main.async { [weak self] in self?.lapped?(event, on) }
         }
         walker.node.isHidden = hidden(walker)
         hearThem(walker, rode: rode, moved: moved, running: running, under: Self.surface(SIMD2(walker.at.x, walker.at.z), walker.floor, houses, decks, platforms))
@@ -1256,6 +1268,10 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
                 MathAudio.shared.play("thud", volume: 0.4)
             case .skidded:
                 MathAudio.shared.play("skid", volume: 0.4)
+            case .jumped:
+                MathAudio.shared.play("jump", volume: 0.3)
+            case .landed:
+                MathAudio.shared.play("thud", volume: 0.3)
             }
         }
         if let kind = walker.riding {

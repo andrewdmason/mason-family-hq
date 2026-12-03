@@ -61,6 +61,11 @@ struct HouseGround {
     var bridges: [Box] = []
     /// What's in the way only for now: the cars, wherever they've got to.
     var moving: [Post] = []
+    /// What's been made of the ground to ride over (HouseDirt.swift): a ramp, the BMX track's jumps.
+    var dirt: [HouseDirt.Shape] = []
+
+    /// How much higher than the flat the ground is at a point, for what's been made of it.
+    func rise(_ p: SIMD2<Float>) -> Float { dirt.isEmpty ? 0 : HouseDirt.height(at: p, among: dirt) }
 
     /// How far out a figure reaches from its middle.
     static let reach: Float = 0.27
@@ -270,6 +275,12 @@ final class HouseWalker {
     /// Driven by the keys: how far over the bars are held, and whether the brake's on.
     private var hand: Float = 0
     private var braking = false
+    /// Off a jump: how fast they're going up (or coming down), how high over the ground they are, how long
+    /// they've been in the air, and how far the nose is up for it.
+    private var climb: Float = 0
+    private(set) var aloft: Float = 0
+    private var air: Float = 0
+    private var tilt: Float = 0
     /// Lying where a wreck left them for this much longer, and still sliding this fast.
     private var dazed: Float = 0
     private var flung = SIMD2<Float>(0, 0)
@@ -385,7 +396,12 @@ final class HouseWalker {
     /// high the ground is where they stand, and what's there (a pool to swim in). True if they've moved.
     @discardableResult
     func step(_ dt: Float, steer: SIMD2<Float>, running: Bool, facing: Float, ground: HouseGround, hazards: [HouseRide.Hazard] = [],
-              driving: Bool = false, surface: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
+              driving: Bool = false, surface flat: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
+        // (Out of doors, the ground's as much higher as whatever's been made of it to ride over.)
+        func surface(_ p: SIMD2<Float>, _ house: String?, _ floor: Int) -> (y: Float, wet: Bool) {
+            let under = flat(p, house, floor)
+            return floor == 0 ? (under.y + ground.rise(p), under.wet) : under
+        }
         figure.update(dt)
         clock += dt
         // Flat on their back after a wreck, sliding to a stop; then up again.
@@ -454,7 +470,10 @@ final class HouseWalker {
         var left = speed * dt
         while left > 0 {
             let stride = min(left, 0.1)
-            here = ground.settle(here + heading * stride, from: here, house: house, floor: floor)
+            let next = ground.settle(here + heading * stride, from: here, house: house, floor: floor)
+            // (Up a slope, but not up the sheer side of a ramp.)
+            if floor == 0, ground.rise(next) - ground.rise(here) > HouseDirt.step { break }
+            here = next
             left -= stride
         }
         let was = at
@@ -479,8 +498,10 @@ final class HouseWalker {
     private func apply() {
         node.simdPosition = at
         // (Leant into a turn, on wheels: over about the way they're going, then turned to face it.)
-        if abs(lean) > 0.001 {
-            node.simdOrientation = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: lean, axis: SIMD3(0, 0, 1))
+        if abs(lean) > 0.001 || abs(tilt) > 0.001 {
+            // (And nose up or down, with the slope they're on or the jump they're off.)
+            node.simdOrientation = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: -tilt, axis: SIMD3(1, 0, 0))
+                * simd_quatf(angle: lean, axis: SIMD3(0, 0, 1))
         } else {
             node.simdEulerAngles = SIMD3(0, yaw, 0)
         }
@@ -503,6 +524,7 @@ final class HouseWalker {
         lean = 0
         hand = 0
         braking = false
+        (climb, aloft, air, tilt) = (0, 0, 0, 0)
         node.addChildNode(made)
         mount = made
         wheels = made.childNodes(passingTest: { n, _ in n.name == "wheel" })
@@ -516,6 +538,7 @@ final class HouseWalker {
         riding = nil
         pace = 0
         lean = 0
+        (climb, aloft, air, tilt) = (0, 0, 0, 0)
         mount?.removeFromParentNode()
         mount = nil
         wheels = []
@@ -549,6 +572,8 @@ final class HouseWalker {
                       hazards: [HouseRide.Hazard], surface: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
         let push = min(simd_length(steer), 1)
         var want: Float = 0, turning: Float = 0, stopping = false
+        // In the air there's no going faster or slower, and not much turning.
+        let flying = aloft > 0.08, grip: Float = flying ? 0.3 : 1
         if driving {
             // By the keys it's driven: up goes, down brakes, across turns the bars. (Two keys at once are each
             // short of the whole way, so they're made up.)
@@ -557,14 +582,14 @@ final class HouseWalker {
             if abs(hand) < 0.01, bars == 0 { hand = 0 }
             // Flat out it takes a wide corner, slowly a tight one; stood still, it can be shuffled round.
             let quick = min(abs(pace) / kind.top, 1)
-            let rate = kind.turn * (1.05 - 0.45 * quick) * (0.45 + 0.55 * min(abs(pace) / 2, 1))
+            let rate = kind.turn * (1.05 - 0.45 * quick) * (0.45 + 0.55 * min(abs(pace) / 2, 1)) * grip
             // (To the right is the lesser yaw; and backing up, the bars turn it the other way.)
             let turn = -hand * rate * dt * (pace < -0.05 ? -1 : 1)
             yaw += turn
             turning = dt > 0 ? turn / dt : 0
             if gas > 0.05 {
                 want = kind.top * gas * (1 - 0.18 * abs(hand))
-            } else if gas < -0.05 {
+            } else if gas < -0.05, !flying {
                 if pace > 0.3 {
                     // The brake: hard on at speed, it's heard.
                     if !braking, pace > 5 { events.append(.skidded) }
@@ -583,15 +608,15 @@ final class HouseWalker {
             if off > .pi { off -= 2 * .pi }
             if off < -.pi { off += 2 * .pi }
             // Going slower it turns tighter; stopped, nearly on the spot.
-            let rate = kind.turn * (1.9 - 0.9 * pace / kind.top)
+            let rate = kind.turn * (1.9 - 0.9 * pace / kind.top) * grip
             let turn = min(max(off, -rate * dt), rate * dt)
             yaw += turn
             turning = dt > 0 ? turn / dt : 0
             // (Pointed across the way it's going, it eases off until it's come round.)
             want = kind.top * push * (0.45 + 0.55 * max(0, cos(off - turn)))
         }
-        if stopping {
-            // (The brake's seen to it.)
+        if stopping || flying {
+            // (The brake's seen to it; or there's nothing under the wheels.)
         } else if want > pace {
             pace += (want - pace) * (1 - exp(-dt * kind.pull))
         } else {
@@ -616,7 +641,9 @@ final class HouseWalker {
                 break
             }
             let next = ground.settle(goal, from: here, house: house, floor: floor)
-            let made = simd_dot(next - here, way), blocked = 1 - made / stride
+            // (The sheer side of a ramp is a wall, to anybody who isn't over the top of it.)
+            let sheer = floor == 0 && ground.rise(next) - ground.rise(here) > HouseDirt.step && surface(next, house, floor).y - at.y > HouseDirt.step
+            let made = sheer ? 0 : simd_dot(next - here, way), blocked = 1 - made / stride
             if blocked > 0.5 {
                 // The edge of the town, or the foot of the hill: there's no further that way, and no harm done.
                 let high = HouseTown.height(at: goal), now = HouseTown.height(at: here) ?? 0
@@ -634,7 +661,28 @@ final class HouseWalker {
             gone += simd_distance(next, here)
             here = next
         }
-        at = SIMD3(here.x, surface(here, house, floor).y, here.y)
+        // Up and down with the ground; and off the top of anything fast enough, in the air until they're down again.
+        let under = surface(here, house, floor).y
+        climb -= HouseRide.gravity * dt
+        var high = at.y + climb * dt
+        if high <= under + 0.001 {
+            if air > 0.3 { events.append(.landed) }
+            // A slope's a way up or down, and they're going up or down as fast as it is; a step isn't.
+            let rose = under - at.y, slope = abs(rose) <= 0.3 && dt > 0
+            let steep = abs(pace) * 1.2
+            climb = slope ? min(max(rose / dt, -steep), steep) : 0
+            // (Uphill it's slower going, and down it's quicker.)
+            if slope, gone > 0.001 { pace -= (pace < 0 ? -1 : 1) * HouseRide.gravity * min(max(rose / gone, -0.8), 0.8) * dt * 0.85 }
+            high = under
+            air = 0
+        } else {
+            if air <= 0.12, air + dt > 0.12, high - under > 0.25 { events.append(.jumped) }
+            air += dt
+        }
+        aloft = high - under
+        at = SIMD3(here.x, high, here.y)
+        let nose = min(max(atan2(climb * (pace < 0 ? -1 : 1), max(abs(pace), 1.5)), -0.7), 0.7)
+        tilt += (nose - tilt) * (1 - exp(-dt * 10))
         // Leant into the turn, the more the faster; the wheels go round.
         let over = min(max(-turning * pace * 0.024, -0.42), 0.42)
         lean += (over - lean) * (1 - exp(-dt * 9))
@@ -652,6 +700,7 @@ final class HouseWalker {
         riding = nil
         pace = 0
         lean = 0
+        (climb, aloft, air, tilt) = (0, 0, 0, 0)
         apply()
         if let mount, let world = node.parent {
             // The pieces are the town's from here on, not theirs: they stay where they fall.

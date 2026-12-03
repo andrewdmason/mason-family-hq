@@ -47,6 +47,8 @@ enum HouseRide {
     static let wreckAt: Float = 4.2
     /// How hard the brake stops it, in metres a second each second; and how fast it backs up, with the brake held on after.
     static let brake: Float = 16, backing: Float = 1.6
+    /// How hard whoever's in the air is pulled down again: a little less than they would be, for the time it gives them up there.
+    static let gravity: Float = 8.5
     /// How long whoever was on it lies there afterwards.
     static let dazed: Float = 2.8
     /// How long before another's put out where a wrecked one started.
@@ -62,6 +64,9 @@ enum HouseRide {
         case bumped
         /// The brake's gone on hard, at speed.
         case skidded
+        /// Off the top of something, and into the air; and down again.
+        case jumped
+        case landed
     }
 
     /// Something that's a wreck of its own sort to ride into: a car, somebody out walking.
@@ -113,6 +118,12 @@ enum HouseRide {
         let turn = HouseBay.turn, out = HouseBay.turnRadius + 1.1
         wanted.append(("bay-a", turn + SIMD2(cos(0.9), sin(0.9)) * out, SIMD2(-sin(0.9), cos(0.9))))
         wanted.append(("bay-b", turn + SIMD2(cos(1.5), sin(1.5)) * out, SIMD2(-sin(1.5), cos(1.5))))
+        // The BMX track: one where its trail leaves Russell, and three by its gate.
+        let top = HouseBMX.trail[0], gate = HouseBMX.trail[HouseBMX.trail.count - 1]
+        wanted.append(("bmx-trail", top + SIMD2(3.4, 1.6), SIMD2(1, 0)))
+        wanted.append(("bmx-gate-a", gate + SIMD2(4.2, -3.6), SIMD2(1, 0)))
+        wanted.append(("bmx-gate-b", gate + SIMD2(-4.4, -3.8), SIMD2(-1, 0)))
+        wanted.append(("bmx-gate-c", gate + SIMD2(6.4, -4.6), SIMD2(1, 0)))
         var out_: [Bay] = []
         for (n, want) in wanted.enumerated() {
             // (Along a little, if there's a tree just there.)

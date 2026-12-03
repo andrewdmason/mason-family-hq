@@ -167,6 +167,7 @@ final class HouseWalkabout {
         home = grown ? HouseTown.parentsID : me
         stage.inReach = { [weak self] target in self?.prompt = target }
         stage.wrecked = { [weak self] kind, cause in self?.wreck(kind, into: cause) }
+        stage.lapped = { [weak self] event, kind in self?.lap(event, on: kind) }
         if playing { stage.setPlayer(look: MathStore.shared.look, name: myName, home: home, grown: grown) }
     }
 
@@ -959,14 +960,49 @@ final class HouseWalkabout {
                     props.append(HouseProp(key: "sign:\(project.id):later", model: "sign|\(project.name)|Back in December", at: sign))
                 }
             } else {
-                props.append(HouseProp(key: "site:\(project.id)", model: "site", at: at))
+                if project.site { props.append(HouseProp(key: "site:\(project.id)", model: "site", at: at)) }
                 props.append(HouseProp(key: "sign:\(project.id):\(have)", model: "sign|\(project.name)|\(have.formatted()) of \(project.cost.formatted())", at: sign))
                 targets.append(HouseTarget(id: "sign:\(project.id)", at: sign, label: "Chip in to \(project.name.lowercased())", reach: 1.9, symbol: "hammer.fill"))
             }
         }
+        // The BMX track: the two bumps it comes with (until there are rollers in their place), and a board by its gate.
+        if !built.contains("bmx-rollers") { props.append(HouseProp(key: "bmx:bumps", model: "bmx:bumps", at: .zero)) }
+        let bought = HouseBMX.projects.filter { built.contains($0.id) }.count
+        let words = built.contains("bmx-clock") && bestLap != nil ? "Best lap: \(HouseBMX.time(Float(bestLap ?? 0)))"
+            : bought == HouseBMX.projects.count ? "All built" : bought == 0 ? "More to come" : "\(bought) of \(HouseBMX.projects.count) built"
+        let gate = HouseBMX.trail[HouseBMX.trail.count - 1] + SIMD2(-3.1, -1.5)
+        props.append(HouseProp(key: "sign:bmx:\(words)", model: "sign|BMX Track|\(words)", at: SIMD3(gate.x, 0, gate.y)))
         let ground = HouseProjects.ground(built: built)
         // (And the Order's door and gate, shut to anybody they're shut to.)
-        stage.setBuilt(posts: ground.posts + cult.locks, bridges: ground.bridges, decks: ground.decks)
+        stage.setBuilt(posts: ground.posts + cult.locks, bridges: ground.bridges, decks: ground.decks, dirt: ground.dirt)
+    }
+
+    // MARK: Laps of the BMX track
+
+    /// Whoever's playing's best lap, in seconds, as this phone or Mac remembers it.
+    private(set) var bestLap: Double? {
+        get { UserDefaults.standard.object(forKey: "tuttles.bmx.best.\(me)") as? Double }
+        set { UserDefaults.standard.set(newValue, forKey: "tuttles.bmx.best.\(me)") }
+    }
+
+    /// They've crossed the line: the clock's started, or it's a lap. (Nothing, until there's a clock.)
+    func lap(_ event: HouseBMX.Lap.Event, on kind: HouseRide.Kind?) {
+        guard let clock = HouseProjects.project("bmx-clock"), (town.projects[clock.id] ?? 0) >= clock.cost else { return }
+        switch event {
+        case .began:
+            MathAudio.shared.play("tap", volume: 0.4)
+        case .lapped(let seconds):
+            let how = "A lap \(kind.map { "on the \($0.name)" } ?? "on foot"): \(HouseBMX.time(seconds))."
+            if let best = bestLap, Double(seconds) >= best {
+                MathAudio.shared.play("tap", volume: 0.5)
+                tell("\(how) Your best is \(HouseBMX.time(Float(best))).")
+            } else {
+                bestLap = Double(seconds)
+                MathAudio.shared.play("goal", volume: 0.7)
+                tell("\(how) Your best yet.")
+                refresh()
+            }
+        }
     }
 
     /// How a project stands: what it's had, and who's put in what lately.
