@@ -4,25 +4,35 @@ import simd
 // The Order of the Hum (Andrew, 2026-12-03: "the big house on the hill,
 // there will be cultists wandering around, and you can go up and interact
 // with them. And eventually you can unlock this storyline where you can go
-// into the house on the hill, and it's this dark religious cult, and
-// there's some goal that you have, and eventually you can unlock stuff and
-// get stuff from it").
+// into the house on the hill, and it's this dark religious cult"; and the
+// same day: "the cult drinks the blood of the children. And it's clear that
+// they're interested in child blood whenever the kids talk to them, like
+// they can barely mask it... in a dark / humorous way. The quest line
+// involves a scary moment where eventually they capture you and drink some
+// of your blood only to realize that it's not that good and after that they
+// decide that they're just really into Pickleball and they turn the pool
+// into a pickleball court and always want to play you in pickleball games").
 //
 // Sir Reginald uses two of the big place's forty rooms. The south wing he's
 // let to what he believes is a reading group, who pay in candles. They're
 // hoods: they walk the gravel, the lawn and the foot of the drive, and one
-// of them sits by Tuttles in the turning circle writing down everything he
-// says. What they worship is the hum under the street; Tuttles, to them, is
-// the Bolted One it speaks through; and what they're waiting for is the
-// Opening, when a Keeper carries the Sacred Spanner down the hill and
-// turns his bolt.
+// of them sits in the turning circle with a notebook. They say they worship
+// the hum under the street. What they want is a taste of a child's blood,
+// they've waited eleven years for it, and not one of them can get through a
+// sentence without nearly saying so.
 //
-// The goal's Tuttles' own: shown their pamphlet, he wants somebody up that
-// hill in a hood to find out what the Opening is before it's done to him.
-// So a kid joins, and rises: Seeker, Postulant, Novice (a robe, and the
-// Long Hall's door), Acolyte, Keeper (the Sanctum behind the screen), and
-// at last the one who carries the Spanner, and decides at the hydrant what
-// to do with it. Either way's an ending, and neither's the wrong one.
+// The goal's Tuttles' own: shown their pamphlet (something in it's been
+// crossed out), he wants somebody up that hill in a hood to find out what
+// "the Tasting" is. So a kid joins, and rises: Seeker, Postulant, Novice (a
+// robe, and the Long Hall's door), Acolyte, Keeper (the Sanctum behind the
+// screen). Then the Last Question, and the Chalice on its plinth, which is
+// an egg cup; and lifting it shuts the gate. Nine hoods, a pin, a thumb, a
+// sip each. It isn't nice. Nobody knows what to do, until Brother Latch
+// owns up to playing pickleball on Tuesdays.
+//
+// After that they're the Order of the Dink: the big place's pool is drained
+// and painted, there's a paddle up every sleeve, and each of them wants a
+// game off the kid every day (first to two points, a Vocab word a point).
 //
 // What it's all gated on is their Vocab words, as the neighbours and the
 // Huzz House are. Every hood will hear one word a day, and each said truly
@@ -50,9 +60,9 @@ enum CultRank: Int, Codable, CaseIterable, Comparable {
     case acolyte
     /// The Sanctum's open.
     case keeper
-    /// Carrying the Sacred Spanner.
-    case bearer
-    /// It's been done, one way or the other.
+    /// Caught, and tasted: it wasn't nice. Tuttles hasn't heard yet.
+    case tasted
+    /// He's been told, the pool's a court, and they all want a game.
     case ended
 
     static func < (a: CultRank, b: CultRank) -> Bool { a.rawValue < b.rawValue }
@@ -65,8 +75,8 @@ enum CultRank: Int, Codable, CaseIterable, Comparable {
         case .novice: "Novice"
         case .acolyte: "Acolyte"
         case .keeper: "Keeper"
-        case .bearer: "Keeper of the Spanner"
-        case .ended: "High Keeper"
+        case .tasted: "The Tasted"
+        case .ended: "Life Member"
         }
     }
 }
@@ -82,12 +92,15 @@ struct CultState: Codable, Equatable {
     var marks: [String] = []
     /// The day a Trial was last sat, passed or not.
     var tried: String?
-    /// How it ended: "opened" or "tightened".
+    /// How it ended: "tasted".
     var ending: String?
     /// Wearing the robe just now.
     var robed = false
     /// The day they took the pamphlet.
     var began: String?
+    /// Games of pickleball won off the hoods, and the day each of them was last beaten.
+    var wins = 0
+    var beat: [String: String] = [:]
 
     init() {}
 
@@ -102,6 +115,15 @@ struct CultState: Codable, Equatable {
         ending = try? c.decode(String.self, forKey: .ending)
         robed = (try? c.decode(Bool.self, forKey: .robed)) ?? false
         began = try? c.decode(String.self, forKey: .began)
+        wins = (try? c.decode(Int.self, forKey: .wins)) ?? 0
+        beat = (try? c.decode([String: String].self, forKey: .beat)) ?? [:]
+        // A copy from the build before the Tasting, when it was a Spanner they were sent for and it ended at the
+        // hydrant: whoever got that far is a Keeper who's been sent for the Chalice, with the Tasting still to come.
+        // (What they were paid for those ranks then, they aren't paid again.)
+        if let n = marks.firstIndex(of: HouseCult.spanner), !marks.contains(HouseCult.chalice) {
+            marks[n] = HouseCult.chalice
+            if rank >= .tasted { rank = .keeper; ending = nil }
+        }
     }
 
     func did(_ mark: String) -> Bool { marks.contains(mark) }
@@ -110,7 +132,7 @@ struct CultState: Codable, Equatable {
     var candles: Int { HouseCult.candles.indices.filter { did(HouseCult.candle($0)) }.count }
     var pages: Int { HouseCult.pages.filter { did(HouseCult.page($0.id)) }.count }
 
-    /// Whether a hood's heard a word today.
+    /// Whether a hood's heard a word today (or, once it's pickleball, had their game).
     func heard(_ who: String, on day: String) -> Bool { asked[who] == day }
 }
 
@@ -127,6 +149,8 @@ enum CultOp: Codable, Equatable {
     case rise(to: CultRank)
     case end(how: String)
     case robe(Bool)
+    /// A game of pickleball won off one of them: the game they had that day.
+    case won(who: String, day: String)
 }
 
 enum HouseCult {
@@ -138,14 +162,17 @@ enum HouseCult {
         case .novice: (60, 0)
         case .acolyte: (80, 1)
         case .keeper: (100, 2)
-        case .bearer: (120, 2)
+        case .tasted: (120, 2)
         case .ended: (200, 5)
         default: (0, 0)
         }
     }
 
-    /// Coins for a word said truly to a hood.
+    /// Coins for a word said truly to a hood; and, once it's pickleball, for a game won off one.
     static let wordCoins = 5
+    static let gameCoins = 5
+    /// A game's the first to this many points: a word a point.
+    static let gamePoints = 2
 
     /// How many words said truly a rank wants, all told.
     static func truths(for rank: CultRank) -> Int {
@@ -153,7 +180,7 @@ enum HouseCult {
         case .novice: 3
         case .acolyte: 8
         case .keeper: 15
-        case .bearer: 24
+        case .tasted: 24
         default: 0
         }
     }
@@ -172,11 +199,13 @@ enum HouseCult {
     }
 
     /// Whether a rank's won by a Trial (the robe's just handed over, and the rest are the story's own steps).
-    static func trial(for rank: CultRank) -> Bool { rank == .acolyte || rank == .keeper || rank == .bearer }
+    static func trial(for rank: CultRank) -> Bool { rank == .acolyte || rank == .keeper || rank == .tasted }
 
     static func candle(_ n: Int) -> String { "candle:\(n)" }
     static func page(_ id: String) -> String { "page:\(id)" }
-    /// The Last Question's answered: the Spanner's theirs to take off its plinth.
+    /// The Last Question's answered: the Chalice is theirs to fetch off its plinth.
+    static let chalice = "chalice"
+    /// What the Chalice was, in the build before the Tasting.
     static let spanner = "spanner"
 
     /// What's to be done next, for their card.
@@ -187,8 +216,8 @@ enum HouseCult {
             return truths >= need ? nil : "say \(need - truths) more word\(need - truths == 1 ? "" : "s") truly to the hoods"
         }
         switch state.rank {
-        case .stranger: return "There are people in hoods up at the big place. One of them's at the foot of the drive, with pamphlets."
-        case .seeker: return "Somebody in this pamphlet ought to see it. He's in the turning circle. He's bolted there."
+        case .stranger: return "There are people in hoods up at the big place. One of them's at the foot of the drive, with pamphlets. He's very keen to meet children."
+        case .seeker: return "Something's been crossed out in this pamphlet. Somebody ought to see it. He's in the turning circle. He's bolted there."
         case .postulant:
             if let more = words(.novice) { return "Join them: \(more), then ask Brother Wick for a robe. Each hood hears one word a day." }
             return "Ask Brother Wick, at the foot of the drive, for a robe."
@@ -205,12 +234,11 @@ enum HouseCult {
             if steps.isEmpty { return "Ask Brother Vellum, at the lectern, for the Reading." }
             return steps.map { $0.capitalizedFirst + ". " }.joined() + "Then Brother Vellum will hear the Reading."
         case .keeper:
-            if state.did(spanner) { return "Take the Sacred Spanner from its plinth in the Sanctum." }
-            if let more = words(.bearer) { return more.capitalizedFirst + ". Then the High Hood, behind the screen, will put the Last Question." }
+            if state.did(chalice) { return "Fetch the Sacred Chalice from its plinth in the Sanctum. That's all. Probably." }
+            if let more = words(.tasted) { return more.capitalizedFirst + ". Then the High Hood, behind the screen, will put the Last Question." }
             return "The High Hood is waiting behind the screen, with the Last Question."
-        case .bearer: return "Carry the Spanner down the hill to Tuttles. What happens then is up to you."
-        case .ended: return state.ending == "opened" ? "You opened him. Something's had its milk. The Order hears a word a day, still."
-            : "You tightened him. It's quiet under the street. The Order hears a word a day, still."
+        case .tasted: return "Go and tell Tuttles what the Tasting was. Mind your thumb."
+        case .ended: return "The big place's pool is a pickleball court now. Every hood will play you a game a day: first to \(gamePoints) points, a word a point."
         }
     }
 
@@ -255,7 +283,7 @@ enum HouseCult {
     /// How high a candle's flame is off the floor.
     static let flameHigh: Float = 1.46
 
-    /// What stands in the hall: the lectern, the pegs, the altar, the valve, the Spanner's plinth, the shelf of milk.
+    /// What stands in the hall: the lectern, the pegs, the table, the valve, the Chalice's plinth, the shelf of milk.
     static let lectern = SIMD2<Float>(50.3, -42.35), pegs = SIMD2<Float>(50.4, -46.45)
     static let altar = SIMD2<Float>(36.6, -44), valve = SIMD2<Float>(34.6, -44), plinth = SIMD2<Float>(35.0, -42.2), milk = SIMD2<Float>(36.6, -46.3)
     /// Braziers, either side of the door outside, and the notice by it.
@@ -269,7 +297,43 @@ enum HouseCult {
         ("pegs", "Look at the robes", pegs + SIMD2(-0.6, 0.9), true, "tshirt.fill"),
         ("milk", "Look at the shelf", milk + SIMD2(0, 0.9), true, "eye.fill"),
         ("valve", "Look at the Elder Valve", valve + SIMD2(0.9, 1.0), true, "eye.fill"),
+        ("table", "Look at the table", altar + SIMD2(0.85, -1.0), true, "eye.fill"),
     ]
+
+    /// Where they're stood when the gate shuts, and the ring the hoods make round them: the hall's own three, and
+    /// the six from out of doors, who nobody heard come in.
+    static let captive = SIMD2<Float>(38.6, -44)
+    static let ring: [(id: String, at: SIMD2<Float>)] = [
+        ("cinder", SIMD2(38.2, -42.5)), ("vellum", SIMD2(38.2, -45.5)), ("wick", SIMD2(37.3, -42.6)), ("ember", SIMD2(39.1, -42.7)),
+        ("tallow", SIMD2(37.3, -45.4)), ("moth", SIMD2(39.1, -45.3)), ("latch", SIMD2(39.15, -43.5)), ("quill", SIMD2(39.15, -44.6)),
+    ]
+
+    // MARK: The court
+
+    /// The big place's pool, which is the Order's pickleball court once they've given up the other thing: the net's
+    /// across its middle, the kid's end is the east one (nearest the gravel), and whoever's playing them has the west.
+    static let court = HouseTown.pool
+    static let courtMid = (court.lo + court.hi) / 2
+    static let courtEast = SIMD2<Float>(courtMid.x + 3.3, courtMid.y), courtWest = SIMD2<Float>(courtMid.x - 3.3, courtMid.y)
+    /// Where anybody not playing stands to watch: along the north side.
+    static let sidelines: [SIMD2<Float>] = [SIMD2(courtMid.x - 1.2, court.lo.y - 0.45), SIMD2(courtMid.x + 1.2, court.lo.y - 0.45)]
+    /// The two of them who are on it whenever nobody else is.
+    static let regulars = ["ember", "tallow"]
+    /// The club's board, by the east end, and where it's read from.
+    static let board = SIMD2<Float>(court.hi.x + 1.3, court.lo.y - 0.35)
+    static let boardLook = board + SIMD2(0.5, 1.0)
+
+    /// The courtyard it's in, between the hall and the rest of the big place: the hall's opened up for whoever's in
+    /// it, once it's a court, or the game would be played behind a wall (HouseScene.swift).
+    static let yard = HouseGround.Box(lo: SIMD2(hall.lo.x, court.lo.y - 1), hi: SIMD2(court.hi.x + 4, hall.lo.y))
+
+    /// What a court puts in the way: its net, and the post of its board. (The pool it was is HouseTown's.)
+    static let courtPosts: [HouseGround.Post] = {
+        var posts: [HouseGround.Post] = [.init(at: board, radius: 0.2)]
+        var z = court.lo.y + 0.1
+        while z < court.hi.y { posts.append(.init(at: SIMD2(courtMid.x, z), radius: 0.12)); z += 0.2 }
+        return posts
+    }()
 
     /// Where the Book's three lost pages blew to.
     static let pages: [(id: String, name: String, at: SIMD2<Float>)] = [
@@ -348,12 +412,15 @@ enum HouseCult {
     static func member(_ id: String) -> Member? { members.first { $0.id == id } }
 
     /// Who'll hear a word from somebody of this rank: the hoods out of doors from the start, the hall's once it's
-    /// open, the High Hood once the screen is.
+    /// open, the High Hood once the screen is. (Once they've had their taste, it's games they want, not words.)
     static func hears(_ member: Member, _ rank: CultRank) -> Bool {
-        guard rank >= .postulant else { return false }
+        guard rank >= .postulant, rank < .tasted else { return false }
         if member.id == "hood" { return rank >= .keeper }
         return !member.inside || rank >= .novice
     }
+
+    /// Who'll play somebody a game of pickleball: all of them, once the pool's a court.
+    static func plays(_ member: Member, _ rank: CultRank) -> Bool { rank == .ended }
 }
 
 // MARK: Kept with the house
@@ -381,28 +448,40 @@ extension HouseState {
             guard c.rank == .seeker else { return }
             c.rank = .postulant
         case .said(let who, let right, let day):
-            guard let member = HouseCult.member(who), HouseCult.hears(member, c.rank), !c.heard(who, on: day) else { return }
-            c.asked[who] = day
-            if right { c.truths += 1 }
-        case .mark(let mark):
+            // (A word heard; or, once it's pickleball, the day's game with them begun: `right` is nothing to that.)
+            guard let member = HouseCult.member(who), !c.heard(who, on: day) else { return }
+            if HouseCult.hears(member, c.rank) {
+                c.asked[who] = day
+                if right { c.truths += 1 }
+            } else if HouseCult.plays(member, c.rank) {
+                c.asked[who] = day
+            }
+        case .won(let who, let day):
+            guard HouseCult.member(who) != nil, c.rank == .ended, c.heard(who, on: day), c.beat[who] != day else { return }
+            c.beat[who] = day
+            c.wins += 1
+        case .mark(var mark):
+            // (The Spanner, from a copy on the build before the Tasting, is the Chalice.)
+            if mark == HouseCult.spanner { mark = HouseCult.chalice }
             guard !c.did(mark) else { return }
-            // (A candle's a Novice's to light, a page an Acolyte's to find, the Spanner a Keeper's to be given.)
+            // (A candle's a Novice's to light, a page an Acolyte's to find, the Chalice a Keeper's to be sent for.)
             if mark.hasPrefix("candle:"), c.rank < .novice { return }
             if mark.hasPrefix("page:"), c.rank < .acolyte { return }
-            if mark == HouseCult.spanner, c.rank < .keeper || c.truths < HouseCult.truths(for: .bearer) { return }
+            if mark == HouseCult.chalice, c.rank < .keeper || c.truths < HouseCult.truths(for: .tasted) { return }
             c.marks.append(mark)
         case .tried(let day):
             c.tried = day
         case .rise(let rank):
             guard HouseCult.ready(c, for: rank), rank < .ended else { return }
-            // (The Spanner's handed over before it's carried.)
-            if rank == .bearer, !c.did(HouseCult.spanner) { return }
+            // (The Chalice is sent for before it's lifted.)
+            if rank == .tasted, !c.did(HouseCult.chalice) { return }
             c.rank = rank
             if rank == .novice { c.robed = true }
-        case .end(let how):
-            guard c.rank == .bearer, how == "opened" || how == "tightened" else { return }
+        case .end:
+            // (However a copy on the build before the Tasting says it ended, it's the one ending now.)
+            guard c.rank == .tasted else { return }
             c.rank = .ended
-            c.ending = how
+            c.ending = "tasted"
         case .robe(let on):
             guard c.rank >= .novice else { return }
             c.robed = on
