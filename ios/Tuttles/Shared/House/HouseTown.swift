@@ -56,6 +56,13 @@ enum HouseTown {
     static func afoot(_ p: SIMD2<Float>) -> SIMD2<Float> {
         let pad: Float = 9
         var q = SIMD2(min(p.x, east + pad), min(max(p.y, north - pad), south + pad))
+        // South of Russell, the trail down to the BMX track and the track itself: off the side of that, it's
+        // back onto it or back into the town, whichever's nearer.
+        if p.y > south + pad, q.x >= west - pad {
+            let track = HouseBMX.walk
+            let on = SIMD2(min(max(p.x, track.lo.x), track.hi.x), min(p.y, track.hi.y))
+            return simd_distance(on, p) <= simd_distance(q, p) ? on : q
+        }
         guard q.x < west - pad else { return q }
         let bay = HouseBay.walk
         if q.y >= bay.lo.y, q.y <= bay.hi.y {
@@ -78,7 +85,9 @@ enum HouseTown {
     static func kept(_ p: SIMD3<Float>) -> SIMD3<Float> {
         let pad: Float = 12
         // (West of the town, as far as the bay: but only where Bay Rd and the beach are, not the hills either side.)
-        let z = min(max(p.z, north - pad), south + pad)
+        // (And south of it, as far as the BMX track goes.)
+        let track = HouseBMX.walk
+        let z = min(max(p.z, north - pad), p.x > track.lo.x - pad && p.x < track.hi.x + pad ? track.hi.y + pad : south + pad)
         let band = z >= HouseBay.walk.lo.y && z <= HouseBay.walk.hi.y
         return SIMD3(min(max(p.x, band ? HouseBay.walk.lo.x : west - pad), east + pad), p.y, z)
     }
@@ -183,7 +192,7 @@ enum HouseTown {
     static func land() -> SCNNode {
         let land = SCNNode()
         land.name = "land"
-        for part in [grass(), roads(), lawns(), neighbours(), estate(), HouseCult.land(), park(), hills(), trees(), HouseBay.land()] { land.addChildNode(part) }
+        for part in [grass(), roads(), lawns(), neighbours(), estate(), HouseCult.land(), park(), hills(), trees(), HouseBay.land(), HouseBMX.land()] { land.addChildNode(part) }
         return land
     }
 
@@ -763,8 +772,8 @@ enum HouseTown {
     /// and not in front of a house where it would hide it.
     static func clear(_ x: Float, _ z: Float) -> Bool {
         let verge = roadWidth / 2 + walk + 1.3
-        // Bay Rd, the dunes and the beach, out west.
-        if !HouseBay.clear(x, z) { return false }
+        // Bay Rd, the dunes and the beach, out west; and the trail south to the BMX track.
+        if !HouseBay.clear(x, z) || !HouseBMX.clear(x, z) { return false }
         if x > -1, x < east, abs(z - avalon(x)) < verge { return false }
         if hypot(x, z) < bulb + walk + 1.5 { return false }
         // The streets round the outside: near any side of them, or in a corner.
@@ -793,6 +802,8 @@ enum HouseTown {
     /// Somewhere in the town that isn't a house: the museum, and where the town's projects go (HouseProjects.swift).
     enum Place: String, CaseIterable {
         case museum, pond, fountain, bandstand, tree
+        /// At the BMX track (HouseBMX.swift): where the sign for each thing to be bought stands, clear of the track.
+        case bmxRollers, bmxBerms, bmxTable, bmxHill, bmxClock, bmxDouble
 
         /// Where it is: the middle of it (of its front edge, for the museum).
         var at: SIMD2<Float> {
@@ -808,11 +819,20 @@ enum HouseTown {
             case .bandstand: SIMD2(-13.2, 26)
             // In Monkey Island Park, clear of its path.
             case .tree: SIMD2(88.5, -53)
+            case .bmxRollers: SIMD2(3, HouseBMX.back - 3.6)
+            case .bmxBerms: SIMD2(HouseBMX.half + 4.5, HouseBMX.middle.y - 3)
+            case .bmxTable: SIMD2(3, HouseBMX.home + 3.6)
+            case .bmxHill: HouseBMX.slip - HouseBMX.slipWay * 10 + SIMD2(HouseBMX.slipWay.y, -HouseBMX.slipWay.x) * 3.4
+            case .bmxClock: SIMD2(HouseBMX.line, HouseBMX.home - 3.6)
+            case .bmxDouble: SIMD2(HouseBMX.jumpFrom + 1.5, HouseBMX.jumpLine - 2.6)
             }
         }
 
+        /// Whether it's a place at the BMX track.
+        var atTrack: Bool { rawValue.hasPrefix("bmx") }
+
         /// Where its sign stands while it's being paid for, from the middle of it.
-        var sign: SIMD2<Float> { self == .tree ? SIMD2(-2.7, 2.4) : SIMD2(2.5, 2.5) }
+        var sign: SIMD2<Float> { atTrack ? .zero : self == .tree ? SIMD2(-2.7, 2.4) : SIMD2(2.5, 2.5) }
     }
 
     /// The floors of the town that are raised off the ground, and how high each is: the museum's, and the two steps up to it.
@@ -865,7 +885,7 @@ enum HouseTown {
         for plinth in HouseTownProps.museumPlinths { posts.append(.init(at: m + SIMD2(plinth.at.x, plinth.at.z), radius: 0.3)) }
         for (x, z, large) in estateTrees + parkTrees { posts.append(.init(at: SIMD2(Float(x), Float(z)), radius: large ? 0.5 : 0.38)) }
         for spot in woods { posts.append(.init(at: SIMD2(spot.at.x, spot.at.z), radius: spot.large ? 0.5 : 0.38)) }
-        return (posts + HouseBay.ground.posts + HouseCult.ground.posts, boxes + HouseBay.ground.boxes + HouseCult.ground.boxes)
+        return (posts + HouseBay.ground.posts + HouseCult.ground.posts + HouseBMX.ground, boxes + HouseBay.ground.boxes + HouseCult.ground.boxes)
     }()
 
     /// Every tree of the town that isn't the big place's or the park's: where it stands, and how big it's grown.

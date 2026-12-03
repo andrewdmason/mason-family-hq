@@ -22,16 +22,19 @@ struct HouseWhereabouts: Equatable {
     var house: String?
     var floor: Int
     var doing: HouseWalker.Doing
+    /// What they're riding, if anything: a scooter or an eBike (HouseRides.swift).
+    var riding: HouseRide.Kind?
 
     var json: JSONObject {
         var out: JSONObject = ["id": .string(id), "x": .double(Double(at.x)), "y": .double(Double(at.y)), "z": .double(Double(at.z)),
                                "yaw": .double(Double(yaw)), "floor": .integer(floor), "doing": .string(Self.word(doing))]
         if let house { out["house"] = .string(house) }
+        if let riding { out["ride"] = .string(riding.rawValue) }
         return out
     }
 
-    init(id: String, at: SIMD3<Float>, yaw: Float, house: String?, floor: Int, doing: HouseWalker.Doing) {
-        (self.id, self.at, self.yaw, self.house, self.floor, self.doing) = (id, at, yaw, house, floor, doing)
+    init(id: String, at: SIMD3<Float>, yaw: Float, house: String?, floor: Int, doing: HouseWalker.Doing, riding: HouseRide.Kind? = nil) {
+        (self.id, self.at, self.yaw, self.house, self.floor, self.doing, self.riding) = (id, at, yaw, house, floor, doing, riding)
     }
 
     /// What was heard, if it makes sense: a message as the channel hands it over, with what was sent inside it or as it is.
@@ -48,7 +51,8 @@ struct HouseWhereabouts: Equatable {
               abs(x) < 2000, abs(z) < 2000, abs(y) < 50 else { return nil }
         let floor = Int(number("floor") ?? 0)
         guard HouseLayout.floors.contains(floor) else { return nil }
-        self.init(id: id, at: SIMD3(x, y, z), yaw: yaw, house: body["house"]?.stringValue, floor: floor, doing: Self.doing(body["doing"]?.stringValue ?? ""))
+        self.init(id: id, at: SIMD3(x, y, z), yaw: yaw, house: body["house"]?.stringValue, floor: floor, doing: Self.doing(body["doing"]?.stringValue ?? ""),
+                  riding: body["ride"]?.stringValue.flatMap(HouseRide.Kind.init(rawValue:)))
     }
 
     static func word(_ doing: HouseWalker.Doing) -> String {
@@ -58,6 +62,7 @@ struct HouseWhereabouts: Equatable {
         case .using: "use"
         case .bouncing(let high): high > 1 ? "bounce" : "hop"
         case .swimming: "swim"
+        case .sprawled: "flat"
         }
     }
 
@@ -68,6 +73,7 @@ struct HouseWhereabouts: Equatable {
         case "bounce": .bouncing(1.5)
         case "hop": .bouncing(0.5)
         case "swim": .swimming
+        case "flat": .sprawled
         default: .standing
         }
     }
@@ -109,9 +115,9 @@ final class HousePresence {
                 guard let self, let walkabout = self.walkabout else { return }
                 self.sweep()
                 guard let w = walkabout.stage.whereabouts else { continue }
-                let now = HouseWhereabouts(id: walkabout.me, at: w.at, yaw: w.yaw, house: w.house, floor: w.floor, doing: w.doing)
+                let now = HouseWhereabouts(id: walkabout.me, at: w.at, yaw: w.yaw, house: w.house, floor: w.floor, doing: w.doing, riding: walkabout.stage.riding)
                 // Said when anything's changed; and every couple of seconds anyway, so they're known to be still there.
-                let moved = last.map { simd_distance($0.at, now.at) > 0.02 || abs($0.yaw - now.yaw) > 0.05 || $0.doing != now.doing || $0.floor != now.floor || $0.house != now.house } ?? true
+                let moved = last.map { simd_distance($0.at, now.at) > 0.02 || abs($0.yaw - now.yaw) > 0.05 || $0.doing != now.doing || $0.floor != now.floor || $0.house != now.house || $0.riding != now.riding } ?? true
                 guard moved || Date().timeIntervalSince(sent) > 2 else { continue }
                 last = now
                 sent = Date()
@@ -124,7 +130,7 @@ final class HousePresence {
     func hear(_ w: HouseWhereabouts) {
         guard let walkabout, w.id != walkabout.me, let who = walkabout.people.first(where: { $0.id == w.id }) else { return }
         heard[w.id] = (Date(), who.name)
-        walkabout.stage.hear(w.id, name: who.name, look: who.look ?? .plain, grown: who.grown, at: w.at, yaw: w.yaw, house: w.house, floor: w.floor, doing: w.doing)
+        walkabout.stage.hear(w.id, name: who.name, look: who.look ?? .plain, grown: who.grown, at: w.at, yaw: w.yaw, house: w.house, floor: w.floor, doing: w.doing, riding: w.riding)
     }
 
     /// Anyone not heard from in a while has gone.

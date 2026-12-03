@@ -352,6 +352,13 @@ final class HouseBustle {
         return talkative ? out : []
     }
 
+    /// Where everybody out walking is, whether or not they can be spoken to: for somebody on wheels to hit.
+    var afoot: [SIMD2<Float>] {
+        lock.lock()
+        defer { lock.unlock() }
+        return out.map(\.at)
+    }
+
     /// Where the cars are, as round things for somebody on foot to keep out of.
     var inTheRoad: [HouseGround.Post] {
         lock.lock()

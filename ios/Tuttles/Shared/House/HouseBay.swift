@@ -76,6 +76,8 @@ enum HouseBay {
     static let easel = SIMD2<Float>(-148.7, -34.9)
     static let planters = HouseGround.Box(lo: SIMD2(-113.6, -45.4), hi: SIMD2(-110.8, -40.6))
     static let ramp = HouseGround.Box(lo: SIMD2(-118.5, -23.8), hi: SIMD2(-115.9, -21.6))
+    /// The ramp as ground: up it from the west, and off the top of it (HouseDirt.swift).
+    static let rampShape = HouseDirt.Shape.kicker(at: (ramp.lo + ramp.hi) / 2, yaw: .pi / 2, long: ramp.hi.x - ramp.lo.x, wide: ramp.hi.y - ramp.lo.y, high: 0.95)
     /// The post at the Kelsey end of Bay Rd that says where it goes.
     static let signpost = SIMD2<Float>(HouseTown.west - 5.3, HouseTown.palm + 4.1)
 
@@ -185,7 +187,8 @@ enum HouseBay {
         for rock in rockSpots { posts.append(.init(at: rocks + rock.at, radius: rock.size * 0.8)) }
         posts.append(.init(at: signpost, radius: 0.2))
         posts.append(.init(at: easel + SIMD2(0.3, 0), radius: 0.5))
-        boxes += [planters, ramp]
+        // (Her ramp's no wall: it's ridden up, and off the top of. `rampShape`.)
+        boxes += [planters]
         // The posts the porch roof stands on.
         for x: Float in [-131.4, -123.6] { posts.append(.init(at: SIMD2(x, porch.hi.y - 0.2), radius: 0.12)) }
         return (posts, boxes)

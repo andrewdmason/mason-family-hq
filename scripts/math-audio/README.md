@@ -21,6 +21,10 @@ python3 scripts/math-audio/verify.py --src <folder build.py printed>
   AAC loops, which is what makes them gapless; without it the loops still build but less cleanly.
 - The build is deterministic: random choices are seeded from each file's name.
 
+Tuttle Town's effects (doors, steps on grass, water, the scooters and their wreck) are all synthesised,
+so they build on their own with no packs: `python3 scripts/math-audio/build.py --town`. A new one's
+line is added to `CREDITS.txt` by hand, since only a full build rewrites that file.
+
 ## Files
 
 - `synth.py`: the small synthesis toolkit (oscillators, noise, filter, reverb, WAV/AAC writing).

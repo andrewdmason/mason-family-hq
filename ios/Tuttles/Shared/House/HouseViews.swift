@@ -495,6 +495,8 @@ struct HouseHomeView: View {
             walkabout.refresh()
             ready = true
             HouseMusic.shared.start(hour: Self.hour())
+            // The town's own sounds (doors, footsteps, the scooters) are Math's effects: kept awake while it's on screen.
+            MathAudio.shared.keep("town")
             // How to walk, said the first few times.
             let hinted = UserDefaults.standard.integer(forKey: "house.walk.hinted")
             if playing, hinted < 3 {
@@ -613,8 +615,12 @@ struct HouseHomeView: View {
         // With the app put away the music stops, and nobody goes on walking; back again, it picks up.
         .onChange(of: scenePhase) { _, phase in
             guard ready else { return }
-            if phase == .active { HouseMusic.shared.start(hour: Self.hour()) } else {
+            if phase == .active {
+                HouseMusic.shared.start(hour: Self.hour())
+                MathAudio.shared.keep("town")
+            } else {
                 HouseMusic.shared.stop()
+                MathAudio.shared.letGo("town")
                 stage.steer(.zero)
             }
         }
@@ -625,6 +631,7 @@ struct HouseHomeView: View {
             stage.steer(.zero)
             presence.stop()
             HouseMusic.shared.stop()
+            MathAudio.shared.letGo("town")
             Task { await house.sync(with: store) }
         }
         .sheet(item: Binding(get: { walkabout.sheet }, set: { walkabout.sheet = $0 })) { sheet in
@@ -1080,9 +1087,13 @@ struct HouseHomeView: View {
                         .padding(.horizontal, 16)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if let target = walkabout.prompt {
-                    HouseUseButton(target: target) { use() }
-                        .padding(.horizontal, 16)
-                        .transition(.opacity)
+                    HStack(spacing: 10) {
+                        HouseUseButton(target: target) { use() }
+                        // On a scooter or an eBike: its horn, or its bell (the 1 key, at a Mac).
+                        if target.id == "ride:off" { HouseBellButton { stage.emote(0) } }
+                    }
+                    .padding(.horizontal, 16)
+                    .transition(.opacity)
                 }
                 #if os(iOS)
                 // (Clear of the stick and the floors, which have the corners under it.)

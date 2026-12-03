@@ -20,6 +20,8 @@ enum HouseProjects {
         let model: String
         /// What's said when it's done.
         let done: String
+        /// There's a building site where it's to go, until it's built. (Not on the BMX track, which is ridden meanwhile.)
+        var site = true
     }
 
     static let all: [Project] = [
@@ -31,7 +33,7 @@ enum HouseProjects {
                 cost: 3000, place: .fountain, model: "fountain", done: "The fountain's running. Charlie has already been in it."),
         Project(id: "bandstand", name: "The Bandstand", blurb: "On the green by the museum. Somewhere to stand and be looked at.",
                 cost: 6000, place: .bandstand, model: "bandstand", done: "The bandstand's built. It wants a band."),
-    ]
+    ] + HouseBMX.projects
 
     static func project(_ id: String) -> Project? { all.first { $0.id == id } }
 
@@ -42,7 +44,7 @@ enum HouseProjects {
     static func shown(_ project: Project, season: HouseSeason) -> Bool { project.id != "tree" || season == .winter }
 
     /// What a built project puts in the way of somebody walking, and what of it can be walked on.
-    static func ground(built: [String]) -> (posts: [HouseGround.Post], bridges: [HouseGround.Box], decks: [(at: SIMD2<Float>, radius: Float, high: Float)]) {
+    static func ground(built: [String]) -> (posts: [HouseGround.Post], bridges: [HouseGround.Box], decks: [(at: SIMD2<Float>, radius: Float, high: Float)], dirt: [HouseDirt.Shape]) {
         var posts: [HouseGround.Post] = [], bridges: [HouseGround.Box] = [], decks: [(at: SIMD2<Float>, radius: Float, high: Float)] = []
         for id in built {
             guard let p = project(id) else { continue }
@@ -58,6 +60,7 @@ enum HouseProjects {
             default: break
             }
         }
-        return (posts, bridges, decks)
+        // (What there is to ride over: Bex's ramp by the bay, and the BMX track as far as it's been built.)
+        return (posts, bridges, decks, [HouseBay.rampShape] + HouseBMX.dirt(built: built))
     }
 }

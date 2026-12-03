@@ -48,6 +48,7 @@ enum HouseTownProps {
         all.append("case")
         all.append("tuttles")
         all += HouseCult.propKeys
+        all += HouseBMX.propKeys
         return all
     }()
 
@@ -71,6 +72,7 @@ enum HouseTownProps {
         case "glint": return glint()
         case "ripple": return ripple()
         case "site": return site()
+        case _ where key.hasPrefix("bmx"): return HouseBMX.made(key)
         case "pond": return pond()
         case "fountain": return fountain()
         case "bandstand": return bandstand()
@@ -84,6 +86,8 @@ enum HouseTownProps {
         default: break
         }
         let parts = key.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        // A scooter or an eBike to rent, stood up or on its side (HouseRides.swift).
+        if parts[0] == "ride", parts.count >= 2, let kind = HouseRide.Kind(rawValue: parts[1]) { return HouseRide.model(kind, lying: parts.count == 3 && parts[2] == "lying") }
         if parts.count == 2, parts[0] == "find" { return find(parts[1]) }
         if parts.count == 2, parts[0] == "exhibit" { return exhibit(parts[1]) }
         if parts[0] == "plant", parts.count == 3 || (parts.count == 4 && parts[3] == "gold"),

@@ -151,6 +151,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// The camera's going with them. A drag lets go of it; any step takes it back.
     private(set) var following = false
     private var steer = SIMD2<Float>(0, 0)
+    /// Whether it's the keys that steer, which drive what's ridden as a car's driven.
+    private var driving = false
     private var running = false
     private var ground = HouseGround()
     /// The houses as they stand, for the renderer's thread to ask what's underfoot.
@@ -175,8 +177,34 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// Where the pets live: "Charlie" and "Pippy" to the house each is at.
     private var petHomes: [String: String] = [:]
     /// How far off the camera goes with them from: far enough to see where they're going. (It was 25, which took
-    /// in ten metres across; Andrew, 2026-11-30: "the default zoom level when I start walking around feels too close".)
-    static let strolling: Float = 44
+    /// in ten metres across; Andrew, 2026-11-30: "the default zoom level when I start walking around feels too close".
+    /// Then 44, nineteen metres across; Andrew, 2026-12-03: "still too zoomed in". At 62 it's twenty-six.)
+    static let strolling: Float = 62
+    /// And from further still on a scooter or an eBike (HouseRides.swift), to see what's coming.
+    static let cruising: Float = 78
+
+    // On wheels (HouseRides.swift). Getting on and off is asked for from the main thread and done by the renderer's,
+    // with the walking.
+    private enum RideOrder {
+        case on(HouseRide.Kind, SCNNode)
+        case off
+    }
+    private var rideOrder: RideOrder?
+    /// What they're on, as far as anyone's asked: it's so from the moment it's asked for.
+    private var ridingNow: HouseRide.Kind?
+    /// How far off the camera was before they got on, to go back to.
+    private var beforeRide: Float?
+    /// The camera's shaken by a wreck, this much, for a moment.
+    private var shake: Float = 0
+    private var shaken: Float = 0
+    /// Who's standing about the town that the walkabout put there (the neighbours): somebody on wheels can hit them.
+    private var bystanders: [SIMD2<Float>] = []
+    /// Told (on the main thread) when whoever's playing has wrecked what they were riding, and into what.
+    var wrecked: ((HouseRide.Kind, HouseRide.Cause) -> Void)?
+    /// For the renderer's thread: the motor's being heard, they were in the water, and how many footfalls there've been.
+    private var humming = false
+    private var wasWet = false
+    private var footfalls = 0
 
     /// How many dots across the sun's shadow map is.
     private static let shadowMap: Float = 2048
@@ -223,6 +251,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         light()
         ground.posts = HouseTown.ground.posts
         ground.boxes = HouseTown.ground.boxes
+        ground.dirt = HouseProjects.ground(built: []).dirt
         scene.rootNode.addChildNode(bustle.node)
         scene.rootNode.addChildNode(huzz.node)
         scene.rootNode.addChildNode(cult.node)
@@ -491,7 +520,9 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         lock.lock(); let e = goal; let walking = following; lock.unlock()
         let was = focus
         // (Walking, the camera's further off than a room's looked into from: the room they're in is still the one in focus.)
-        let near = walking ? max(self.near, Self.strolling + 2) : self.near, far = walking ? max(self.far, Self.strolling + 7) : self.far
+        let near = walking ? max(self.near, Self.cruising + 2) : self.near, far = walking ? max(self.far, Self.cruising + 7) : self.far
+        // (And further off than a house opens from, looked at from above: it opens for whoever walks up to it all the same.)
+        let opens = walking ? max(self.opens, Self.cruising + 10) : self.opens, closes = walking ? max(self.closes, Self.cruising + 20) : self.closes
         if !lifted && held == nil && !picking {
             let at = SIMD2(e.target.x, e.target.z)
             let current = opened
@@ -828,6 +859,15 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             // The camera's gone with them this frame: looked through from where it's got to.
             lock.lock(); e = eye; lock.unlock()
         }
+        // A wreck shakes everything for a moment.
+        lock.lock()
+        let jolt = shake
+        shake = jolt < 0.01 ? 0 : jolt * exp(-dt * 5.5)
+        lock.unlock()
+        if jolt > 0.01 {
+            shaken += dt
+            e.target += SIMD3(sin(shaken * 71), sin(shaken * 53) * 0.6, cos(shaken * 61)) * jolt * 0.55
+        }
         place(e)
         life.step(dt, showing: shown, facing: e.yaw)
         for who in people {
@@ -899,11 +939,13 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     }
 
     /// Where the keys point: across the screen and up it, each from -1 to 1. Nothing, with a card up
-    /// or a room in hand.
-    func steer(_ way: SIMD2<Float>, running: Bool = false) {
+    /// or a room in hand. `driving`, they're keys and not a stick: on a scooter or an eBike, up goes, down
+    /// brakes, and left and right turn it (on foot it's all one).
+    func steer(_ way: SIMD2<Float>, running: Bool = false, driving: Bool = false) {
         lock.lock()
         steer = lifted || held != nil || picking ? .zero : way
         self.running = running
+        self.driving = driving
         lock.unlock()
     }
 
@@ -915,6 +957,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         walker.place(at: origin + SIMD3(step.outside.x, 0, step.outside.z), yaw: atan2(out.x, out.z), house: nil, floor: 0)
         arrive(walker)
         lock.lock()
+        // (Home on foot: whatever they were riding is left behind.)
+        if ridingNow != nil { rideOrder = .off; ridingNow = nil; beforeRide = nil }
         following = follow
         if follow {
             goal.target = walker.at + SIMD3(0, 0.8, 0)
@@ -938,6 +982,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         walker.place(at: SIMD3(p.x, HouseTown.height(at: p) ?? 0, p.y), yaw: yaw, house: nil, floor: 0)
         arrive(walker)
         lock.lock()
+        if ridingNow != nil { rideOrder = .off; ridingNow = nil; beforeRide = nil }
         following = true
         goal.target = walker.at + SIMD3(0, 0.8, 0)
         goal.distance = Self.strolling
@@ -957,16 +1002,72 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         return (walker.at, walker.yaw, walker.house, walker.floor, walker.doing)
     }
 
+    // MARK: On wheels
+
+    /// What whoever's playing is riding, if anything.
+    var riding: HouseRide.Kind? { lock.lock(); defer { lock.unlock() }; return ridingNow }
+
+    /// How fast they're going on it, in metres a second: for the tests.
+    var pace: Float { walker?.pace ?? 0 }
+
+    /// They get on a scooter or an eBike, where they stand; the camera draws back to see what's coming.
+    func ride(_ kind: HouseRide.Kind) {
+        guard walker != nil, arrived else { return }
+        // (Made here, on the main thread, as everything that's put in the town is; the renderer's puts it under them.)
+        let made = HouseRide.model(kind)
+        HouseLook.physical(made)
+        lock.lock()
+        rideOrder = .on(kind, made)
+        if ridingNow == nil, goal.distance < Self.cruising {
+            beforeRide = goal.distance
+            goal.distance = Self.cruising
+        }
+        ridingNow = kind
+        settledAt = SIMD3(repeating: .greatestFiniteMagnitude)
+        lock.unlock()
+    }
+
+    /// They get off it, and stand where it stopped: where that is and which way it's facing, for it to be left there.
+    @discardableResult
+    func hopOff() -> (at: SIMD2<Float>, yaw: Float)? {
+        guard let walker else { return nil }
+        lock.lock()
+        guard ridingNow != nil else { lock.unlock(); return nil }
+        rideOrder = .off
+        ridingNow = nil
+        unride()
+        lock.unlock()
+        return (SIMD2(walker.at.x, walker.at.z), walker.yaw)
+    }
+
+    /// Under the lock: the camera comes back in to where it was before they got on, if it's where riding put it.
+    private func unride() {
+        if let back = beforeRide, abs(goal.distance - Self.cruising) < 1 { goal.distance = back }
+        beforeRide = nil
+        settledAt = SIMD3(repeating: .greatestFiniteMagnitude)
+    }
+
+    /// Who the walkabout's stood about the town, out of doors: in the way of anything on wheels.
+    func setBystanders(_ at: [SIMD2<Float>]) {
+        lock.lock(); bystanders = at; lock.unlock()
+    }
+
     /// What the town's had built that's in the way, or can be stood on (HouseProjects.swift).
-    func setBuilt(posts: [HouseGround.Post], bridges: [HouseGround.Box], decks: [(at: SIMD2<Float>, radius: Float, high: Float)]) {
+    func setBuilt(posts: [HouseGround.Post], bridges: [HouseGround.Box], decks: [(at: SIMD2<Float>, radius: Float, high: Float)], dirt: [HouseDirt.Shape]) {
         lock.lock()
         ground.built = posts
         ground.bridges = bridges
+        ground.dirt = dirt
         self.decks = decks
         // (A bridge is a jetty: boards a little over the water.)
         platforms = HouseTown.platforms + bridges.map { ($0, HouseTownProps.pondJettyEnd.y) }
         lock.unlock()
     }
+
+    /// How far round the BMX track whoever's playing has got (the renderer's thread's), and who's told when they're
+    /// over the line: what's happened, and what they were on.
+    private var lap = HouseBMX.Lap()
+    var lapped: ((HouseBMX.Lap.Event, HouseRide.Kind?) -> Void)?
 
     /// Round places raised off the ground (the bandstand's deck), and square ones (the museum's floor, a jetty).
     private var decks: [(at: SIMD2<Float>, radius: Float, high: Float)] = []
@@ -975,13 +1076,15 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// A moment of everyone's walking, on the renderer's thread. True if the camera's going with whoever's playing.
     private func stroll(_ dt: Float, facing: Float) -> Bool {
         lock.lock()
-        let steer = self.steer, running = self.running, houses = standing, decks = self.decks, platforms = self.platforms
+        let steer = self.steer, running = self.running, driving = self.driving, houses = standing, decks = self.decks, platforms = self.platforms
         var ground = self.ground
         let others = Array(visitors.values), walker = self.walker
         let open = openNow, shown = lifeFloor
         var follow = following
         var all = targets
         let robed = self.robed
+        let order = rideOrder, bystanders = self.bystanders
+        rideOrder = nil
         lock.unlock()
         /// Indoors (or upstairs, or down) they're seen when that house is open on that floor; out of doors, always.
         func hidden(_ who: HouseWalker) -> Bool {
@@ -1009,14 +1112,41 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             }
             walker.wear(robe)
         }
-        let moved = walker.step(dt, steer: steer, running: running, facing: facing, ground: ground) { p, _, floor in
+        // On to a scooter or off it, as was asked.
+        switch order {
+        case .on(let kind, let made): walker.mount(kind, made)
+        case .off: walker.dismount()
+        case nil: break
+        }
+        // On wheels, everybody who's about is in the way as well, and each is a wreck of its own sort.
+        var hazards: [HouseRide.Hazard] = []
+        if walker.riding != nil, walker.floor == 0 {
+            hazards = ground.moving.map { HouseRide.Hazard(at: $0.at, radius: $0.radius, cause: .car) }
+            let people = bustle.afoot + bystanders + cult.about(inside: false).map(\.at)
+                + others.filter { $0.floor == 0 && $0.house == nil }.map { SIMD2($0.at.x, $0.at.z) }
+            for p in people {
+                ground.moving.append(HouseGround.Post(at: p, radius: 0.34))
+                hazards.append(HouseRide.Hazard(at: p, radius: 0.34, cause: .person))
+            }
+            hazards.append(HouseRide.Hazard(at: HouseTuttles.spot, radius: HouseTuttles.radius, cause: .tuttles))
+            // (The town's pond and its fountain are the round things it's built that are this big: HouseProjects.ground.)
+            for post in ground.built where post.radius > 1.5 { hazards.append(HouseRide.Hazard(at: post.at, radius: post.radius, cause: .water)) }
+        }
+        let rode = walker.riding
+        let moved = walker.step(dt, steer: steer, running: running, facing: facing, ground: ground, hazards: hazards, driving: driving) { p, _, floor in
             let under = Self.surface(p, floor, houses, decks, platforms)
             return (under.y, under.wet)
         }
         if moved, walker.floor == 0 {
             walker.house = Self.surface(SIMD2(walker.at.x, walker.at.z), 0, houses, decks, platforms).house
         }
+        // Round the BMX track, a lap's a lap, whatever it's done on (HouseBMX.swift).
+        if walker.floor == 0, let event = lap.step(dt, at: SIMD2(walker.at.x, walker.at.z)) {
+            let on = walker.riding
+            DispatchQueue.main.async { [weak self] in self?.lapped?(event, on) }
+        }
         walker.node.isHidden = hidden(walker)
+        hearThem(walker, rode: rode, moved: moved, running: running, under: Self.surface(SIMD2(walker.at.x, walker.at.z), walker.floor, houses, decks, platforms))
         // Doors open for whoever comes up to them and shut behind them, and whoever's playing hears their own.
         var opened = 0, shut = 0
         for (kid, b) in houses {
@@ -1031,7 +1161,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             opened += swung.opened
             shut += swung.shut
         }
-        if opened > 0 { MathAudio.shared.play("door", volume: 0.4) } else if shut > 0 { MathAudio.shared.play("door", volume: 0.18) }
+        if opened > 0 { MathAudio.shared.play("door-open", volume: 0.5) } else if shut > 0 { MathAudio.shared.play("door-shut", volume: 0.42) }
         // In the museum, what's overhead comes off so they can be seen; out again, it goes back.
         let indoors = walker.floor == 0 && HouseTown.platforms[0].box.holds(SIMD2(walker.at.x, walker.at.z))
         if indoors != inMuseum {
@@ -1073,9 +1203,12 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         if follow {
             lock.lock()
             following = true
-            goal.target = walker.at + SIMD3(0, 0.8, 0)
+            // (On wheels it looks a little ahead of them, the more the faster they're going.)
+            let ahead = SIMD3(sin(walker.yaw), 0, cos(walker.yaw)) * (walker.riding == nil ? 0 : walker.pace * 0.3)
+            goal.target = walker.at + SIMD3(0, 0.8, 0) + ahead
             // From far off (the whole street, the map) the camera comes in to walking distance.
-            if began, goal.distance > Self.strolling + 12 { goal.distance = Self.strolling }
+            let pacing = ridingNow == nil ? Self.strolling : Self.cruising
+            if began, goal.distance > pacing + 12 { goal.distance = pacing }
             lock.unlock()
         }
         // The houses open and shut for where they've got to: asked for every half metre, not every frame.
@@ -1102,9 +1235,11 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             all.append(HouseTarget(id: "cult:\(hood.member.id)", at: SIMD3(hood.at.x, 0, hood.at.y),
                                    label: "Talk to \(hood.member.name)", reach: 2.2, symbol: "bubble.left.fill"))
         }
-        // What's in reach: the nearest thing that can be used, on the floor they're on.
+        // What's in reach: the nearest thing that can be used, on the floor they're on. (On wheels, there's only getting off.)
         var best: (target: HouseTarget, gap: Float)?
-        if walker.free {
+        if let kind = walker.riding {
+            best = (HouseTarget(id: "ride:off", at: .zero, label: "Hop off the \(kind.name)", reach: 0, symbol: "figure.walk"), 0)
+        } else if walker.free {
             for target in all where target.floor == walker.floor && (walker.floor == 0 || target.house == walker.house) {
                 // (What's in the hall is the hall's: not reached through its wall, from the lawn.)
                 if target.id.hasPrefix("cultin:"), !hooded { continue }
@@ -1123,6 +1258,52 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             DispatchQueue.main.async { [weak self] in self?.inReach?(now) }
         }
         return follow
+    }
+
+    /// What whoever's playing is heard to do, this moment: their footfalls, a splash as they go in the water, the
+    /// motor of what they're riding, and the end of it.
+    private func hearThem(_ walker: HouseWalker, rode: HouseRide.Kind?, moved: Bool, running: Bool, under: (y: Float, wet: Bool, house: String?)) {
+        for event in walker.happened() {
+            switch event {
+            case .wrecked(let kind, _, let cause):
+                lock.lock()
+                ridingNow = nil
+                shake = 1
+                unride()
+                lock.unlock()
+                MathAudio.shared.play(cause == .water ? "splash" : "wreck", volume: 0.95)
+                if cause == .car { MathAudio.shared.play("ride-horn", volume: 0.5, delay: 0.5) }
+                DispatchQueue.main.async { [weak self] in self?.wrecked?(kind, cause) }
+            case .bumped:
+                MathAudio.shared.play("thud", volume: 0.4)
+            case .skidded:
+                MathAudio.shared.play("skid", volume: 0.4)
+            case .jumped:
+                MathAudio.shared.play("jump", volume: 0.3)
+            case .landed:
+                MathAudio.shared.play("thud", volume: 0.3)
+            }
+        }
+        if let kind = walker.riding {
+            // The motor whines higher the faster it goes: the eBike's is the deeper.
+            let k = min(abs(walker.pace) / kind.top, 1)
+            MathAudio.shared.setHum("ride-hum", rate: (kind == .bike ? 0.66 : 0.86) + 0.7 * k, volume: 0.04 + 0.2 * k)
+            humming = true
+        } else if humming {
+            MathAudio.shared.setHum(nil)
+            humming = false
+        }
+        // Into the water (a pool, the bay) with a splash; out of it without one.
+        if under.wet != wasWet {
+            wasWet = under.wet
+            if under.wet, rode == nil, walker.riding == nil { MathAudio.shared.play("splash", volume: 0.45) }
+        }
+        guard moved, rode == nil, walker.riding == nil, walker.doing == .standing else { return }
+        if walker.footfall(every: under.wet ? 0.7 : running ? 1.3 : 0.85) {
+            footfalls += 1
+            let hard = walker.floor != 0 || under.house != nil || HouseSounds.paved(SIMD2(walker.at.x, walker.at.z))
+            HouseSounds.step(on: under.wet ? .wet : hard ? .hard : .soft, running: running, n: footfalls)
+        }
     }
 
     /// What the button for a target shows, without where the target is.
@@ -1238,10 +1419,18 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         guard let walker, let target = within else { return nil }
         if let seat = seats[target.id] {
             walker.settle(at: seat.at, yaw: seat.yaw, doing: seat.doing)
+            switch seat.doing {
+            case .sitting: MathAudio.shared.play("sit", volume: 0.5)
+            case .bouncing(let high): MathAudio.shared.play(high > 1 ? "spring" : "jump", volume: 0.5)
+            case .swimming: MathAudio.shared.play("splash", volume: 0.6)
+            default: MathAudio.shared.play("tap", volume: 0.35)
+            }
             return nil
         }
         if let flight = flights[target.id] {
             let to = flight.to
+            // (Feet on the stairs: a few steps, one after the other.)
+            for n in 0..<4 { MathAudio.shared.play("step-\(n % 4 + 1)", volume: 0.09, delay: 0.1 + Double(n) * 0.2) }
             if flight.way.count == 2 {
                 // Up or down the flight, a step at a time. Going down, the floor below is shown first, so they're seen coming.
                 if to == 0 { walker.floor = 0; setFloor(nil) }
@@ -1262,11 +1451,18 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
 
     /// A wave, a shake of the head, a hop.
     func emote(_ which: Int) {
+        // (On wheels, any of them sounds its horn or its bell.)
+        if let kind = riding {
+            MathAudio.shared.play(kind.call, volume: 0.6)
+            return
+        }
         walker?.emote(["emote-yes", "emote-no", "jump"][min(max(which, 0), 2)])
+        if which == 2, walker?.doing == .standing { MathAudio.shared.play("jump", volume: 0.35) }
     }
 
     /// Someone playing somewhere else is here (HousePresence.swift): their figure, walked to where they are.
-    func hear(_ id: String, name: String, look: MathLook, grown: Bool, at: SIMD3<Float>, yaw: Float, house: String?, floor: Int, doing: HouseWalker.Doing) {
+    func hear(_ id: String, name: String, look: MathLook, grown: Bool, at: SIMD3<Float>, yaw: Float, house: String?, floor: Int, doing: HouseWalker.Doing,
+              riding: HouseRide.Kind? = nil) {
         lock.lock(); var who = visitors[id]; lock.unlock()
         if who == nil {
             let made = HouseWalker(look: look, height: grown ? 1.5 : 1.25, name: name)
@@ -1289,7 +1485,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             noteOut()
         }
         who?.setLook(look)
-        who?.hear(at: at, yaw: yaw, house: house, floor: floor, doing: doing)
+        who?.hear(at: at, yaw: yaw, house: house, floor: floor, doing: doing, riding: riding)
     }
 
     /// They've gone: home again, as far as the town shows.

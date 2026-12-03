@@ -123,6 +123,13 @@ final class HouseWalkabout {
     @ObservationIgnored var answering: [() -> Void] = []
     /// Things that are there for a moment: water from a can.
     @ObservationIgnored private var effects: [(prop: HouseProp, until: Date)] = []
+    /// Wheels to rent (HouseRides.swift), for as long as the town's on screen: every one there is, by its id; the
+    /// one being ridden; where each that's been ridden was left; and when another's put out for each one wrecked.
+    @ObservationIgnored private var bays: [String: HouseRide.Bay] = [:]
+    @ObservationIgnored private(set) var rented: HouseRide.Bay?
+    @ObservationIgnored private var parked: [String: (at: SIMD2<Float>, yaw: Float)] = [:]
+    @ObservationIgnored private var wrecked: [String: Date] = [:]
+    @ObservationIgnored private var wrecks = 0
     @ObservationIgnored private var telling = 0
     /// The day's finds, worked out once.
     @ObservationIgnored private var spotsFor: (key: String, spots: [HouseFinds.Spot], fish: [HouseFinds.Spot])?
@@ -161,6 +168,8 @@ final class HouseWalkabout {
         role = grown ? (mom ? "parent" : "owner") : "kid"
         home = grown ? HouseTown.parentsID : me
         stage.inReach = { [weak self] target in self?.prompt = target }
+        stage.wrecked = { [weak self] kind, cause in self?.wreck(kind, into: cause) }
+        stage.lapped = { [weak self] event, kind in self?.lap(event, on: kind) }
         if playing { stage.setPlayer(look: MathStore.shared.look, name: myName, home: home, grown: grown) }
     }
 
@@ -273,6 +282,7 @@ final class HouseWalkabout {
         projects(town, &props, &targets)
         residents(&props, &targets)
         tuttles(&props, &targets)
+        rides(&props, &targets)
         huzz.standing(&props, &targets)
         cult.standing(&props, &targets)
         for key in stage.standingHouses.sorted() {
@@ -338,6 +348,7 @@ final class HouseWalkabout {
         case "talk": talk(parts[1])
         case "walker": if let n = Int(parts[1]) { talkToWalker(n) }
         case "tuttles": talkToTuttles()
+        case "ride": if parts[1] == "off" { hopOff() } else { rent(parts[1]) }
         case "huzz": huzz.use(parts[1])
         case "cult", "cultin": cult.use(parts[1])
         case "plinth": look(parts[1])
@@ -346,6 +357,83 @@ final class HouseWalkabout {
             if let scene = HouseBustle.Scene(rawValue: parts[1]) { lookAt(scene) }
         default: break
         }
+    }
+
+    // MARK: Wheels to rent
+
+    /// The scooters and eBikes about the town, where each now is: the ones along the streets and the two outside
+    /// each of the family's houses, less the one being ridden and any that's just been wrecked.
+    private func rides(_ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
+        // (Home again with the button, or put somewhere else: what they were on stays where it started.)
+        if rented != nil, stage.riding == nil { rented = nil }
+        var all = HouseRide.town
+        for key in stage.standingHouses.sorted() {
+            if let door = stage.door(of: key) { all += HouseRide.doorstep(of: key, door: door, open: stage.open) }
+        }
+        bays = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let now = Date()
+        for bay in all where bay.id != rented?.id {
+            // One that's wrecked is gone for a while; then the company puts another out where it started.
+            if let back = wrecked[bay.id] {
+                if back > now { continue }
+                wrecked[bay.id] = nil
+            }
+            let left = parked[bay.id]
+            let spot = left?.at ?? bay.at
+            let at = SIMD3(spot.x, HouseTown.height(at: spot) ?? 0, spot.y)
+            // (Left stood up where it was got off; as it was found, as often as not on its side.)
+            let lying = left == nil && bay.lying
+            props.append(HouseProp(key: "ride:\(bay.id):\(Int(spot.x * 10)):\(Int(spot.y * 10))", model: "ride:\(bay.kind.rawValue)" + (lying ? ":lying" : ""),
+                                   at: at, yaw: left?.yaw ?? bay.yaw))
+            if playing {
+                targets.append(HouseTarget(id: "ride:\(bay.id)", at: at, label: "Rent the \(bay.kind.name) · \(HouseRide.cost) coins", reach: 1.6, symbol: bay.kind.symbol))
+            }
+        }
+    }
+
+    /// Rent the one in reach: three coins, and they're on it.
+    private func rent(_ id: String) {
+        guard stage.riding == nil, let bay = bays[id] else { return }
+        guard house.perform(.spend(coins: HouseRide.cost)) else {
+            MathAudio.shared.play("deny", volume: 0.6)
+            tell("It's \(HouseRide.cost) coins to rent the \(bay.kind.name).")
+            return
+        }
+        rented = bay
+        stage.ride(bay.kind)
+        MathAudio.shared.play("ride-unlock", volume: 0.7)
+        #if os(macOS)
+        tell("W goes, S brakes, A and D steer. E hops off, 1 \(bay.kind == .scooter ? "sounds the horn" : "rings the bell").")
+        #else
+        tell(bay.kind == .scooter ? "Off you go. Mind the trees." : "Off you go. It's quicker than it looks.")
+        #endif
+        sent()
+    }
+
+    /// Off it, and it's left where it stopped, for whoever wants it next.
+    private func hopOff() {
+        // (Got off at any speed, it's stopped with a skid.)
+        let fast = stage.pace > 3.5
+        guard let spot = stage.hopOff() else { return }
+        if fast { MathAudio.shared.play("skid", volume: 0.5) }
+        // (Beside them, not under them.)
+        let aside = SIMD2(cos(spot.yaw), -sin(spot.yaw)) * Float(0.55)
+        if let bay = rented { parked[bay.id] = (spot.at + aside, spot.yaw) }
+        rented = nil
+        MathAudio.shared.play("ride-lock", volume: 0.6)
+        refresh()
+    }
+
+    /// They've ridden it into something: it's gone, and another's put out where it started in a little while.
+    private func wreck(_ kind: HouseRide.Kind, into cause: HouseRide.Cause) {
+        if let bay = rented {
+            parked[bay.id] = nil
+            wrecked[bay.id] = Date().addingTimeInterval(HouseRide.replaced)
+        }
+        rented = nil
+        tell(HouseRide.line(kind, into: cause, n: wrecks))
+        wrecks += 1
+        refresh()
     }
 
     // MARK: Treats and waterings
@@ -442,7 +530,7 @@ final class HouseWalkabout {
         func splash() {
             guard let at else { return }
             effects.append((HouseProp(key: "fx:water:\(key):\(n):\(Date().timeIntervalSince1970)", model: "watering", at: SIMD3(at.x, 0.25, at.y), pops: true), Date().addingTimeInterval(1.3)))
-            MathAudio.shared.play("slide", volume: 0.35)
+            MathAudio.shared.play("pour", volume: 0.5)
         }
         guard key == home, mine(n) else {
             // Somebody else's: a day's water from a friend, and it'll come up gold.
@@ -461,19 +549,21 @@ final class HouseWalkabout {
         let more = waterings(key, plot, since: plant.planted, town)
         if HouseGarden.over(plant, today: today) {
             house.perform(.harvest(plot: plot, coins: 0, day: today))
-            MathAudio.shared.play("tap", volume: 0.5)
+            MathAudio.shared.play("dig", volume: 0.55)
             tell("Cleared. The plot's ready for something new.")
         } else if HouseGarden.stage(plant, today: today, also: more.days) >= 3 {
             let gold = HouseGarden.gold(plant, also: more.friends)
             if kind.flower {
                 house.perform(.harvest(plot: plot, coins: 0, day: today))
                 house.perform(.pocket(what: "bouquet", by: 1))
-                MathAudio.shared.play("equip", volume: 0.6)
+                MathAudio.shared.play("grass-2", volume: 0.5)
+                MathAudio.shared.play("equip", volume: 0.5, delay: 0.12)
                 tell("A bunch of \(gold ? "golden " : "")\(kind.name), to leave at somebody's door.")
             } else {
                 let coins = HouseGarden.pays(plant, also: more.friends)
                 house.perform(.harvest(plot: plot, coins: coins, day: today))
-                MathAudio.shared.play("buy", volume: 0.7)
+                MathAudio.shared.play("grass-1", volume: 0.5)
+                MathAudio.shared.play("buy", volume: 0.7, delay: 0.12)
                 tell(gold ? "A prize \(kind.name == "pumpkin" ? "pumpkin" : "crop of \(kind.name)"): \(coins) coins." : "Picked: \(coins) coins.")
             }
         } else {
@@ -496,7 +586,8 @@ final class HouseWalkabout {
             MathAudio.shared.play("deny", volume: 0.6)
             return false
         }
-        MathAudio.shared.play("equip", volume: 0.6)
+        MathAudio.shared.play("dig", volume: 0.55)
+        MathAudio.shared.play("equip", volume: 0.5, delay: 0.2)
         tell("Planted. Water it tomorrow, and the day after.")
         sheet = nil
         sent()
@@ -562,7 +653,8 @@ final class HouseWalkabout {
             let kind = HouseGarden.kinds[rng.int(HouseGarden.kinds.count)]
             guard house.perform(.mark(key: spot.key(today))) else { return }
             house.perform(.pocket(what: "seed:\(kind.id)", by: 1))
-            MathAudio.shared.play("equip", volume: 0.6)
+            MathAudio.shared.play("paper", volume: 0.55)
+            MathAudio.shared.play("equip", volume: 0.5, delay: 0.15)
             tell("A packet of seeds: \(kind.name). Plant them by your front path.")
             sent()
             return
@@ -570,7 +662,14 @@ final class HouseWalkabout {
         guard let kind = HouseFinds.kind(spot.kind) else { return }
         let first = (house.state.found[kind.id] ?? 0) == 0
         guard house.perform(.find(kind: kind.id, key: spot.key(today))) else { return }
-        MathAudio.shared.play(first ? "goal" : "equip", volume: 0.6)
+        // How it was got: dug up, fished out, netted, or picked up off the grass or the sand.
+        switch spot.sort {
+        case .dig: MathAudio.shared.play("dig", volume: 0.6)
+        case .fish: MathAudio.shared.play("plop", volume: 0.6)
+        case .bug: MathAudio.shared.play("throw", volume: 0.45)
+        case .ground, .beach: MathAudio.shared.play("grass-3", volume: 0.45)
+        }
+        MathAudio.shared.play(first ? "goal" : "equip", volume: 0.6, delay: 0.22)
         if first {
             said = Said(who: "New find: \(kind.name)", text: kind.blurb, symbol: "sparkles", footnote: "It's in your book, and in your pockets to give somebody.")
             // A prize for every few kinds found.
@@ -669,7 +768,9 @@ final class HouseWalkabout {
         guard let event = town.events.first(where: { $0.id == id }) else { return }
         let from = name(of: event.from).capitalizedFirst
         let key = "got:\(id)"
-        MathAudio.shared.play("goal", volume: 0.6)
+        // (Paper, either way: an envelope, or the wrapping coming off.)
+        MathAudio.shared.play("paper", volume: 0.6)
+        MathAudio.shared.play("goal", volume: 0.55, delay: 0.2)
         if event.kind == "note" {
             house.perform(.receive(item: nil, key: key))
             said = Said(who: "A note from \(from)", text: event.data.text ?? "It's blank. Mysterious.", symbol: "envelope.open.fill")
@@ -698,7 +799,8 @@ final class HouseWalkabout {
     private func shoo(_ id: String) {
         guard let event = town.events.first(where: { $0.id == id }) else { return }
         house.perform(.receive(item: nil, key: "got:\(id)"))
-        MathAudio.shared.play("equip", volume: 0.6)
+        MathAudio.shared.play("throw", volume: 0.5)
+        MathAudio.shared.play("equip", volume: 0.5, delay: 0.15)
         tell("Off they go. \(name(of: event.from).capitalizedFirst) will be pleased with that.")
         sent()
     }
@@ -748,6 +850,7 @@ final class HouseWalkabout {
         let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(110))
         guard !text.isEmpty else { return }
         house.post("note", to: key, data: .init(text: text))
+        MathAudio.shared.play("paper", volume: 0.55)
         left("A note", at: key)
     }
 
@@ -859,14 +962,49 @@ final class HouseWalkabout {
                     props.append(HouseProp(key: "sign:\(project.id):later", model: "sign|\(project.name)|Back in December", at: sign))
                 }
             } else {
-                props.append(HouseProp(key: "site:\(project.id)", model: "site", at: at))
+                if project.site { props.append(HouseProp(key: "site:\(project.id)", model: "site", at: at)) }
                 props.append(HouseProp(key: "sign:\(project.id):\(have)", model: "sign|\(project.name)|\(have.formatted()) of \(project.cost.formatted())", at: sign))
                 targets.append(HouseTarget(id: "sign:\(project.id)", at: sign, label: "Chip in to \(project.name.lowercased())", reach: 1.9, symbol: "hammer.fill"))
             }
         }
+        // The BMX track: the two bumps it comes with (until there are rollers in their place), and a board by its gate.
+        if !built.contains("bmx-rollers") { props.append(HouseProp(key: "bmx:bumps", model: "bmx:bumps", at: .zero)) }
+        let bought = HouseBMX.projects.filter { built.contains($0.id) }.count
+        let words = built.contains("bmx-clock") && bestLap != nil ? "Best lap: \(HouseBMX.time(Float(bestLap ?? 0)))"
+            : bought == HouseBMX.projects.count ? "All built" : bought == 0 ? "More to come" : "\(bought) of \(HouseBMX.projects.count) built"
+        let gate = HouseBMX.trail[HouseBMX.trail.count - 1] + SIMD2(-3.1, -1.5)
+        props.append(HouseProp(key: "sign:bmx:\(words)", model: "sign|BMX Track|\(words)", at: SIMD3(gate.x, 0, gate.y)))
         let ground = HouseProjects.ground(built: built)
         // (And the Order's door and gate, shut to anybody they're shut to; and its net, once the pool's a court.)
-        stage.setBuilt(posts: ground.posts + cult.locks, bridges: ground.bridges, decks: ground.decks)
+        stage.setBuilt(posts: ground.posts + cult.locks, bridges: ground.bridges, decks: ground.decks, dirt: ground.dirt)
+    }
+
+    // MARK: Laps of the BMX track
+
+    /// Whoever's playing's best lap, in seconds, as this phone or Mac remembers it.
+    private(set) var bestLap: Double? {
+        get { UserDefaults.standard.object(forKey: "tuttles.bmx.best.\(me)") as? Double }
+        set { UserDefaults.standard.set(newValue, forKey: "tuttles.bmx.best.\(me)") }
+    }
+
+    /// They've crossed the line: the clock's started, or it's a lap. (Nothing, until there's a clock.)
+    func lap(_ event: HouseBMX.Lap.Event, on kind: HouseRide.Kind?) {
+        guard let clock = HouseProjects.project("bmx-clock"), (town.projects[clock.id] ?? 0) >= clock.cost else { return }
+        switch event {
+        case .began:
+            MathAudio.shared.play("tap", volume: 0.4)
+        case .lapped(let seconds):
+            let how = "A lap \(kind.map { "on the \($0.name)" } ?? "on foot"): \(HouseBMX.time(seconds))."
+            if let best = bestLap, Double(seconds) >= best {
+                MathAudio.shared.play("tap", volume: 0.5)
+                tell("\(how) Your best is \(HouseBMX.time(Float(best))).")
+            } else {
+                bestLap = Double(seconds)
+                MathAudio.shared.play("goal", volume: 0.7)
+                tell("\(how) Your best yet.")
+                refresh()
+            }
+        }
     }
 
     /// How a project stands: what it's had, and who's put in what lately.
@@ -900,6 +1038,8 @@ final class HouseWalkabout {
     // MARK: The neighbours
 
     private func residents(_ props: inout [HouseProp], _ targets: inout [HouseTarget]) {
+        // (They're in the way of anybody on wheels: HouseRides.swift.)
+        stage.setBystanders(HouseNeighbours.residents.compactMap { HouseNeighbours.spot(of: $0) })
         for resident in HouseNeighbours.residents {
             guard let spot = HouseNeighbours.spot(of: resident) else { continue }
             let at = SIMD3(spot.x, HouseTown.height(at: spot) ?? 0, spot.y)
