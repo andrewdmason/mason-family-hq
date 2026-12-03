@@ -267,6 +267,9 @@ final class HouseWalker {
     private var mount: SCNNode?
     private var wheels: [SCNNode] = []
     private var lean: Float = 0
+    /// Driven by the keys: how far over the bars are held, and whether the brake's on.
+    private var hand: Float = 0
+    private var braking = false
     /// Lying where a wreck left them for this much longer, and still sliding this fast.
     private var dazed: Float = 0
     private var flung = SIMD2<Float>(0, 0)
@@ -377,11 +380,12 @@ final class HouseWalker {
     }
 
     /// A moment of their walking: `steer` is where the keys point, across and up the screen; `facing`,
-    /// where the camera looks from. `surface` says how high the ground is where they stand, and what's there
-    /// (a pool to swim in). True if they've moved.
+    /// where the camera looks from. `driving`, what they're riding is driven as a car is: up the screen goes,
+    /// down it brakes, and across it turns the bars, whichever way the screen's looking. `surface` says how
+    /// high the ground is where they stand, and what's there (a pool to swim in). True if they've moved.
     @discardableResult
     func step(_ dt: Float, steer: SIMD2<Float>, running: Bool, facing: Float, ground: HouseGround, hazards: [HouseRide.Hazard] = [],
-              surface: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
+              driving: Bool = false, surface: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
         figure.update(dt)
         clock += dt
         // Flat on their back after a wreck, sliding to a stop; then up again.
@@ -400,7 +404,7 @@ final class HouseWalker {
             apply()
             return simd_distance(was, at) > 0.0005
         }
-        if let riding { return roll(riding, dt, steer: steer, facing: facing, ground: ground, hazards: hazards, surface: surface) }
+        if let riding { return roll(riding, dt, steer: steer, driving: driving, facing: facing, ground: ground, hazards: hazards, surface: surface) }
         // On a way of their own.
         if !route.isEmpty {
             var left = Self.walk * dt
@@ -497,6 +501,8 @@ final class HouseWalker {
         riding = kind
         pace = 0
         lean = 0
+        hand = 0
+        braking = false
         node.addChildNode(made)
         mount = made
         wheels = made.childNodes(passingTest: { n, _ in n.name == "wheel" })
@@ -536,13 +542,41 @@ final class HouseWalker {
         return events
     }
 
-    /// A moment of riding. It's pointed with the same keys as walking, but comes round in a curve and not on the
-    /// spot, gathers speed, and coasts when it's let go. Into anything at speed and it's a wreck.
-    private func roll(_ kind: HouseRide.Kind, _ dt: Float, steer: SIMD2<Float>, facing: Float, ground: HouseGround, hazards: [HouseRide.Hazard],
-                      surface: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
+    /// A moment of riding. By a stick it's pointed as walking is, but comes round in a curve and not on the spot;
+    /// by the keys (`driving`) it's driven: one to go, one to brake, two to turn the bars. Either way it gathers
+    /// speed, and coasts when it's let go. Into anything at speed and it's a wreck.
+    private func roll(_ kind: HouseRide.Kind, _ dt: Float, steer: SIMD2<Float>, driving: Bool, facing: Float, ground: HouseGround,
+                      hazards: [HouseRide.Hazard], surface: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
         let push = min(simd_length(steer), 1)
-        var want: Float = 0, turning: Float = 0
-        if push > 0.05 {
+        var want: Float = 0, turning: Float = 0, stopping = false
+        if driving {
+            // By the keys it's driven: up goes, down brakes, across turns the bars. (Two keys at once are each
+            // short of the whole way, so they're made up.)
+            let gas = min(max(steer.y * 1.5, -1), 1), bars = min(max(steer.x * 1.5, -1), 1)
+            hand += (bars - hand) * (1 - exp(-dt * 9))
+            if abs(hand) < 0.01, bars == 0 { hand = 0 }
+            // Flat out it takes a wide corner, slowly a tight one; stood still, it can be shuffled round.
+            let quick = min(abs(pace) / kind.top, 1)
+            let rate = kind.turn * (1.05 - 0.45 * quick) * (0.45 + 0.55 * min(abs(pace) / 2, 1))
+            // (To the right is the lesser yaw; and backing up, the bars turn it the other way.)
+            let turn = -hand * rate * dt * (pace < -0.05 ? -1 : 1)
+            yaw += turn
+            turning = dt > 0 ? turn / dt : 0
+            if gas > 0.05 {
+                want = kind.top * gas * (1 - 0.18 * abs(hand))
+            } else if gas < -0.05 {
+                if pace > 0.3 {
+                    // The brake: hard on at speed, it's heard.
+                    if !braking, pace > 5 { events.append(.skidded) }
+                    pace = max(0, pace + gas * HouseRide.brake * dt)
+                    stopping = true
+                } else {
+                    // Stopped, and still held: it backs up, at a walk.
+                    want = gas * HouseRide.backing
+                }
+            }
+            braking = gas < -0.05
+        } else if push > 0.05 {
             let away = SIMD2(-sin(facing), -cos(facing)), right = SIMD2(cos(facing), -sin(facing))
             let heading = simd_normalize(right * steer.x + away * steer.y)
             var off = (atan2(heading.x, heading.y) - yaw).truncatingRemainder(dividingBy: 2 * .pi)
@@ -556,22 +590,25 @@ final class HouseWalker {
             // (Pointed across the way it's going, it eases off until it's come round.)
             want = kind.top * push * (0.45 + 0.55 * max(0, cos(off - turn)))
         }
-        if want > pace {
+        if stopping {
+            // (The brake's seen to it.)
+        } else if want > pace {
             pace += (want - pace) * (1 - exp(-dt * kind.pull))
         } else {
             // Let go, it coasts; and rolls to a stop in the end.
             pace += (want - pace) * (1 - exp(-dt * 1.1))
             pace = max(want, pace - 1.2 * dt)
         }
-        if pace < 0.05, want == 0 { pace = 0 }
-        let dir = SIMD2(sin(yaw), cos(yaw))
+        if abs(pace) < 0.05, want == 0 { pace = 0 }
+        // (Backing up, `pace` is less than nothing, and it goes the way it isn't pointing.)
+        let dir = SIMD2(sin(yaw), cos(yaw)), way = pace < 0 ? -dir : dir
         var here = SIMD2(at.x, at.z)
         let was = at
-        var left = pace * dt, gone: Float = 0
+        var left = abs(pace) * dt, gone: Float = 0
         while left > 0 {
             let stride = min(left, 0.1)
             left -= stride
-            let goal = here + dir * stride
+            let goal = here + way * stride
             // Water ahead: slowly, it stops at the edge; at any speed, in it goes.
             if surface(goal, house, floor).wet {
                 if pace > 2 { return wreck(kind, at: here, dir: dir, into: .water) }
@@ -579,7 +616,7 @@ final class HouseWalker {
                 break
             }
             let next = ground.settle(goal, from: here, house: house, floor: floor)
-            let made = simd_dot(next - here, dir), blocked = 1 - made / stride
+            let made = simd_dot(next - here, way), blocked = 1 - made / stride
             if blocked > 0.5 {
                 // The edge of the town, or the foot of the hill: there's no further that way, and no harm done.
                 let high = HouseTown.height(at: goal), now = HouseTown.height(at: here) ?? 0
@@ -588,7 +625,7 @@ final class HouseWalker {
                     let hit = hazards.first { simd_distance($0.at, goal) < $0.radius + HouseGround.reach + 0.3 }
                     return wreck(kind, at: here, dir: dir, into: hit?.cause ?? .solid)
                 }
-                if pace > 1.2 { events.append(.bumped) }
+                if abs(pace) > 1.2 { events.append(.bumped) }
                 pace = 0
                 break
             }
@@ -601,7 +638,7 @@ final class HouseWalker {
         // Leant into the turn, the more the faster; the wheels go round.
         let over = min(max(-turning * pace * 0.024, -0.42), 0.42)
         lean += (over - lean) * (1 - exp(-dt * 9))
-        for wheel in wheels { wheel.simdEulerAngles.x += gone / kind.wheel }
+        for wheel in wheels { wheel.simdEulerAngles.x += (pace < 0 ? -gone : gone) / kind.wheel }
         if kind == .scooter { figure.node.simdPosition.y = kind.lift }
         apply()
         return simd_distance(was, at) > 0.0005

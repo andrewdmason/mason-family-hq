@@ -151,6 +151,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// The camera's going with them. A drag lets go of it; any step takes it back.
     private(set) var following = false
     private var steer = SIMD2<Float>(0, 0)
+    /// Whether it's the keys that steer, which drive what's ridden as a car's driven.
+    private var driving = false
     private var running = false
     private var ground = HouseGround()
     /// The houses as they stand, for the renderer's thread to ask what's underfoot.
@@ -936,11 +938,13 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     }
 
     /// Where the keys point: across the screen and up it, each from -1 to 1. Nothing, with a card up
-    /// or a room in hand.
-    func steer(_ way: SIMD2<Float>, running: Bool = false) {
+    /// or a room in hand. `driving`, they're keys and not a stick: on a scooter or an eBike, up goes, down
+    /// brakes, and left and right turn it (on foot it's all one).
+    func steer(_ way: SIMD2<Float>, running: Bool = false, driving: Bool = false) {
         lock.lock()
         steer = lifted || held != nil || picking ? .zero : way
         self.running = running
+        self.driving = driving
         lock.unlock()
     }
 
@@ -1064,7 +1068,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// A moment of everyone's walking, on the renderer's thread. True if the camera's going with whoever's playing.
     private func stroll(_ dt: Float, facing: Float) -> Bool {
         lock.lock()
-        let steer = self.steer, running = self.running, houses = standing, decks = self.decks, platforms = self.platforms
+        let steer = self.steer, running = self.running, driving = self.driving, houses = standing, decks = self.decks, platforms = self.platforms
         var ground = self.ground
         let others = Array(visitors.values), walker = self.walker
         let open = openNow, shown = lifeFloor
@@ -1121,7 +1125,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             for post in ground.built where post.radius > 1.5 { hazards.append(HouseRide.Hazard(at: post.at, radius: post.radius, cause: .water)) }
         }
         let rode = walker.riding
-        let moved = walker.step(dt, steer: steer, running: running, facing: facing, ground: ground, hazards: hazards) { p, _, floor in
+        let moved = walker.step(dt, steer: steer, running: running, facing: facing, ground: ground, hazards: hazards, driving: driving) { p, _, floor in
             let under = Self.surface(p, floor, houses, decks, platforms)
             return (under.y, under.wet)
         }
@@ -1250,11 +1254,13 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
                 DispatchQueue.main.async { [weak self] in self?.wrecked?(kind, cause) }
             case .bumped:
                 MathAudio.shared.play("thud", volume: 0.4)
+            case .skidded:
+                MathAudio.shared.play("skid", volume: 0.4)
             }
         }
         if let kind = walker.riding {
             // The motor whines higher the faster it goes: the eBike's is the deeper.
-            let k = min(walker.pace / kind.top, 1)
+            let k = min(abs(walker.pace) / kind.top, 1)
             MathAudio.shared.setHum("ride-hum", rate: (kind == .bike ? 0.66 : 0.86) + 0.7 * k, volume: 0.04 + 0.2 * k)
             humming = true
         } else if humming {
@@ -1398,7 +1404,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         if let flight = flights[target.id] {
             let to = flight.to
             // (Feet on the stairs: a few steps, one after the other.)
-            for n in 0..<4 { MathAudio.shared.play("step-\(n % 4 + 1)", volume: 0.2, delay: 0.1 + Double(n) * 0.2) }
+            for n in 0..<4 { MathAudio.shared.play("step-\(n % 4 + 1)", volume: 0.09, delay: 0.1 + Double(n) * 0.2) }
             if flight.way.count == 2 {
                 // Up or down the flight, a step at a time. Going down, the floor below is shown first, so they're seen coming.
                 if to == 0 { walker.floor = 0; setFloor(nil) }

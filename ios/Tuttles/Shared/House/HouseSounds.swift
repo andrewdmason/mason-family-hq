@@ -31,9 +31,9 @@ enum HouseSounds {
     /// One footfall. `n` counts them, so no two running are the same.
     static func step(on footing: Footing, running: Bool, n: Int) {
         switch footing {
-        case .hard: MathAudio.shared.play("step-\(n % 4 + 1)", volume: running ? 0.2 : 0.14)
-        case .soft: MathAudio.shared.play("grass-\(n % 3 + 1)", volume: running ? 0.3 : 0.22)
-        case .wet: MathAudio.shared.play("plop", volume: 0.16)
+        case .hard: MathAudio.shared.play("step-\(n % 4 + 1)", volume: running ? 0.09 : 0.06)
+        case .soft: MathAudio.shared.play("grass-\(n % 3 + 1)", volume: running ? 0.13 : 0.09)
+        case .wet: MathAudio.shared.play("plop", volume: 0.08)
         }
     }
 }

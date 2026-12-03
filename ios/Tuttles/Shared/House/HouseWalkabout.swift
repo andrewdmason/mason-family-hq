@@ -400,7 +400,7 @@ final class HouseWalkabout {
         stage.ride(bay.kind)
         MathAudio.shared.play("ride-unlock", volume: 0.7)
         #if os(macOS)
-        tell(bay.kind == .scooter ? "Off you go: E hops off, 1 sounds the horn. Mind the trees." : "Off you go: E hops off, 1 rings the bell. It's quicker than it looks.")
+        tell("W goes, S brakes, A and D steer. E hops off, 1 \(bay.kind == .scooter ? "sounds the horn" : "rings the bell").")
         #else
         tell(bay.kind == .scooter ? "Off you go. Mind the trees." : "Off you go. It's quicker than it looks.")
         #endif

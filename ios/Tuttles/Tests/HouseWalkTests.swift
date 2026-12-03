@@ -1234,6 +1234,80 @@ final class HouseWalkTests: XCTestCase {
         XCTAssertTrue(stage.usable.contains { $0.id == "ride:avalon-66" })
     }
 
+    func testByTheKeysWhatsRiddenIsDrivenAsACarIs() throws {
+        let me = open()
+        let stage = stage(me, mine: HouseStore.shared.state)
+        let walkabout = HouseWalkabout(stage: stage)
+        walkabout.begin(playing: true, grown: false)
+        func here() throws -> SIMD2<Float> {
+            let at = try XCTUnwrap(stage.whereabouts).at
+            return SIMD2(at.x, at.z)
+        }
+        func hold(_ way: SIMD2<Float>, _ seconds: Float) {
+            stage.steer(way, driving: true)
+            for _ in 0..<Int(seconds * 60) { stage.tick(1.0 / 60) }
+        }
+        // On Avalon, pointing east. W alone: straight on the way it's pointing, whichever way the screen looks.
+        let start = SIMD2<Float>(26, HouseTown.avalon(26))
+        stage.warp(to: start, yaw: .pi / 2)
+        stage.ride(.scooter)
+        hold(SIMD2(0, 1), 1.5)
+        let ahead = try here()
+        XCTAssertGreaterThan(ahead.x - start.x, 6)
+        XCTAssertEqual(ahead.y, start.y, accuracy: 0.6)
+        XCTAssertEqual(try XCTUnwrap(stage.whereabouts).yaw, .pi / 2, accuracy: 0.01)
+        XCTAssertGreaterThan(stage.pace, 7)
+        // S is the brake: a great deal quicker than letting go, and stopped inside a second.
+        let fast = stage.pace
+        hold(SIMD2(0, -1), 0.25)
+        XCTAssertLessThan(stage.pace, fast - 3)
+        XCTAssertGreaterThan(stage.pace, 0)
+        hold(SIMD2(0, -1), 0.6)
+        XCTAssertLessThanOrEqual(stage.pace, 0)
+        XCTAssertEqual(stage.riding, .scooter)
+        // Held on after, it backs up at a walk, the way it isn't pointing.
+        let stopped = try here()
+        hold(SIMD2(0, -1), 2)
+        XCTAssertEqual(stage.pace, -HouseRide.backing, accuracy: 0.3)
+        XCTAssertLessThan(try here().x, stopped.x - 1.5)
+        XCTAssertEqual(try XCTUnwrap(stage.whereabouts).yaw, .pi / 2, accuracy: 0.01)
+        hold(.zero, 2)
+        XCTAssertEqual(stage.pace, 0)
+        // D, stood still: it's shuffled round to the right where it stands (south, from east).
+        let stood = try here()
+        hold(SIMD2(1, 0), 0.6)
+        XCTAssertLessThan(simd_distance(try here(), stood), 0.05)
+        let turned = try XCTUnwrap(stage.whereabouts).yaw
+        XCTAssertLessThan(turned, .pi / 2 - 0.3)
+        // W and A together: off it goes, coming round to the left.
+        hold(SIMD2(-1, 1) / Float(2).squareRoot(), 0.5)
+        XCTAssertGreaterThan(stage.pace, 2)
+        XCTAssertGreaterThan(try XCTUnwrap(stage.whereabouts).yaw, turned + 0.3)
+        // Flat out it takes a wider corner than it does slowly.
+        func corner(at speed: Float) throws -> Float {
+            stage.warp(to: start, yaw: .pi / 2)
+            stage.ride(.bike)
+            hold(SIMD2(0, 1), speed)
+            let from = try XCTUnwrap(stage.whereabouts).yaw, pace = stage.pace
+            hold(SIMD2(-1, 1) / Float(2).squareRoot(), 0.3)
+            return pace / max((try XCTUnwrap(stage.whereabouts).yaw - from) / 0.3, 0.01)
+        }
+        XCTAssertGreaterThan(try corner(at: 1.6), try corner(at: 0.4) * 1.5)
+        // A stick is as it was: pushed a way, it's that way they go. And so are the keys, on foot.
+        stage.warp(to: start, yaw: .pi / 2)
+        stage.ride(.scooter)
+        let look = stage.looking.yaw
+        let south = SIMD2(simd_dot(SIMD2(0, 1), SIMD2(cos(look), -sin(look))), simd_dot(SIMD2(0, 1), SIMD2(-sin(look), -cos(look))))
+        stage.steer(south)
+        for _ in 0..<60 { stage.tick(1.0 / 60) }
+        XCTAssertEqual(try XCTUnwrap(stage.whereabouts).yaw, 0, accuracy: 0.2)
+        stage.warp(to: start, yaw: .pi / 2)
+        XCTAssertNil(stage.riding)
+        hold(south, 1)
+        XCTAssertGreaterThan(try here().y - start.y, HouseWalker.walk * 0.6)
+        stage.steer(.zero)
+    }
+
     func testFootfallsGoByWhatsUnderfoot() {
         // Paved: the middle of Avalon, the turning circle, the streets round the outside, Bay Rd's turning place.
         XCTAssertTrue(HouseSounds.paved(SIMD2(40, HouseTown.avalon(40))))

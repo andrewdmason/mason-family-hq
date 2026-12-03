@@ -45,6 +45,8 @@ enum HouseRide {
     static let cost = 3
     /// Into something any faster than this and it's a wreck; slower, it's a bump.
     static let wreckAt: Float = 4.2
+    /// How hard the brake stops it, in metres a second each second; and how fast it backs up, with the brake held on after.
+    static let brake: Float = 16, backing: Float = 1.6
     /// How long whoever was on it lies there afterwards.
     static let dazed: Float = 2.8
     /// How long before another's put out where a wrecked one started.
@@ -58,6 +60,8 @@ enum HouseRide {
         case wrecked(Kind, at: SIMD2<Float>, into: Cause)
         /// Stopped dead by something, too slowly to come to any harm.
         case bumped
+        /// The brake's gone on hard, at speed.
+        case skidded
     }
 
     /// Something that's a wreck of its own sort to ride into: a car, somebody out walking.

@@ -28,7 +28,8 @@ private final class HouseHeldKeys {
     }
 }
 
-/// Walking by the keys, while the town's on screen: W A S D or the arrows steer (Shift runs), E or Space
+/// Walking by the keys, while the town's on screen: W A S D or the arrows steer (Shift runs; on a scooter or
+/// an eBike W goes, S brakes, and A and D turn it), E or Space
 /// uses what's in reach, and 1, 2 and 3 wave, shake a head and hop (or, with replies waiting on the card,
 /// pick one). A key typed into a text field, or with ⌘ held, or while a sheet's up, is left alone.
 private struct HouseWalkKeys: ViewModifier {
@@ -58,17 +59,17 @@ private struct HouseWalkKeys: ViewModifier {
                         switch event.type {
                         case .flagsChanged:
                             keys.shift = event.modifierFlags.contains(.shift)
-                            stage.steer(keys.way, running: keys.shift)
+                            stage.steer(keys.way, running: keys.shift, driving: true)
                             return event
                         case .keyUp:
                             guard HouseHeldKeys.steering.contains(event.keyCode) else { return event }
                             keys.down.remove(event.keyCode)
-                            stage.steer(keys.way, running: keys.shift)
+                            stage.steer(keys.way, running: keys.shift, driving: true)
                             return nil
                         default:
                             if HouseHeldKeys.steering.contains(event.keyCode) {
                                 keys.down.insert(event.keyCode)
-                                stage.steer(keys.way, running: keys.shift)
+                                stage.steer(keys.way, running: keys.shift, driving: true)
                                 return nil
                             }
                             guard !event.isARepeat else { return [14, 49, 18, 19, 20].contains(event.keyCode) ? nil : event }
