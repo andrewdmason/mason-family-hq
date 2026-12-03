@@ -37,6 +37,8 @@ final class HouseWalkabout {
         case huzz(String)
         /// Their book of who's who out there, and how things stand with each.
         case hearts
+        /// How they stand with the Order of the Hum (CultViews.swift).
+        case order
 
         var id: String {
             switch self {
@@ -46,6 +48,7 @@ final class HouseWalkabout {
             case .book: "book"
             case .huzz(let who): "huzz:\(who)"
             case .hearts: "hearts"
+            case .order: "order"
             }
         }
     }
@@ -90,7 +93,11 @@ final class HouseWalkabout {
     var prompt: HouseTarget?
     var said: Said? {
         // (Whoever was stopped in the street for a chat goes on their way once it's over.)
-        didSet { if said == nil, holding != nil { holding = nil; stage.bustle.hold(nil) } }
+        didSet {
+            guard said == nil else { return }
+            if holding != nil { holding = nil; stage.bustle.hold(nil) }
+            stage.cult.hold(nil)
+        }
     }
     /// One of the people out walking, stood still for a chat (HouseChats.swift).
     @ObservationIgnored var holding: Int?
@@ -127,6 +134,8 @@ final class HouseWalkabout {
 
     /// The Huzz House, out on the bay: who's there, how things stand with each of them, and what's said (HuzzWalk.swift).
     @ObservationIgnored private(set) lazy var huzz = HuzzDesk(self)
+    /// And everything to do with the Order of the Hum, up at the big place (CultWalk.swift).
+    @ObservationIgnored private(set) lazy var cult = CultDesk(self)
     /// Told when a house has to be shown again: somebody's moved in to one, or out.
     @ObservationIgnored var reshow: (() -> Void)?
 
@@ -263,6 +272,7 @@ final class HouseWalkabout {
         residents(&props, &targets)
         tuttles(&props, &targets)
         huzz.standing(&props, &targets)
+        cult.standing(&props, &targets)
         for key in stage.standingHouses.sorted() {
             doorstep(key, town, today, &props, &targets)
             garden(key, town, today, &props, &targets)
@@ -327,6 +337,7 @@ final class HouseWalkabout {
         case "walker": if let n = Int(parts[1]) { talkToWalker(n) }
         case "tuttles": talkToTuttles()
         case "huzz": huzz.use(parts[1])
+        case "cult", "cultin": cult.use(parts[1])
         case "plinth": look(parts[1])
         case "pet": pet(parts[1])
         case "odd":
@@ -852,7 +863,8 @@ final class HouseWalkabout {
             }
         }
         let ground = HouseProjects.ground(built: built)
-        stage.setBuilt(posts: ground.posts, bridges: ground.bridges, decks: ground.decks)
+        // (And the Order's door and gate, shut to anybody they're shut to.)
+        stage.setBuilt(posts: ground.posts + cult.locks, bridges: ground.bridges, decks: ground.decks)
     }
 
     /// How a project stands: what it's had, and who's put in what lately.
@@ -922,7 +934,8 @@ final class HouseWalkabout {
         // Close to him, the town's music gives way to his; it comes back a little further off.
         if let near = stage.whereabouts?.at {
             let far = simd_distance(SIMD2(near.x, near.z), spot)
-            if far < HouseTuttles.dreadIn { HouseMusic.shared.dread(true) } else if far > HouseTuttles.dreadOut { HouseMusic.shared.dread(false) }
+            // (The Order's hall has the same music, for as long as they're in it.)
+            if far < HouseTuttles.dreadIn { HouseMusic.shared.dread(true) } else if far > HouseTuttles.dreadOut, !cult.dark { HouseMusic.shared.dread(false) }
         }
     }
 
@@ -940,7 +953,9 @@ final class HouseWalkabout {
     }
 
     /// Talk to Tuttles: the next beat of today's crisis, or once it's played out, his muttering about it.
-    private func talkToTuttles() {
+    private func talkToTuttles(crisis: Bool = false) {
+        // (Unless it's the Order's business he's to hear about: its pamphlet, or its Spanner. CultWalk.swift.)
+        if !crisis, cult.tuttles(crisis: { [weak self] in self?.talkToTuttles(crisis: true) }) { return }
         let today = MathStore.day()
         tuttlesChat.today(today)
         let drama = HouseTuttles.drama(on: today)
@@ -976,6 +991,8 @@ final class HouseWalkabout {
     }
 
     /// He gives a lurch as he speaks: up, and a judder on the way down.
+    func shudder() { tuttlesShudder() }
+
     private func tuttlesShudder() {
         guard let body = stage.prop("tuttles")?.childNode(withName: "body", recursively: false) else { return }
         let lurch = SCNAction.sequence([

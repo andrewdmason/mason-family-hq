@@ -461,6 +461,7 @@ struct HouseHomeView: View {
                     // (With a card up the purse is on the card.)
                     #if os(macOS)
                     if !grown { ToolbarItem(placement: .tuttlesTrailing) { heartsButton } }
+                    if walkabout.cult.begun { ToolbarItem(placement: .tuttlesTrailing) { orderButton } }
                     ToolbarItem(placement: .tuttlesTrailing) { bookButton }
                     #endif
                     ToolbarItem(placement: .tuttlesTrailing) { HousePurse(inBar: true) }
@@ -488,6 +489,8 @@ struct HouseHomeView: View {
             stage.bustle.start()
             // And so does the Huzz House, out on the bay.
             stage.huzz.start()
+            // And the Order's hoods, up at the big place.
+            stage.cult.start()
             walkabout.reshow = { show() }
             walkabout.refresh()
             ready = true
@@ -543,10 +546,23 @@ struct HouseHomeView: View {
                 case "plant": walkabout.sheet = .plant(HouseGarden.plot(0))
                 case "pond": walkabout.sheet = .project("pond")
                 case "hearts": walkabout.sheet = .hearts
+                case "order": walkabout.sheet = .order
                 case let card where card.hasPrefix("huzz:"): walkabout.huzz.use(String(card.dropFirst(5)))
                 default: walkabout.sheet = .book
                 }
             }
+            #if DEBUG
+            // `--house-cult 3:8`: that far into the Order already (rank 0-7, and how many words said truly).
+            // `--house-place 53.5,-44`: put down there in the town, to walk on from (`wick`: by Brother Wick).
+            if let at = args.firstIndex(of: "--house-cult"), args.count > at + 1 {
+                let parts = args[at + 1].split(separator: ":").compactMap { Int($0) }
+                if let rank = parts.first.flatMap(CultRank.init(rawValue:)) { house.forgetCult(as: rank, truths: parts.count > 1 ? parts[1] : nil) }
+            }
+            if let at = args.firstIndex(of: "--house-place"), args.count > at + 1 {
+                let parts = args[at + 1].split(separator: ",").compactMap { Float($0) }
+                if args[at + 1] == "wick" { walkabout.cult.goThere() } else if parts.count == 2 { stage.warp(to: SIMD2(parts[0], parts[1])) }
+            }
+            #endif
             if args.contains("--house-talk"), let fox = HouseNeighbours.residents.first {
                 let line = HouseNeighbours.line(fox, turn: 0, day: MathStore.day(), words: walkabout.words, news: [])
                 walkabout.said = .init(who: fox.name, text: line.text, footnote: line.word.map { "\($0.word): \($0.meaning)" })
@@ -560,6 +576,12 @@ struct HouseHomeView: View {
             await house.sync(with: store)
             show()
             walkabout.note(store)
+            #if DEBUG
+            // (The demo's learned no words: a few for the hoods to ask, with `--house-cult`.)
+            if args.contains("--house-cult"), walkabout.vocab.isEmpty {
+                walkabout.vocab = HuzzWord.samples
+            }
+            #endif
             walkabout.refresh()
             // Whoever else of the family is in the town is seen walking about it. (Nobody is, in the demo.)
             if !store.isDemo { presence.start(walkabout, client: store.client) }
@@ -615,6 +637,7 @@ struct HouseHomeView: View {
                 case .book: HouseBookSheet(walkabout: walkabout)
                 case .huzz: HuzzSheet(walkabout: walkabout)
                 case .hearts: HuzzBookSheet(walkabout: walkabout)
+                case .order: CultSheet(walkabout: walkabout)
                 }
             }
             .presentationDetents([.medium, .large])
@@ -912,6 +935,25 @@ struct HouseHomeView: View {
         .accessibilityIdentifier("house.hearts")
     }
 
+    /// How they stand with the Order of the Hum: there from the day they take its pamphlet.
+    private var orderButton: some View {
+        Button { walkabout.sheet = .order; MathAudio.shared.play("tap", volume: 0.4) } label: { Image(systemName: "flame.fill") }
+            .accessibilityLabel("The Order of the Hum")
+            .accessibilityIdentifier("house.order")
+    }
+
+    private var orderCircle: some View {
+        Button { walkabout.sheet = .order; MathAudio.shared.play("tap", volume: 0.4) } label: {
+            Image(systemName: "flame.fill")
+                .font(.system(.headline, design: .rounded).weight(.heavy))
+                .frame(width: 42, height: 42)
+                .foregroundStyle(Self.ink)
+        }
+        .glassEffect(.regular.tint(.white.opacity(0.6)).interactive(), in: .circle)
+        .accessibilityLabel("The Order of the Hum")
+        .accessibilityIdentifier("house.order")
+    }
+
     private var bookButton: some View {
         Button { walkabout.sheet = .book; MathAudio.shared.play("tap", volume: 0.4) } label: { Image(systemName: "backpack.fill") }
             .accessibilityLabel("Your book of finds")
@@ -1012,6 +1054,7 @@ struct HouseHomeView: View {
                     Spacer()
                     #if os(macOS)
                     if playing, !grown { heartsCircle.opacity(choosing == nil ? 1 : 0) }
+                    if playing, walkabout.cult.begun { orderCircle.opacity(choosing == nil ? 1 : 0) }
                     if playing { bookCircle.opacity(choosing == nil ? 1 : 0) }
                     #endif
                     HousePurse().opacity(choosing == nil ? 1 : 0)
@@ -1067,6 +1110,8 @@ struct HouseHomeView: View {
                 #if os(iOS)
                 // Their book of finds: on the phone there's no room for it in the bar. And their book of the Huzz House.
                 if playing, !grown, placing == nil, !moving { heartsCircle }
+                // (The Order's steps aside while somebody's talking: a third button up the edge would sit on the card's corner.)
+                if playing, walkabout.cult.begun, walkabout.said == nil, placing == nil, !moving { orderCircle }
                 if playing, placing == nil, !moving { bookCircle }
                 #endif
                 if floors.count > 1 { floorPicker }

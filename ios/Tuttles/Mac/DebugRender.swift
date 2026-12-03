@@ -231,6 +231,11 @@ enum DebugRender {
         // `--render-odd=<scene>` has one of the odd things going on; `--render-quiet` leaves the town empty of people and cars.
         if let odd = Launch.value("render-odd") { walkabout.forcedScene = HouseBustle.Scene(rawValue: odd) }
         if !CommandLine.arguments.contains("--render-quiet") { stage.bustle.start() }
+        // `--render-cult=<rank>` (0 to 7, HouseCult.swift) has them that far into the Order, with everything a rank's had to do for it
+        // done; `--render-cult=<rank>:<truths>` with that many words said truly. `--render-order=<file.png>` draws its card at the end.
+        stage.cult.start()
+        let cult = (Launch.value("render-cult") ?? "0").split(separator: ":").compactMap { Int($0) }
+        house.forgetCult(as: CultRank(rawValue: cult.first ?? 0) ?? .stranger, truths: cult.count > 1 ? cult[1] : nil)
         walkabout.refresh()
         guard let device = MTLCreateSystemDefaultDevice() else { exit(2) }
         let renderer = SCNRenderer(device: device, options: nil)
@@ -256,6 +261,29 @@ enum DebugRender {
                 print("WALK nothing to use called \(near): \(Set(stage.usable.map { String($0.id.prefix(while: { $0 != ":" })) }).sorted())")
             }
         }
+        // `--render-hood=<id>`: put down beside one of the Order's hoods ("wick", "cinder"), wherever they've got to.
+        if let hood = Launch.value("render-hood") {
+            if let at = stage.cult.place(of: hood) { stage.warp(to: at + SIMD2(0.9, 0.6)) } else { print("WALK no hood called \(hood)") }
+        }
+        // `--render-script=use,0,1,use,2`: uses what's in reach and picks replies, in that order, each printed.
+        func script() {
+            for step in (Launch.value("render-script") ?? "").split(separator: ",").map(String.init) {
+                if step == "use" {
+                    walkabout.refresh()
+                    run(0.2)
+                    print("WALK use=\(walkabout.prompt?.label ?? "-")")
+                    walkabout.said = nil
+                    walkabout.use()
+                    run(0.6)
+                } else if let n = Int(step) {
+                    walkabout.speech.finish()
+                    print("WALK   pick \(n) of \(walkabout.said?.replies ?? []): \(walkabout.answer(n) ? "picked" : "nothing to answer")")
+                    run(0.3)
+                }
+                if let said = walkabout.said { print("WALK said=\(said.who): \(said.text) [\(said.footnote ?? "")] \(said.replies)") }
+                if let toast = walkabout.toast { print("WALK toast=\(toast)") }
+            }
+        }
         for leg in numbers("render-go") where leg.count == 3 {
             stage.steer(SIMD2(leg[0], leg[1]), running: CommandLine.arguments.contains("--render-run-keys"))
             run(leg[2])
@@ -265,6 +293,7 @@ enum DebugRender {
             run(0.1)
             if let w = stage.whereabouts { print(String(format: "WALK leg at=%.2f,%.2f,%.2f house=%@ floor=%d", w.at.x, w.at.y, w.at.z, w.house ?? "-", w.floor)) }
         }
+        script()
         let uses = Launch.value("render-use").flatMap(Int.init) ?? 0
         for _ in 0..<uses {
             walkabout.refresh()
@@ -379,6 +408,9 @@ enum DebugRender {
         }
         if let path = Launch.value("render-book") { picture(HuzzBookSheet(walkabout: walkabout, flat: true).frame(width: 540).background(Color(white: 0.96)), to: path) }
         print("HUZZ out=\(stage.huzz.out.joined(separator: ",")) nodes=\(stage.huzz.node.childNodes.map { "\($0.name ?? "?")@\(Int($0.presentation.simdPosition.x)),\(Int($0.presentation.simdPosition.y)),\(Int($0.presentation.simdPosition.z))\($0.presentation.isHidden ? "H" : "")" }.joined(separator: " "))")
+        let order = house.state.order
+        print("CULT rank=\(order.rank.title) truths=\(order.truths) marks=\(order.marks.sorted().joined(separator: ",")) robed=\(order.robed) ending=\(order.ending ?? "-") cut=\(stage.cultCut.joined()) away=\(stage.cult.away.joined(separator: ",")) goal=\(HouseCult.goal(order))")
+        if let path = Launch.value("render-order") { picture(CultSheet(walkabout: walkabout, flat: true).frame(width: 540).background(Color(white: 0.96)), to: path) }
         if let far = Launch.value("render-far").flatMap(Float.init) { stage.pinch(by: CGFloat(stage.looking.distance / far)) }
         if let q = Launch.value("render-quarters").flatMap(Int.init) { for _ in 0..<q { stage.turn(1) } }
         walkabout.refresh()

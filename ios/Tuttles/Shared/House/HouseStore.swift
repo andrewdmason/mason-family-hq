@@ -106,6 +106,9 @@ struct HouseState: Codable, Equatable {
     /// How things stand at the Huzz House (HuzzHearts.swift). Nil until they've been there; and nil in a copy
     /// written by a build that knows nothing of it, which has dropped it (`keepHuzz`).
     var huzz: HuzzState?
+    /// How things stand with the Order of the Hum, up at the big place (HouseCult.swift). Nil until they've taken its
+    /// pamphlet; and nil in a copy written by a build that knows nothing of it, which has dropped it (`keepCult`).
+    var cult: CultState?
 
     /// The coins every house starts with, so there's something to do straight away (Andrew, 2026-11-27):
     /// the bedroom done up and the deck, say.
@@ -148,6 +151,7 @@ struct HouseState: Codable, Equatable {
         garden = (try? c.decode([String: HousePlant].self, forKey: .garden)) ?? [:]
         walkabout = (try? c.decode(Int.self, forKey: .walkabout)) ?? 0
         huzz = try? c.decode(HuzzState.self, forKey: .huzz)
+        cult = try? c.decode(CultState.self, forKey: .cult)
         var kept = (try? c.decode([String: [Int]].self, forKey: .plots)) ?? [:]
         // A house from before the back field: everything's that much further south on the land now.
         if ((try? c.decode(Int.self, forKey: .grid)) ?? 1) < HouseState.grid {
@@ -523,6 +527,8 @@ enum HouseOp: Codable, Equatable {
     case treat(key: String)
     /// Something done at the Huzz House (HuzzHearts.swift).
     case huzz(HuzzOp)
+    /// Something done with the Order of the Hum (HouseCult.swift).
+    case cult(CultOp)
 }
 
 extension HouseState {
@@ -568,6 +574,7 @@ extension HouseState {
         case .receive(let item, let key): receive(item: item, key: key)
         case .treat(let key): earnTreat(key: key)
         case .huzz(let op): apply(op)
+        case .cult(let op): apply(op)
         }
     }
 }
@@ -932,6 +939,7 @@ final class HouseStore {
         var merged = theirs.json
         merged.keepWalkabout(from: saved.state)
         merged.keepHuzz(from: saved.state)
+        merged.keepCult(from: saved.state)
         for op in saved.pending { merged.apply(op) }
         saved.state = merged
         if merged == theirs.json {
@@ -975,6 +983,24 @@ final class HouseStore {
         saved.state.huzz = nil
         saved.state.done.removeAll { $0.hasPrefix("hz:") }
         saved.state.paid.removeAll { $0.hasPrefix("hz:") }
+    }
+
+    /// Nobody in the Order has ever heard of them: for a picture or a test that starts from scratch. Or (`as`) they're
+    /// that far in already, with everything a rank's had to do for it done.
+    func forgetCult(as rank: CultRank = .stranger, truths: Int? = nil) {
+        stamp += 1
+        saved.state.paid.removeAll { $0.hasPrefix("cult:") }
+        guard rank > .stranger else { saved.state.cult = nil; return }
+        var cult = CultState()
+        cult.rank = rank
+        cult.truths = truths ?? HouseCult.truths(for: min(rank, .bearer))
+        cult.began = "2020-01-01"
+        if rank >= .novice { cult.robed = true; cult.marks.append("met:cinder") }
+        if rank >= .acolyte { cult.marks += HouseCult.candles.indices.map(HouseCult.candle) + ["met:vellum"] }
+        if rank >= .keeper { cult.marks += HouseCult.pages.map { HouseCult.page($0.id) } }
+        if rank >= .bearer { cult.marks.append(HouseCult.spanner) }
+        if rank == .ended { cult.ending = "opened" }
+        saved.state.cult = cult
     }
 
     /// `--house-coins 50000 --house-gems 40`: a full purse, to try the shop.
