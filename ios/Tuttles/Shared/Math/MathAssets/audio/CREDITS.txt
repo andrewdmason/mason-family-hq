@@ -57,6 +57,24 @@ voice-2.wav -- synthesised: low sawtooth through two moving formant filters ('wa
 voice-3.wav -- synthesised: low sawtooth through two moving formant filters ('wah-wah' teacher murmur, no speech) -- CC0 1.0
 voice-4.wav -- synthesised: low sawtooth through two moving formant filters ('wah-wah' teacher murmur, no speech) -- CC0 1.0
 voice-5.wav -- synthesised: low sawtooth through two moving formant filters ('wah-wah' teacher murmur, no speech) -- CC0 1.0
+door-open.wav -- synthesised: two latch clicks, a rising band-passed sawtooth creak and a breath of noise -- CC0 1.0
+door-shut.wav -- synthesised: a noise whoosh into a damped low thump and a latch click -- CC0 1.0
+grass-1.wav -- synthesised: a short band-passed noise crush over a soft low tone -- CC0 1.0
+grass-2.wav -- synthesised: a short band-passed noise crush over a soft low tone -- CC0 1.0
+grass-3.wav -- synthesised: a short band-passed noise crush over a soft low tone -- CC0 1.0
+splash.wav -- synthesised: falling-filter noise plunge with spray and rising sine drops -- CC0 1.0
+plop.wav -- synthesised: two rising sine bubbles and a speck of noise -- CC0 1.0
+pour.wav -- synthesised: gurgling band-passed noise under a patter of rising sine drops -- CC0 1.0
+dig.wav -- synthesised: gritty noise sweep, a low thump and a soft scatter -- CC0 1.0
+paper.wav -- synthesised: high-passed noise in a run of sharp little bursts -- CC0 1.0
+sit.wav -- synthesised: a low-passed noise puff over a soft thump -- CC0 1.0
+ride-unlock.wav -- synthesised: a lock's clack and three rising square-and-sine beeps -- CC0 1.0
+ride-lock.wav -- synthesised: two falling beeps and a lock's clack -- CC0 1.0
+bike-bell.wav -- synthesised: inharmonic bell partials, struck twice -- CC0 1.0
+ride-horn.wav -- synthesised: two band-passed sawtooth dyads ('meep meep') -- CC0 1.0
+ride-hum.wav -- synthesised: sine harmonics of 95 Hz with a vibrato whine and looped tyre noise; a seamless 2 s loop -- CC0 1.0
+skid.wav -- synthesised: resonant falling sawtooth squeal with band-passed noise -- CC0 1.0
+wreck.wav -- synthesised: a low boom, inharmonic clangs, noise clatter, glassy chimes, a spring, a rim wobbling to rest and a bell -- CC0 1.0
 music-run.m4a -- kenney-music-loops: Flowing Rocks.ogg -- Flowing Rocks x3, trimmed to exactly 64 beats so it repeats in time; the last pass opens with a four-bar low-pass sweep added here -- CC0 1.0
 music-menu.m4a -- kenney-music-loops: Mishief Stroll.ogg -- Mishief Stroll, one pass, padded with 73 ms of silence to exactly 32 beats so it repeats in time -- CC0 1.0
 amb-hall.m4a -- kenney-impact-sounds: impactMetal_light_000.ogg, impactWood_heavy_002.ogg -- synthesised room tone (filtered noise) and distant murmur (low sawtooth 'voices'); two far-off clunks from the pack files -- CC0 1.0

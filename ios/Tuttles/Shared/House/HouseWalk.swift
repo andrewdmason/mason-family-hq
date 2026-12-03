@@ -236,6 +236,8 @@ final class HouseWalker {
         case using
         case bouncing(Float)
         case swimming
+        /// Flat on their back where a wreck left them, seeing stars (HouseRides.swift).
+        case sprawled
     }
 
     let node = SCNNode()
@@ -256,6 +258,23 @@ final class HouseWalker {
     private var after: (() -> Void)?
     private var clock: Float = 0
     private var moving = false
+
+    // On wheels (HouseRides.swift).
+    /// What they're riding, if anything, and how fast it's going.
+    private(set) var riding: HouseRide.Kind?
+    private(set) var pace: Float = 0
+    /// The thing itself under them, its wheels, and how far over it's leaning into a turn.
+    private var mount: SCNNode?
+    private var wheels: [SCNNode] = []
+    private var lean: Float = 0
+    /// Lying where a wreck left them for this much longer, and still sliding this fast.
+    private var dazed: Float = 0
+    private var flung = SIMD2<Float>(0, 0)
+    /// What's happened to them since anybody asked.
+    private var events: [HouseRide.Event] = []
+    private var rng = MathRNG(seed: 2_026_1203)
+    /// How far they've gone on foot since their last footfall was heard.
+    private var trod: Float = 0
 
     static let walk: Float = 3.3, run: Float = 5.6
 
@@ -300,12 +319,16 @@ final class HouseWalker {
         route = []
         after = nil
         moving = false
-        figure.play("idle")
+        dazed = 0
+        flung = .zero
+        pace = 0
+        node.childNode(withName: "stars", recursively: false)?.runAction(.sequence([.fadeOut(duration: 0.1), .removeFromParentNode()]))
+        if let riding { pose(riding) } else { figure.play("idle") }
         apply()
     }
 
-    /// Whether they're free to be steered: not part-way up the stairs.
-    var free: Bool { route.isEmpty }
+    /// Whether they're free to be steered: not part-way up the stairs, and not flat on their back.
+    var free: Bool { route.isEmpty && dazed <= 0 }
 
     /// Walk them along a way of their own (the stairs), then do something.
     func follow(_ way: [SIMD3<Float>], then: (() -> Void)? = nil) {
@@ -318,7 +341,7 @@ final class HouseWalker {
 
     /// Sit down on something, or stand at it and use it, or get in it.
     func settle(at spot: SIMD3<Float>, yaw: Float, doing: Doing) {
-        guard route.isEmpty else { return }
+        guard route.isEmpty, riding == nil, dazed <= 0 else { return }
         if stoodAt == nil { stoodAt = at }
         at = spot
         self.yaw = yaw
@@ -329,7 +352,7 @@ final class HouseWalker {
         case .sitting: figure.play("sit")
         case .using: figure.play(figure.has("interact-right") ? "interact-right" : "idle")
         case .bouncing: figure.play("jump", speed: 1.2)
-        case .swimming, .standing: figure.play("idle")
+        case .swimming, .standing, .sprawled: figure.play("idle")
         }
         apply()
     }
@@ -346,7 +369,7 @@ final class HouseWalker {
 
     /// Do something on the spot for a moment: a wave, a hop.
     func emote(_ clip: String) {
-        guard doing == .standing, route.isEmpty, !moving else { return }
+        guard doing == .standing, route.isEmpty, !moving, riding == nil else { return }
         if figure.has(clip) { figure.play(clip, restart: true) }
         let hop = SCNAction.sequence([.moveBy(x: 0, y: 0.3, z: 0, duration: 0.13), .moveBy(x: 0, y: -0.3, z: 0, duration: 0.15)])
         hop.timingMode = .easeOut
@@ -357,10 +380,27 @@ final class HouseWalker {
     /// where the camera looks from. `surface` says how high the ground is where they stand, and what's there
     /// (a pool to swim in). True if they've moved.
     @discardableResult
-    func step(_ dt: Float, steer: SIMD2<Float>, running: Bool, facing: Float, ground: HouseGround,
+    func step(_ dt: Float, steer: SIMD2<Float>, running: Bool, facing: Float, ground: HouseGround, hazards: [HouseRide.Hazard] = [],
               surface: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
         figure.update(dt)
         clock += dt
+        // Flat on their back after a wreck, sliding to a stop; then up again.
+        if dazed > 0 {
+            dazed -= dt
+            let was = at
+            if simd_length(flung) > 0.05 {
+                let here = ground.settle(SIMD2(at.x, at.z) + flung * dt, from: SIMD2(at.x, at.z), house: house, floor: floor)
+                if !surface(here, house, floor).wet { at = SIMD3(here.x, surface(here, house, floor).y, here.y) }
+                flung *= exp(-dt * 5)
+            }
+            if dazed <= 0 {
+                doing = .standing
+                figure.play("idle")
+            }
+            apply()
+            return simd_distance(was, at) > 0.0005
+        }
+        if let riding { return roll(riding, dt, steer: steer, facing: facing, ground: ground, hazards: hazards, surface: surface) }
         // On a way of their own.
         if !route.isEmpty {
             var left = Self.walk * dt
@@ -421,12 +461,183 @@ final class HouseWalker {
         if !moving || figure.playing != clip { figure.play(clip, speed: running ? 1.0 : 1.25) }
         moving = true
         apply()
+        trod += simd_distance(was, at)
         return simd_distance(was, at) > 0.0005
+    }
+
+    /// Whether a footfall's due: they've gone a stride on foot since the last one.
+    func footfall(every stride: Float) -> Bool {
+        guard trod >= stride else { return false }
+        trod = 0
+        return true
     }
 
     private func apply() {
         node.simdPosition = at
-        node.simdEulerAngles.y = yaw
+        // (Leant into a turn, on wheels: over about the way they're going, then turned to face it.)
+        if abs(lean) > 0.001 {
+            node.simdOrientation = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: lean, axis: SIMD3(0, 0, 1))
+        } else {
+            node.simdEulerAngles = SIMD3(0, yaw, 0)
+        }
+    }
+
+    // MARK: On wheels
+
+    /// Get on one. `made` is the thing itself (HouseRide.model), which goes under them. (On the renderer's thread,
+    /// as all of this is.)
+    func mount(_ kind: HouseRide.Kind, _ made: SCNNode) {
+        dismount()
+        if doing != .standing { stand() }
+        route = []
+        after = nil
+        dazed = 0
+        flung = .zero
+        moving = false
+        riding = kind
+        pace = 0
+        lean = 0
+        node.addChildNode(made)
+        mount = made
+        wheels = made.childNodes(passingTest: { n, _ in n.name == "wheel" })
+        pose(kind)
+        apply()
+    }
+
+    /// Off it again, standing where it stopped. The thing itself goes: whoever's keeping track puts one down there.
+    func dismount() {
+        guard riding != nil else { return }
+        riding = nil
+        pace = 0
+        lean = 0
+        mount?.removeFromParentNode()
+        mount = nil
+        wheels = []
+        figure.node.simdPosition = .zero
+        figure.play("idle")
+        apply()
+    }
+
+    /// How somebody's stood on a scooter, or sat on an eBike.
+    private func pose(_ kind: HouseRide.Kind) {
+        switch kind {
+        case .scooter:
+            figure.play(figure.has("holding-both") ? "holding-both" : "idle")
+            figure.node.simdPosition = SIMD3(0, kind.lift, -kind.back)
+        case .bike:
+            figure.play(figure.has("drive") ? "drive" : "sit")
+            figure.node.simdPosition = SIMD3(0, kind.lift, -kind.back)
+        }
+    }
+
+    /// What's happened to them since this was last asked.
+    func happened() -> [HouseRide.Event] {
+        defer { events = [] }
+        return events
+    }
+
+    /// A moment of riding. It's pointed with the same keys as walking, but comes round in a curve and not on the
+    /// spot, gathers speed, and coasts when it's let go. Into anything at speed and it's a wreck.
+    private func roll(_ kind: HouseRide.Kind, _ dt: Float, steer: SIMD2<Float>, facing: Float, ground: HouseGround, hazards: [HouseRide.Hazard],
+                      surface: (SIMD2<Float>, String?, Int) -> (y: Float, wet: Bool)) -> Bool {
+        let push = min(simd_length(steer), 1)
+        var want: Float = 0, turning: Float = 0
+        if push > 0.05 {
+            let away = SIMD2(-sin(facing), -cos(facing)), right = SIMD2(cos(facing), -sin(facing))
+            let heading = simd_normalize(right * steer.x + away * steer.y)
+            var off = (atan2(heading.x, heading.y) - yaw).truncatingRemainder(dividingBy: 2 * .pi)
+            if off > .pi { off -= 2 * .pi }
+            if off < -.pi { off += 2 * .pi }
+            // Going slower it turns tighter; stopped, nearly on the spot.
+            let rate = kind.turn * (1.9 - 0.9 * pace / kind.top)
+            let turn = min(max(off, -rate * dt), rate * dt)
+            yaw += turn
+            turning = dt > 0 ? turn / dt : 0
+            // (Pointed across the way it's going, it eases off until it's come round.)
+            want = kind.top * push * (0.45 + 0.55 * max(0, cos(off - turn)))
+        }
+        if want > pace {
+            pace += (want - pace) * (1 - exp(-dt * kind.pull))
+        } else {
+            // Let go, it coasts; and rolls to a stop in the end.
+            pace += (want - pace) * (1 - exp(-dt * 1.1))
+            pace = max(want, pace - 1.2 * dt)
+        }
+        if pace < 0.05, want == 0 { pace = 0 }
+        let dir = SIMD2(sin(yaw), cos(yaw))
+        var here = SIMD2(at.x, at.z)
+        let was = at
+        var left = pace * dt, gone: Float = 0
+        while left > 0 {
+            let stride = min(left, 0.1)
+            left -= stride
+            let goal = here + dir * stride
+            // Water ahead: slowly, it stops at the edge; at any speed, in it goes.
+            if surface(goal, house, floor).wet {
+                if pace > 2 { return wreck(kind, at: here, dir: dir, into: .water) }
+                pace = 0
+                break
+            }
+            let next = ground.settle(goal, from: here, house: house, floor: floor)
+            let made = simd_dot(next - here, dir), blocked = 1 - made / stride
+            if blocked > 0.5 {
+                // The edge of the town, or the foot of the hill: there's no further that way, and no harm done.
+                let high = HouseTown.height(at: goal), now = HouseTown.height(at: here) ?? 0
+                let edge = HouseTown.afoot(goal) != goal || high == nil || abs((high ?? now) - now) >= 0.7
+                if pace > HouseRide.wreckAt, !edge {
+                    let hit = hazards.first { simd_distance($0.at, goal) < $0.radius + HouseGround.reach + 0.3 }
+                    return wreck(kind, at: here, dir: dir, into: hit?.cause ?? .solid)
+                }
+                if pace > 1.2 { events.append(.bumped) }
+                pace = 0
+                break
+            }
+            // A glancing blow: along whatever it was, and a good deal slower for it.
+            if blocked > 0.08 { pace *= 1 - blocked * 0.3 }
+            gone += simd_distance(next, here)
+            here = next
+        }
+        at = SIMD3(here.x, surface(here, house, floor).y, here.y)
+        // Leant into the turn, the more the faster; the wheels go round.
+        let over = min(max(-turning * pace * 0.024, -0.42), 0.42)
+        lean += (over - lean) * (1 - exp(-dt * 9))
+        for wheel in wheels { wheel.simdEulerAngles.x += gone / kind.wheel }
+        if kind == .scooter { figure.node.simdPosition.y = kind.lift }
+        apply()
+        return simd_distance(was, at) > 0.0005
+    }
+
+    /// It's all over: the thing's in pieces where it stopped (or under the water), and whoever was on it is on their
+    /// back a little way off, for a moment.
+    private func wreck(_ kind: HouseRide.Kind, at here: SIMD2<Float>, dir: SIMD2<Float>, into cause: HouseRide.Cause) -> Bool {
+        let speed = pace
+        at = SIMD3(here.x, at.y, here.y)
+        riding = nil
+        pace = 0
+        lean = 0
+        apply()
+        if let mount, let world = node.parent {
+            // The pieces are the town's from here on, not theirs: they stay where they fall.
+            let holder = SCNNode()
+            holder.simdPosition = at
+            holder.simdEulerAngles.y = yaw
+            world.addChildNode(holder)
+            HouseRide.scatter(mount, into: holder, ahead: speed, wet: cause == .water, rng: &rng)
+            holder.runAction(.sequence([.wait(duration: 12), .removeFromParentNode()]))
+        } else {
+            mount?.removeFromParentNode()
+        }
+        mount = nil
+        wheels = []
+        doing = .sprawled
+        dazed = HouseRide.dazed
+        // Thrown back off whatever it was (or sat down in the shallows).
+        flung = cause == .water ? .zero : -dir * min(speed, 9) * 0.45
+        figure.node.simdPosition = .zero
+        figure.play(figure.has("die") ? "die" : "fall", loop: false, restart: true)
+        node.addChildNode(HouseRide.stars(over: height * 0.62, lasting: HouseRide.dazed))
+        events.append(.wrecked(kind, at: here, into: cause))
+        return true
     }
 
     private func turned(_ from: Float, toward: Float, by: Float) -> Float {
@@ -442,7 +653,26 @@ final class HouseWalker {
     private var heard: (at: SIMD3<Float>, yaw: Float)?
 
     /// Word's come of where they are now.
-    func hear(at: SIMD3<Float>, yaw: Float, house: String?, floor: Int, doing: Doing) {
+    func hear(at: SIMD3<Float>, yaw: Float, house: String?, floor: Int, doing: Doing, riding now: HouseRide.Kind? = nil) {
+        // On something, or off it again. (Told on the main thread: what they were on goes of its own accord.)
+        if now != riding {
+            mount?.runAction(.sequence([.fadeOut(duration: 0.12), .removeFromParentNode()]))
+            mount = nil
+            wheels = []
+            riding = now
+            if let now {
+                let made = HouseRide.model(now)
+                HouseLook.physical(made)
+                node.addChildNode(made)
+                mount = made
+                wheels = made.childNodes(passingTest: { n, _ in n.name == "wheel" })
+                pose(now)
+            } else {
+                figure.node.simdPosition = .zero
+                figure.play("idle")
+                moving = false
+            }
+        }
         // A long way from where they were shown (or on another floor): they're just there.
         if simd_distance(at, self.at) > 6 || floor != self.floor || house != self.house {
             place(at: at, yaw: yaw, house: house, floor: floor)
@@ -457,7 +687,8 @@ final class HouseWalker {
             case .sitting: figure.play("sit")
             case .using: figure.play(figure.has("interact-right") ? "interact-right" : "idle")
             case .bouncing: figure.play("jump", speed: 1.2)
-            case .swimming, .standing: figure.play("idle")
+            case .sprawled: figure.play(figure.has("die") ? "die" : "fall", loop: false, restart: true)
+            case .swimming, .standing: if let riding { pose(riding) } else { figure.play("idle") }
             }
         }
     }
@@ -472,21 +703,24 @@ final class HouseWalker {
             // Fast enough to keep up with a run, however rarely word comes.
             let stride = min(far, max(far * 6, Self.walk) * dt)
             at += gap / far * stride
-            if doing == .standing {
+            if let riding {
+                if simd_length(SIMD2(gap.x, gap.z)) > 0.02 { yaw = turned(yaw, toward: atan2(gap.x, gap.z), by: dt * 8) }
+                for wheel in wheels { wheel.simdEulerAngles.x += stride / riding.wheel }
+            } else if doing == .standing {
                 if simd_length(SIMD2(gap.x, gap.z)) > 0.02 { yaw = turned(yaw, toward: atan2(gap.x, gap.z), by: dt * 12) }
                 if !moving { moving = true; figure.play("walk", speed: 1.25) }
             }
         } else {
             at = heard.at
             yaw = turned(yaw, toward: heard.yaw, by: dt * 10)
-            if moving { moving = false; if doing == .standing { figure.play("idle") } }
+            if moving { moving = false; if doing == .standing, riding == nil { figure.play("idle") } }
         }
         switch doing {
         case .bouncing(let high):
             let t = (clock * 1.25).truncatingRemainder(dividingBy: 1)
             figure.node.simdPosition.y = high * 4 * t * (1 - t)
         case .swimming: figure.node.simdPosition.y = sin(clock * 2.2) * 0.04
-        default: if !figure.node.hasActions { figure.node.simdPosition.y = 0 }
+        default: if riding == nil, !figure.node.hasActions { figure.node.simdPosition.y = 0 }
         }
         apply()
     }

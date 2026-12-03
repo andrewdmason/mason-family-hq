@@ -24,13 +24,19 @@ FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
 
 EFFECTS = ("star-1 star-2 star-3 jump land slide lane step-1 step-2 step-3 step-4 throw thud warn crash "
            "caught power magnet jetpack spring board shield-break correct wrong tick tick-urgent free wave-up "
-           "gameover door buy equip tap deny bell goal voice-1 voice-2 voice-3 voice-4 voice-5").split()
+           "gameover door buy equip tap deny bell goal voice-1 voice-2 voice-3 voice-4 voice-5 "
+           # Tuttle Town's (build.py --town)
+           "door-open door-shut grass-1 grass-2 grass-3 splash plop pour dig paper sit ride-unlock ride-lock "
+           "bike-bell ride-horn ride-hum skid wreck").split()
 LOOPS = "music-run music-menu amb-hall amb-outside amb-cafeteria amb-gym amb-strange".split()
+# Effects that are loops too: mono WAVs, with nothing to compare them against.
+WAV_LOOPS = ["jetpack", "ride-hum"]
 # name -> (min seconds, max seconds); effects without an entry must be under 2 s
 LIMITS = {"jetpack": (3, 4), "wave-up": (0, 1.5), "gameover": (2, 3), "bell": (1, 2), "goal": (0, 2.5),
           "music-run": (60, 120), "music-menu": (30, 90), "amb-hall": (15, 30), "amb-outside": (15, 30),
           "amb-cafeteria": (15, 30), "amb-gym": (15, 30), "amb-strange": (30, 45)}
 LIMITS.update({"voice-%d" % i: (0.4, 1.2) for i in range(1, 6)})
+LIMITS.update({"ride-hum": (1.9, 2.1), "wreck": (2.5, 3.5)})
 
 
 def probe(path):
@@ -136,11 +142,11 @@ def main():
             problems.append("MISSING " + name)
     print("\ntotal folder size: %.2f MB (%d bytes)" % (total / 1e6, total))
     print("\nloop seams (file joined to itself):")
-    for name in LOOPS + ["jetpack"]:
+    for name in LOOPS + WAV_LOOPS:
         if name not in found:
             continue
-        ch = 1 if name == "jetpack" else 2
-        src = os.path.join(srcdir, name + ".wav") if srcdir and name != "jetpack" else None
+        ch = 1 if name in WAV_LOOPS else 2
+        src = os.path.join(srcdir, name + ".wav") if srcdir and name not in WAV_LOOPS else None
         ok, msg = seam(os.path.join(folder, name + found[name]), ch, src)
         print("  %-14s %s  %s" % (name, "ok  " if ok else "FAIL", msg))
         if not ok:

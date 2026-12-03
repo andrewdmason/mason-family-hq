@@ -1020,4 +1020,235 @@ final class HouseWalkTests: XCTestCase {
             XCTAssertGreaterThan(project.cost, 0)
         }
     }
+
+    // MARK: Wheels to rent, and what the town sounds like
+
+    func testScootersAndBikesLieAboutTheTownOnOpenGround() {
+        let town = HouseRide.town
+        XCTAssertGreaterThanOrEqual(town.count, 18)
+        XCTAssertEqual(Set(town.map(\.id)).count, town.count, "each has a name of its own")
+        XCTAssertTrue(town.contains { $0.kind == .scooter } && town.contains { $0.kind == .bike })
+        XCTAssertTrue(town.contains(where: \.lying), "lying about, as often as not")
+        let ground = HouseTown.ground
+        for bay in town {
+            XCTAssertNotNil(HouseTown.height(at: bay.at), bay.id)
+            XCTAssertFalse(ground.boxes.contains { $0.holds(bay.at, by: 0.3) }, "\(bay.id) is inside something")
+            XCTAssertFalse(ground.posts.contains { simd_distance($0.at, bay.at) < $0.radius + 0.5 }, "\(bay.id) is in a tree")
+            // (Not in the road: on the verge beside it.)
+            XCTAssertFalse(bay.at.x > 4 && bay.at.x < HouseTown.east - 4 && abs(bay.at.y - HouseTown.avalon(bay.at.x)) < HouseTown.roadWidth / 2, "\(bay.id) is in Avalon")
+        }
+        // Each is something that can be stood in the town, on its wheels or on its side, in parts for a wreck to throw about.
+        for kind in HouseRide.Kind.allCases {
+            XCTAssertGreaterThan(kind.top, HouseWalker.run * 1.7, "a good deal faster than running")
+            for key in ["ride:\(kind.rawValue)", "ride:\(kind.rawValue):lying"] {
+                let made = HouseTownProps.made(key)
+                XCTAssertGreaterThanOrEqual(made?.childNode(withName: "body", recursively: false)?.childNodes.filter { $0.name == "part" }.count ?? 0, 4, key)
+                XCTAssertEqual(made?.childNodes(passingTest: { n, _ in n.name == "wheel" }).count, 2, key)
+            }
+        }
+        XCTAssertNil(HouseTownProps.made("ride:unicycle"))
+        // Something's said over every sort of wreck, and not the same thing twice running.
+        for cause in [HouseRide.Cause.solid, .car, .person, .tuttles, .water] { XCTAssertFalse(HouseRide.line(.bike, into: cause, n: 0).isEmpty) }
+        XCTAssertNotEqual(HouseRide.line(.scooter, into: .solid, n: 0), HouseRide.line(.scooter, into: .solid, n: 1))
+    }
+
+    func testRentingOneCostsThreeCoinsAndItsFasterThanRunning() throws {
+        let me = open()
+        let house = HouseStore.shared
+        let stage = stage(me, mine: house.state)
+        let walkabout = HouseWalkabout(stage: stage)
+        walkabout.begin(playing: true, grown: false)
+        walkabout.refresh()
+        // Two outside each of the family's houses, and the ones along the streets.
+        let rents = stage.usable.filter { $0.id.hasPrefix("ride:") }
+        XCTAssertTrue(rents.contains { $0.id == "ride:home:\(me):scooter" })
+        XCTAssertTrue(rents.contains { $0.id == "ride:home:\(brother):bike" })
+        XCTAssertGreaterThanOrEqual(rents.count, HouseRide.town.count + 3)
+        // Out on Avalon, where there's a straight run east: the eBike on the verge there.
+        let bay = try XCTUnwrap(HouseRide.town.first { $0.id == "avalon-24" })
+        XCTAssertEqual(bay.kind, .bike)
+        let target = try XCTUnwrap(rents.first { $0.id == "ride:avalon-24" })
+        XCTAssertEqual(target.label, "Rent the eBike · 3 coins")
+        XCTAssertNotNil(stage.prop("ride:avalon-24:\(Int(bay.at.x * 10)):\(Int(bay.at.y * 10))"))
+        // On foot, flat out, for two seconds…
+        let start = SIMD2<Float>(26, HouseTown.avalon(26))
+        let east = SIMD2(simd_dot(SIMD2(1, 0), SIMD2(cos(stage.looking.yaw), -sin(stage.looking.yaw))), simd_dot(SIMD2(1, 0), SIMD2(-sin(stage.looking.yaw), -cos(stage.looking.yaw))))
+        stage.warp(to: start, yaw: .pi / 2)
+        stage.steer(east, running: true)
+        for _ in 0..<120 { stage.tick(1.0 / 60) }
+        let ran = simd_distance(SIMD2(try XCTUnwrap(stage.whereabouts).at.x, try XCTUnwrap(stage.whereabouts).at.z), start)
+        XCTAssertEqual(ran, HouseWalker.run * 2, accuracy: 1)
+        // …and from far enough off to see where they're going.
+        XCTAssertEqual(stage.looking.distance, HouseStage.strolling, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(HouseStage.strolling, 60)
+        // Beside the eBike it's the thing in reach; rented, it's three coins, it's gone from the verge, and there's only getting off.
+        stage.warp(to: bay.at + SIMD2(0.6, 0.6), yaw: .pi / 2)
+        pump(stage, 0.1)
+        XCTAssertEqual(stage.within?.id, "ride:avalon-24")
+        let coins = house.coins
+        walkabout.use()
+        XCTAssertEqual(house.coins, coins - HouseRide.cost)
+        XCTAssertEqual(stage.riding, .bike)
+        XCTAssertEqual(walkabout.rented?.id, "avalon-24")
+        pump(stage, 0.1)
+        XCTAssertEqual(stage.within?.id, "ride:off")
+        XCTAssertEqual(stage.within?.label, "Hop off the eBike")
+        XCTAssertNil(stage.prop("ride:avalon-24:\(Int(bay.at.x * 10)):\(Int(bay.at.y * 10))"))
+        XCTAssertFalse(stage.usable.contains { $0.id == "ride:avalon-24" })
+        // The camera draws back; and the same two seconds on the road go a great deal further.
+        XCTAssertEqual(stage.looking.distance, HouseStage.cruising, accuracy: 3)
+        stage.warp(to: start, yaw: .pi / 2)
+        XCTAssertNil(stage.riding, "put somewhere else, they're on foot")
+        stage.ride(.bike)
+        stage.steer(east)
+        for _ in 0..<120 { stage.tick(1.0 / 60) }
+        let rode = simd_distance(SIMD2(try XCTUnwrap(stage.whereabouts).at.x, try XCTUnwrap(stage.whereabouts).at.z), start)
+        XCTAssertGreaterThan(rode, ran * 1.5)
+        XCTAssertGreaterThan(stage.pace, HouseWalker.run * 1.8)
+        XCTAssertEqual(stage.riding, .bike)
+        // Let go, it coasts on and slows; it doesn't stop dead.
+        stage.steer(.zero)
+        for _ in 0..<30 { stage.tick(1.0 / 60) }
+        XCTAssertGreaterThan(stage.pace, 3)
+        XCTAssertLessThan(stage.pace, HouseRide.Kind.bike.top)
+        // Whoever else is about hears what they're on.
+        let there = HouseWhereabouts(id: me, at: SIMD3(3, 0, -4), yaw: 1.2, house: nil, floor: 0, doing: .standing, riding: .scooter)
+        XCTAssertEqual(HouseWhereabouts(there.json), there)
+        XCTAssertEqual(HouseWhereabouts(there.json)?.riding, .scooter)
+        XCTAssertNil(HouseWhereabouts(HouseWhereabouts(id: me, at: .zero, yaw: 0, house: nil, floor: 0, doing: .standing).json)?.riding)
+        XCTAssertEqual(HouseWhereabouts.doing(HouseWhereabouts.word(.sprawled)), .sprawled)
+        stage.hear(brother, name: "Sebastian", look: .sebastian, grown: false, at: SIMD3(30, 0, 9), yaw: 0, house: nil, floor: 0, doing: .standing, riding: .scooter)
+        pump(stage, 0.1)
+        XCTAssertEqual(stage.visiting, [brother])
+        // With nothing in their pockets there's no renting one.
+        stage.warp(to: start)
+        pump(stage, 0.1)
+        XCTAssertTrue(house.perform(.spend(coins: house.coins - 2)))
+        walkabout.refresh()
+        let other = try XCTUnwrap(HouseRide.town.first { $0.id == "avalon-45" })
+        stage.warp(to: other.at + SIMD2(0.6, 0.6))
+        pump(stage, 0.1)
+        XCTAssertEqual(stage.within?.id, "ride:avalon-45")
+        walkabout.use()
+        XCTAssertNil(stage.riding)
+        XCTAssertEqual(house.coins, 2)
+        XCTAssertEqual(walkabout.toast, "It's 3 coins to rent the scooter.")
+    }
+
+    func testHoppingOffLeavesItThereAndRidingIntoAnythingIsAWreck() throws {
+        let me = open()
+        let house = HouseStore.shared
+        let stage = stage(me, mine: house.state)
+        let walkabout = HouseWalkabout(stage: stage)
+        walkabout.begin(playing: true, grown: false)
+        walkabout.refresh()
+        func steer(towards d: SIMD2<Float>) -> SIMD2<Float> {
+            let yaw = stage.looking.yaw
+            return SIMD2(simd_dot(d, SIMD2(cos(yaw), -sin(yaw))), simd_dot(d, SIMD2(-sin(yaw), -cos(yaw))))
+        }
+        func rent(_ id: String) throws {
+            let bay = try XCTUnwrap(HouseRide.town.first { $0.id == id })
+            walkabout.refresh()
+            stage.warp(to: bay.at + SIMD2(0.6, 0.6), yaw: .pi / 2)
+            pump(stage, 0.1)
+            XCTAssertEqual(stage.within?.id, "ride:\(id)")
+            walkabout.use()
+            pump(stage, 0.05)
+        }
+        // Ridden a little way and got off: it's left where it stopped, to be rented again from there, and not where it was.
+        try rent("avalon-24")
+        XCTAssertEqual(stage.riding, .bike)
+        stage.steer(steer(towards: SIMD2(1, 0)))
+        for _ in 0..<60 { stage.tick(1.0 / 60) }
+        stage.steer(.zero)
+        for _ in 0..<240 { stage.tick(1.0 / 60) }
+        XCTAssertEqual(stage.pace, 0, accuracy: 0.01, "it rolls to a stop")
+        let stopped = try XCTUnwrap(stage.whereabouts).at
+        let bay = try XCTUnwrap(HouseRide.town.first { $0.id == "avalon-24" })
+        XCTAssertGreaterThan(simd_distance(SIMD2(stopped.x, stopped.z), bay.at), 4)
+        walkabout.use()
+        XCTAssertNil(stage.riding)
+        XCTAssertNil(walkabout.rented)
+        pump(stage, 0.1)
+        XCTAssertEqual(stage.whereabouts?.doing, .standing)
+        XCTAssertEqual(stage.looking.distance, HouseStage.strolling, accuracy: 3)
+        let left = try XCTUnwrap(stage.usable.first { $0.id == "ride:avalon-24" })
+        XCTAssertLessThan(simd_distance(SIMD2(left.at.x, left.at.z), SIMD2(stopped.x, stopped.z)), 1)
+        XCTAssertEqual(stage.within?.id, "ride:avalon-24", "it's beside them, to get back on")
+        // Straight at Tuttles from across the turning circle, flat out: a catastrophic wreck.
+        var wrecks: [HouseRide.Cause] = []
+        let told = stage.wrecked
+        stage.wrecked = { kind, cause in wrecks.append(cause); told?(kind, cause) }
+        try rent("avalon-45")
+        XCTAssertEqual(stage.riding, .scooter)
+        let far = -simd_normalize(HouseTuttles.spot) * 6
+        stage.warp(to: far)
+        XCTAssertNil(stage.riding)
+        stage.ride(.scooter)
+        let coins = house.coins
+        stage.steer(steer(towards: simd_normalize(HouseTuttles.spot)))
+        for _ in 0..<240 where stage.riding != nil { stage.tick(1.0 / 60) }
+        stage.steer(.zero)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertNil(stage.riding)
+        XCTAssertEqual(wrecks, [.tuttles])
+        XCTAssertEqual(stage.whereabouts?.doing, .sprawled)
+        XCTAssertEqual(walkabout.toast, HouseRide.line(.scooter, into: .tuttles, n: 0))
+        XCTAssertEqual(house.coins, coins, "the wreck costs nothing more")
+        let lay = try XCTUnwrap(stage.whereabouts).at
+        XCTAssertLessThan(simd_distance(SIMD2(lay.x, lay.z), HouseTuttles.spot), 4)
+        // Flat on their back, the keys do nothing; a moment later they're up, on foot.
+        stage.steer(steer(towards: SIMD2(-1, 0)))
+        for _ in 0..<30 { stage.tick(1.0 / 60) }
+        XCTAssertEqual(stage.whereabouts?.doing, .sprawled)
+        XCTAssertNil(stage.within)
+        for _ in 0..<Int(HouseRide.dazed * 60) { stage.tick(1.0 / 60) }
+        stage.steer(.zero)
+        XCTAssertEqual(stage.whereabouts?.doing, .standing)
+        XCTAssertEqual(stage.pace, 0)
+        // Slowly into a wall is only a bump: they're still on it.
+        let wall = try XCTUnwrap(HouseTown.ground.boxes.first)
+        let beside = SIMD2((wall.lo.x + wall.hi.x) / 2, wall.hi.y + 1.2)
+        stage.warp(to: beside, yaw: .pi)
+        stage.ride(.scooter)
+        stage.steer(steer(towards: SIMD2(0, -1)) * 0.3)
+        for _ in 0..<90 { stage.tick(1.0 / 60) }
+        XCTAssertLessThan(stage.pace, 0.5, "stopped against it")
+        stage.steer(.zero)
+        XCTAssertEqual(stage.riding, .scooter)
+        XCTAssertEqual(wrecks.count, 1)
+        // And into the bay at any speed, it's gone for good.
+        let sand = SIMD2<Float>(-146, -20)
+        XCTAssertLessThan(HouseBay.depth(sand), 0, "on the beach")
+        stage.warp(to: sand, yaw: -.pi / 2)
+        stage.ride(.bike)
+        stage.steer(steer(towards: SIMD2(-1, 0)))
+        for _ in 0..<600 where stage.riding != nil { stage.tick(1.0 / 60) }
+        stage.steer(.zero)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertNil(stage.riding)
+        XCTAssertEqual(wrecks.last, .water)
+        // The one that was wrecked isn't where it was for a while.
+        walkabout.refresh()
+        XCTAssertFalse(stage.usable.contains { $0.id == "ride:avalon-45" })
+        XCTAssertTrue(stage.usable.contains { $0.id == "ride:avalon-66" })
+    }
+
+    func testFootfallsGoByWhatsUnderfoot() {
+        // Paved: the middle of Avalon, the turning circle, the streets round the outside, Bay Rd's turning place.
+        XCTAssertTrue(HouseSounds.paved(SIMD2(40, HouseTown.avalon(40))))
+        XCTAssertTrue(HouseSounds.paved(SIMD2(0, 0)))
+        XCTAssertTrue(HouseSounds.paved(SIMD2(20, HouseTown.south)))
+        XCTAssertTrue(HouseSounds.paved(HouseBay.turn))
+        // Grass: a lawn well back from the road.
+        XCTAssertFalse(HouseSounds.paved(SIMD2(40, HouseTown.avalon(40) + 12)))
+        XCTAssertFalse(HouseSounds.paved(SIMD2(-20, -40)))
+        // Every sound the town asks for is one there's a file of.
+        let folder = MathAssets.folder.appending(path: "audio")
+        for name in ["door-open", "door-shut", "grass-1", "grass-2", "grass-3", "step-1", "step-4", "splash", "plop", "pour", "dig", "paper", "sit", "spring", "jump",
+                     "ride-unlock", "ride-lock", "ride-hum", "ride-horn", "bike-bell", "skid", "wreck", "thud", "throw"] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: name + ".wav").path), name)
+        }
+        for kind in HouseRide.Kind.allCases { XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: kind.call + ".wav").path)) }
+    }
 }

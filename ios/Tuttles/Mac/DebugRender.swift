@@ -284,6 +284,16 @@ enum DebugRender {
                 if let toast = walkabout.toast { print("WALK toast=\(toast)") }
             }
         }
+        // `--render-rent`: then rents whatever's in reach (a scooter, an eBike: `--render-near=ride:`) before going
+        // anywhere, so the legs are ridden.
+        if CommandLine.arguments.contains("--render-rent") {
+            walkabout.refresh()
+            run(0.2)
+            print("WALK rent=\(walkabout.prompt?.label ?? "-") coins=\(house.coins)")
+            walkabout.use()
+            run(0.3)
+            print("WALK riding=\(stage.riding?.rawValue ?? "-") coins=\(house.coins) toast=\(walkabout.toast ?? "-")")
+        }
         for leg in numbers("render-go") where leg.count == 3 {
             stage.steer(SIMD2(leg[0], leg[1]), running: CommandLine.arguments.contains("--render-run-keys"))
             run(leg[2])
@@ -291,7 +301,11 @@ enum DebugRender {
             run(0.2)
             walkabout.refresh()
             run(0.1)
-            if let w = stage.whereabouts { print(String(format: "WALK leg at=%.2f,%.2f,%.2f house=%@ floor=%d", w.at.x, w.at.y, w.at.z, w.house ?? "-", w.floor)) }
+            if let w = stage.whereabouts {
+                print(String(format: "WALK leg at=%.2f,%.2f,%.2f house=%@ floor=%d riding=%@ doing=%@", w.at.x, w.at.y, w.at.z, w.house ?? "-", w.floor,
+                             stage.riding?.rawValue ?? "-", HouseWhereabouts.word(w.doing)))
+                if let toast = walkabout.toast { print("WALK toast=\(toast)") }
+            }
         }
         script()
         let uses = Launch.value("render-use").flatMap(Int.init) ?? 0

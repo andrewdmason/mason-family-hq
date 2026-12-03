@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Build every sound for the Math runner (ios/Tuttles/Shared/Math/MathAssets/audio).
+"""Build every sound for the Math runner and Tuttle Town (ios/Tuttles/Shared/Math/MathAssets/audio).
 
     python3 scripts/math-audio/build.py <jam-folder> [out-folder] [--only a,b] [--keep-wav dir]
+    python3 scripts/math-audio/build.py --town          # only the town's, which need no packs
 
 <jam-folder> is a checkout of the free-asset library holding the Kenney packs
 (kenney-music-loops, kenney-impact-sounds, kenney-interface-sounds), with the
@@ -46,6 +47,8 @@ USED = {}  # output name -> pack files it used
 
 
 def pk(name, rel):
+    if JAM is None:
+        raise SystemExit("%s needs the Kenney packs: give the jam folder" % name)
     USED.setdefault(name, []).append(rel)
     return load(os.path.join(JAM, rel))
 
@@ -356,6 +359,211 @@ def voice(k):
     return fade(svf(svf(x, 2800), 2200), 0.01, 0.04)
 
 
+# ================================================================ Tuttle Town (all synthesised: no packs)
+
+def door_open(name):
+    """A house door: the latch, then a hinge that could do with oil."""
+    r = rng_for(name)
+    latch = mix([(decay(osc(2100, 0.03), 0.006, 0.0003), 0, 1.0), (decay(osc(3400, 0.02), 0.004, 0.0003), 0, 0.5),
+                 (svf(white(n_(0.004), r), 2500, 0.7, "hp"), 0, 0.6)])
+    d = 0.34
+    f = lambda t: 520 + 520 * (t / d) ** 1.6 + 40 * sin(2 * pi * 23 * t)
+    creak = svf(osc(f, d, "saw"), lambda t: 1500 + 900 * t / d, 4.0, "bp")
+    creak = hann(mul(creak, lambda t: 0.55 + 0.45 * sin(2 * pi * 31 * t) ** 2), 0.8)
+    air = hann(svf(white(n_(0.3), r), 700, 0.8, "bp"), 1.2)
+    return mix([(latch, 0, 0.7), (latch, 0.05, 0.35), (creak, 0.06, 0.3), (air, 0.05, 0.25)])
+
+
+def door_shut(name):
+    """The same door pulled to: the air it pushes, wood on its frame, the latch."""
+    r = rng_for(name)
+    thump = mix([(decay(osc(lambda t: 150 - 60 * t / 0.2, 0.22, "tri"), 0.045, 0.002), 0, 1.0),
+                 (decay(osc(310, 0.1), 0.02, 0.001), 0, 0.35),
+                 (decay(svf(white(n_(0.05), r), 900, 0.8, "bp"), 0.012, 0.0005), 0, 0.6)])
+    latch = mix([(decay(osc(2400, 0.03), 0.006, 0.0003), 0, 1.0), (svf(white(n_(0.003), r), 3000, 0.7, "hp"), 0, 0.5)])
+    air = hann(svf(white(n_(0.16), r), 500, 0.8, "bp"), 2.0)
+    return reverb(mix([(air, 0, 0.3), (thump, 0.13, 1.0), (latch, 0.17, 0.45)]), 0.25, 0.12)
+
+
+def grass(name, k):
+    """A step on grass: a soft crush, a little different each time."""
+    r = rng_for(name)
+    d = 0.11 + 0.02 * k
+    x = svf(white(n_(d), r), 1700 + 500 * k, 0.9, "bp")
+    x = [v * (0.6 + 0.4 * r.random()) for v in x]
+    low = decay(osc(95 - 8 * k, 0.08), 0.02)
+    return mix([(hann(x, 0.5), 0, 0.8), (low, 0, 0.5)])
+
+
+def splash(name):
+    """Into the water: the plunge, the spray, and the drops coming back down."""
+    r = rng_for(name)
+    d = 0.8
+    nz = white(n_(d), r)
+    body = svf(nz, lambda t: 2600 * exp(-t * 3.2) + 500, 0.8)
+    body = mul(body, lambda t: min(1.0, t / 0.006) * exp(-t / 0.2))
+    spray = svf(nz, 5200, 0.7, "hp")
+    spray = mul(spray, lambda t: min(1.0, t / 0.03) * exp(-t / 0.3) * (0.6 + 0.4 * sin(2 * pi * 41 * t)))
+    plunge = decay(osc(lambda t: 170 - 110 * t / 0.25, 0.25), 0.07, 0.002)
+    ls = [(body, 0, 1.0), (spray, 0.02, 0.35), (plunge, 0, 0.8)]
+    for _ in range(9):
+        f0 = r.uniform(700, 1900)
+        ls.append((decay(osc(lambda t, f0=f0: f0 * (1 + 3.5 * t), 0.06), 0.02, 0.002), r.uniform(0.22, 0.72), r.uniform(0.08, 0.2)))
+    return mix(ls)
+
+
+def plop(name):
+    """Something small dropped in water: a float, a foot."""
+    r = rng_for(name)
+    b = decay(osc(lambda t: 380 * (1 + 9 * t), 0.11), 0.035, 0.003)
+    b2 = decay(osc(lambda t: 700 * (1 + 7 * t), 0.07), 0.02, 0.002)
+    sp = decay(svf(white(n_(0.12), r), 3000, 0.8, "bp"), 0.03, 0.002)
+    return mix([(b, 0, 1.0), (b2, 0.09, 0.4), (sp, 0, 0.25)])
+
+
+def pour(name):
+    """A watering can: a hiss of water with the patter of it landing."""
+    r = rng_for(name)
+    d = 0.95
+    nz = white(n_(d), r)
+    x = mix([(svf(nz, 3800, 1.2, "bp"), 0, 0.7), (svf(nz, 7000, 0.7, "hp"), 0, 0.25)])
+    x = mul(x, lambda t: 0.55 + 0.45 * sin(2 * pi * 17 * t) * sin(2 * pi * 5.3 * t))
+    ls = [(fade(x, 0.08, 0.25), 0, 0.6)]
+    for _ in range(26):
+        f0 = r.uniform(900, 2600)
+        ls.append((decay(osc(lambda t, f0=f0: f0 * (1 + 4 * t), 0.045), 0.014, 0.002), r.uniform(0.05, 0.8), r.uniform(0.1, 0.28)))
+    return mix(ls)
+
+
+def dig(name):
+    """A spade: into the earth, the heave, and what's thrown aside landing."""
+    r = rng_for(name)
+    d = 0.3
+    grit = svf(white(n_(d), r), lambda t: 900 + 2200 * t / d, 1.4, "bp")
+    grit = hann([v * (0.5 + 0.5 * r.random()) for v in grit], 1.6)
+    thump = decay(osc(lambda t: 120 - 50 * t / 0.15, 0.16, "tri"), 0.04, 0.002)
+    toss = hann(svf(white(n_(0.22), r), 1500, 0.8, "bp"), 0.6)
+    return mix([(grit, 0, 0.9), (thump, 0.2, 0.9), (toss, 0.34, 0.3)])
+
+
+def paper(name):
+    """A note unfolded: a run of small sharp crinkles."""
+    r = rng_for(name)
+    d = 0.42
+    nz = svf(white(n_(d), r), 2400, 0.7, "hp")
+    env = [0.0] * len(nz)
+    t = 0.0
+    while t < d - 0.03:
+        a, o, ln = r.uniform(0.3, 1.0), n_(t), n_(r.uniform(0.008, 0.03))
+        for i in range(ln):
+            if o + i < len(env):
+                env[o + i] = max(env[o + i], a * exp(-i / (ln * 0.35)))
+        t += r.uniform(0.012, 0.05)
+    return fade(svf([v * e for v, e in zip(nz, env)], 7500), 0.002, 0.05)
+
+
+def sit(name):
+    """Down onto a cushion."""
+    r = rng_for(name)
+    puff = hann(svf(white(n_(0.2), r), 600, 0.8), 0.45)
+    thump = decay(osc(lambda t: 110 - 40 * t / 0.12, 0.14), 0.04, 0.004)
+    return mix([(puff, 0, 0.9), (thump, 0.01, 0.7)])
+
+
+def beep(f, d):
+    return fade(svf(mix([(osc(f, d, "sq"), 0, 0.5), (osc(f, d), 0, 0.6)]), 4200), 0.004, 0.02)
+
+
+def clack(r):
+    return mix([(decay(osc(1700, 0.04), 0.008, 0.0004), 0, 1.0), (svf(white(n_(0.006), r), 2200, 0.7, "hp"), 0, 0.7),
+                (decay(osc(240, 0.06, "tri"), 0.015), 0, 0.6)])
+
+
+def ride_unlock(name):
+    """A rental coming unlocked: its lock, and three cheerful notes going up."""
+    r = rng_for(name)
+    return mix([(clack(r), 0, 0.6), (beep(1318.5, 0.07), 0.07, 0.7), (beep(1760.0, 0.07), 0.16, 0.7), (beep(2637.0, 0.14), 0.25, 0.7)])
+
+
+def ride_lock(name):
+    """And locked again: two notes down, and the lock."""
+    r = rng_for(name)
+    return mix([(beep(1760.0, 0.07), 0, 0.7), (beep(1318.5, 0.12), 0.09, 0.7), (clack(r), 0.24, 0.6)])
+
+
+BIKE_BELL = ((1, 1, 1), (2.76, 0.5, 0.7), (5.4, 0.25, 0.4), (8.93, 0.12, 0.25))
+
+
+def bike_bell():
+    one = bell(2350.0, 0.7, 0.22, BIKE_BELL)
+    return mix([(one, 0, 1.0), (one, 0.17, 0.9)])
+
+
+def ride_horn():
+    """A scooter's horn: two nasal meeps."""
+    def meep():
+        x = mix([(osc(466.2, 0.13, "saw"), 0, 0.6), (osc(587.3, 0.13, "saw"), 0, 0.5)])
+        return fade(svf(x, 1800, 2.0, "bp"), 0.006, 0.02)
+    return mix([(meep(), 0, 1.0), (meep(), 0.18, 1.0)])
+
+
+def ride_hum(name):
+    """An electric motor, as a seamless 2 s loop to be played faster the faster it's going. Every tone and every
+    wobble is a whole number of cycles over the loop, and nothing periodic goes through a filter, so the seam's exact."""
+    r = rng_for(name)
+    d = 2.0
+    low = mix([(osc(95, d), 0, 0.5), (osc(190, d), 0, 0.3), (osc(285, d), 0, 0.15), (osc(380, d), 0, 0.08)])
+    low = mul(low, lambda t: 1 + 0.12 * sin(2 * pi * 19 * t))
+    whine = mix([(osc(lambda t: 760 + 9 * sin(2 * pi * 6 * t), d), 0, 0.22), (osc(lambda t: 1140 + 12 * sin(2 * pi * 6 * t), d), 0, 0.08)])
+    tyres = loop_noise(d, r, lambda nz: svf(nz, 1100, 0.8, "bp"), 0.5)
+    return mix([(low, 0, 0.7), (whine, 0, 1.0), (tyres, 0, 0.16)])
+
+
+def skid(name):
+    """Tyres letting go."""
+    r = rng_for(name)
+    d = 0.5
+    sq = svf(osc(lambda t: 1500 - 500 * t / d + 60 * sin(2 * pi * 37 * t), d, "saw"), lambda t: 2200 - 700 * t / d, 5.0, "bp")
+    nz = svf(white(n_(d), r), 2800, 1.5, "bp")
+    x = mix([(sq, 0, 0.5), (nz, 0, 0.6)])
+    return fade(mul(x, lambda t: 0.7 + 0.3 * sin(2 * pi * 53 * t)), 0.01, 0.12)
+
+
+def wreck(name):
+    """A catastrophic wreck: the hit, metal landing all over the place, something sprung, glass, and then one wheel
+    going round and round on its rim until it lies down. And a last ding from the bell."""
+    r = rng_for(name)
+    clang_parts = ((1, 1, 1), (1.47, 0.7, 0.8), (2.09, 0.5, 0.6), (2.56, 0.4, 0.5), (3.61, 0.25, 0.4), (5.1, 0.15, 0.3))
+    boom = mix([(decay(osc(lambda t: 140 * (38 / 140) ** min(t / 0.5, 1), 0.7, "tri"), 0.17, 0.002), 0, 1.0),
+                (decay(svf(white(n_(0.4), r), 1800), 0.09, 0.001), 0, 0.9),
+                (decay(svf(white(n_(0.2), r), 4500, 0.7, "hp"), 0.03, 0.0005), 0, 0.5)])
+    ls = [(boom, 0, 1.0)]
+    for f, at, g in ((410, 0.0, 0.5), (620, 0.09, 0.45), (300, 0.21, 0.5), (890, 0.38, 0.35), (520, 0.62, 0.28), (1180, 0.8, 0.2)):
+        ls.append((bell(f, 0.9, 0.2, clang_parts), at, g))
+    for i in range(12):
+        at = r.uniform(0.08, 1.15)
+        burst = decay(svf(white(n_(0.07), r), r.uniform(1500, 5000), 2.0, "bp"), r.uniform(0.01, 0.03), 0.0005)
+        ls.append((burst, at, 0.55 * (1 - at / 1.5)))
+    for _ in range(8):
+        ls.append((bell(r.uniform(3200, 6200), 0.25, 0.06), r.uniform(0.12, 0.9), r.uniform(0.06, 0.14)))
+    sd = 0.5
+    sf = lambda t: 180 + 260 * t / sd + 70 * exp(-t * 4) * sin(2 * pi * 28 * t)
+    ls.append((decay(mix([(osc(sf, sd, "tri"), 0, 0.8), (osc(lambda t: 2 * sf(t), sd), 0, 0.3)]), 0.2, 0.004), 0.3, 0.28))
+    # The wheel: a ringing rim that wobbles round faster and faster as it settles, then stops dead.
+    wd = 1.35
+    ring = mix([(osc(1250, wd), 0, 0.6), (osc(1840, wd), 0, 0.4), (osc(2710, wd), 0, 0.25), (svf(white(n_(wd), r), 2600, 3.0, "bp"), 0, 0.5)])
+    ph = [0.0]
+
+    def wobble(t):
+        ph[0] += 5.0 * 4.2 ** (t / wd) / SR
+        return (0.5 + 0.5 * sin(2 * pi * ph[0])) ** 3 * (1 - 0.75 * t / wd)
+
+    ls.append((fade(mul(ring, wobble), 0.03, 0.004), 1.0, 0.55))
+    ls.append((decay(osc(lambda t: 190 - 80 * t / 0.1, 0.12, "tri"), 0.03, 0.001), 2.36, 0.5))
+    ls.append((bell(2350.0, 0.6, 0.2, BIKE_BELL), 2.52, 0.42))
+    return reverb(mix(ls), 0.5, 0.14)
+
+
 def effects():
     """name -> (builder, credit, options for finish())."""
     S = "synthesised"
@@ -395,6 +603,31 @@ def effects():
     e["goal"] = (lambda n: goal(), S + ": short brass-like fanfare (filtered sawtooths)", {"maxlen": 2.4})
     for k in range(5):
         e["voice-%d" % (k + 1)] = (lambda n, k=k: voice(k), S + ": low sawtooth through two moving formant filters ('wah-wah' teacher murmur, no speech)", {"fout": 0.03})
+    e.update(town_effects())
+    return e
+
+
+def town_effects():
+    """Tuttle Town's: all synthesised, so they build without the packs (`--town`)."""
+    S = "synthesised"
+    e = {}
+    e["door-open"] = (door_open, S + ": two latch clicks, a rising band-passed sawtooth creak and a breath of noise", {})
+    e["door-shut"] = (door_shut, S + ": a noise whoosh into a damped low thump and a latch click", {})
+    for k in range(3):
+        e["grass-%d" % (k + 1)] = (lambda n, k=k: grass(n, k), S + ": a short band-passed noise crush over a soft low tone", {"fout": 0.004})
+    e["splash"] = (splash, S + ": falling-filter noise plunge with spray and rising sine drops", {})
+    e["plop"] = (plop, S + ": two rising sine bubbles and a speck of noise", {})
+    e["pour"] = (pour, S + ": gurgling band-passed noise under a patter of rising sine drops", {})
+    e["dig"] = (dig, S + ": gritty noise sweep, a low thump and a soft scatter", {})
+    e["paper"] = (paper, S + ": high-passed noise in a run of sharp little bursts", {})
+    e["sit"] = (sit, S + ": a low-passed noise puff over a soft thump", {})
+    e["ride-unlock"] = (ride_unlock, S + ": a lock's clack and three rising square-and-sine beeps", {})
+    e["ride-lock"] = (ride_lock, S + ": two falling beeps and a lock's clack", {})
+    e["bike-bell"] = (lambda n: bike_bell(), S + ": inharmonic bell partials, struck twice", {})
+    e["ride-horn"] = (lambda n: ride_horn(), S + ": two band-passed sawtooth dyads ('meep meep')", {})
+    e["ride-hum"] = (ride_hum, S + ": sine harmonics of 95 Hz with a vibrato whine and looped tyre noise; a seamless 2 s loop", {"loop": True})
+    e["skid"] = (skid, S + ": resonant falling sawtooth squeal with band-passed noise", {})
+    e["wreck"] = (wreck, S + ": a low boom, inharmonic clangs, noise clatter, glassy chimes, a spring, a rim wobbling to rest and a bell", {"maxlen": 3.3})
     return e
 
 
@@ -700,6 +933,10 @@ def main():
     global JAM
     args = [a for a in sys.argv[1:]]
     only, keep = None, None
+    town = "--town" in args
+    if town:
+        args.remove("--town")
+        only = set(town_effects())
     for flag in ("--only", "--keep-wav"):
         if flag in args:
             i = args.index(flag)
@@ -709,14 +946,14 @@ def main():
                 only = set(val.split(","))
             else:
                 keep = val
-    if not args:
+    if not args and not town:
         raise SystemExit(__doc__)
-    JAM = os.path.abspath(args[0])
-    out = os.path.abspath(args[1]) if len(args) > 1 else DEFAULT_OUT
+    JAM = None if town else os.path.abspath(args[0])
+    out = os.path.abspath(args[0 if town else 1]) if len(args) > (0 if town else 1) else DEFAULT_OUT
     os.makedirs(out, exist_ok=True)
     tmp = keep or tempfile.mkdtemp(prefix="math-audio-")
     os.makedirs(tmp, exist_ok=True)
-    for p in ("kenney-music-loops", "kenney-impact-sounds", "kenney-interface-sounds"):
+    for p in () if town else ("kenney-music-loops", "kenney-impact-sounds", "kenney-interface-sounds"):
         lic = os.path.join(JAM, p, "audio", "License.txt")
         if not os.path.exists(lic) or "Creative Commons Zero" not in open(lic, errors="replace").read():
             raise SystemExit("pack %s is missing or its License.txt does not say CC0" % p)
@@ -777,6 +1014,8 @@ def main():
             for fn_, note in credits:
                 f.write("%s -- %s -- CC0 1.0\n" % (fn_, note))
         print("wrote CREDITS.txt")
+    if town:
+        print("add any new file to CREDITS.txt by hand, as '<file> -- <its note above> -- CC0 1.0': only a full build rewrites it")
     print("pre-encode loop WAVs are in", tmp)
 
 

@@ -174,6 +174,24 @@ struct HouseUseButton: View {
     }
 }
 
+/// The horn of whatever's being ridden, or its bell.
+struct HouseBellButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "bell.fill")
+                .font(.system(.headline, design: .rounded).weight(.heavy))
+                .padding(12)
+                .foregroundStyle(HouseWalkLook.ink)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(.white.opacity(0.7)).interactive(), in: .circle)
+        .accessibilityLabel("Ring the bell")
+        .accessibilityIdentifier("house.bell")
+    }
+}
+
 enum HouseWalkLook {
     static let ink = Color(red: 0.35, green: 0.23, blue: 0.16)
 }
