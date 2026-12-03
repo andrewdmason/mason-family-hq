@@ -461,6 +461,7 @@ struct HouseHomeView: View {
                     // (With a card up the purse is on the card.)
                     #if os(macOS)
                     if !grown { ToolbarItem(placement: .tuttlesTrailing) { heartsButton } }
+                    if walkabout.cult.begun { ToolbarItem(placement: .tuttlesTrailing) { orderButton } }
                     ToolbarItem(placement: .tuttlesTrailing) { bookButton }
                     #endif
                     ToolbarItem(placement: .tuttlesTrailing) { HousePurse(inBar: true) }
@@ -488,6 +489,8 @@ struct HouseHomeView: View {
             stage.bustle.start()
             // And so does the Huzz House, out on the bay.
             stage.huzz.start()
+            // And the Order's hoods, up at the big place.
+            stage.cult.start()
             walkabout.reshow = { show() }
             walkabout.refresh()
             ready = true
@@ -543,6 +546,7 @@ struct HouseHomeView: View {
                 case "plant": walkabout.sheet = .plant(HouseGarden.plot(0))
                 case "pond": walkabout.sheet = .project("pond")
                 case "hearts": walkabout.sheet = .hearts
+                case "order": walkabout.sheet = .order
                 case let card where card.hasPrefix("huzz:"): walkabout.huzz.use(String(card.dropFirst(5)))
                 default: walkabout.sheet = .book
                 }
@@ -615,6 +619,7 @@ struct HouseHomeView: View {
                 case .book: HouseBookSheet(walkabout: walkabout)
                 case .huzz: HuzzSheet(walkabout: walkabout)
                 case .hearts: HuzzBookSheet(walkabout: walkabout)
+                case .order: CultSheet(walkabout: walkabout)
                 }
             }
             .presentationDetents([.medium, .large])
@@ -912,6 +917,25 @@ struct HouseHomeView: View {
         .accessibilityIdentifier("house.hearts")
     }
 
+    /// How they stand with the Order of the Hum: there from the day they take its pamphlet.
+    private var orderButton: some View {
+        Button { walkabout.sheet = .order; MathAudio.shared.play("tap", volume: 0.4) } label: { Image(systemName: "flame.fill") }
+            .accessibilityLabel("The Order of the Hum")
+            .accessibilityIdentifier("house.order")
+    }
+
+    private var orderCircle: some View {
+        Button { walkabout.sheet = .order; MathAudio.shared.play("tap", volume: 0.4) } label: {
+            Image(systemName: "flame.fill")
+                .font(.system(.headline, design: .rounded).weight(.heavy))
+                .frame(width: 42, height: 42)
+                .foregroundStyle(Self.ink)
+        }
+        .glassEffect(.regular.tint(.white.opacity(0.6)).interactive(), in: .circle)
+        .accessibilityLabel("The Order of the Hum")
+        .accessibilityIdentifier("house.order")
+    }
+
     private var bookButton: some View {
         Button { walkabout.sheet = .book; MathAudio.shared.play("tap", volume: 0.4) } label: { Image(systemName: "backpack.fill") }
             .accessibilityLabel("Your book of finds")
@@ -1012,6 +1036,7 @@ struct HouseHomeView: View {
                     Spacer()
                     #if os(macOS)
                     if playing, !grown { heartsCircle.opacity(choosing == nil ? 1 : 0) }
+                    if playing, walkabout.cult.begun { orderCircle.opacity(choosing == nil ? 1 : 0) }
                     if playing { bookCircle.opacity(choosing == nil ? 1 : 0) }
                     #endif
                     HousePurse().opacity(choosing == nil ? 1 : 0)
@@ -1067,6 +1092,7 @@ struct HouseHomeView: View {
                 #if os(iOS)
                 // Their book of finds: on the phone there's no room for it in the bar. And their book of the Huzz House.
                 if playing, !grown, placing == nil, !moving { heartsCircle }
+                if playing, walkabout.cult.begun, placing == nil, !moving { orderCircle }
                 if playing, placing == nil, !moving { bookCircle }
                 #endif
                 if floors.count > 1 { floorPicker }

@@ -271,6 +271,17 @@ final class HouseWalker {
         node.name = "who:\(name)"
     }
 
+    /// What they've on over everything, if anything: the Order's robe (HouseCult.swift), hood up, with nothing of them
+    /// showing. On the renderer's thread.
+    private var garment: SCNNode?
+    var robed: Bool { garment != nil }
+    func wear(_ robe: SCNNode?) {
+        garment?.removeFromParentNode()
+        garment = robe
+        if let robe { node.addChildNode(robe) }
+        figure.node.isHidden = robe != nil
+    }
+
     func setLook(_ new: MathLook) {
         guard new != look else { return }
         look = new

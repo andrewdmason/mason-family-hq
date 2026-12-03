@@ -89,6 +89,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     let bustle = HouseBustle()
     /// And who lives out at the Huzz House, on the bay (HuzzCast.swift).
     let huzz = HuzzCast()
+    /// And the Order's hoods, about the big place and in its hall (CultCast.swift).
+    let cult = CultCast()
     /// The floor of the open house that's shown, for the renderer's thread.
     private var lifeFloor: Int?
 
@@ -223,6 +225,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         ground.boxes = HouseTown.ground.boxes
         scene.rootNode.addChildNode(bustle.node)
         scene.rootNode.addChildNode(huzz.node)
+        scene.rootNode.addChildNode(cult.node)
         // (Nothing's built until there's a street to show: `show`.)
         frame()
     }
@@ -282,6 +285,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         propHolder.isHidden = under
         bustle.node.isHidden = under
         huzz.node.isHidden = under
+        cult.node.isHidden = under
         // (Nothing else is down there: no street, and nobody else's house.)
         for (kid, b) in built { b.node.isHidden = under && kid != opened }
         scene.background.contents = under ? HouseLook.color("3b2f26") : sky.picture
@@ -476,6 +480,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         lock.lock(); lifeFloor = home?.showing; openNow = open; lock.unlock()
         // (Which of the Huzz House's walls are in the way goes by where it's seen from, too.)
         if huzzOpen { showHuzz(animated: animated) }
+        if cultOpen { showCult(animated: animated) }
         tidy()
     }
 
@@ -975,6 +980,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         let open = openNow, shown = lifeFloor
         var follow = following
         var all = targets
+        let robed = self.robed
         lock.unlock()
         /// Indoors (or upstairs, or down) they're seen when that house is open on that floor; out of doors, always.
         func hidden(_ who: HouseWalker) -> Bool {
@@ -989,8 +995,19 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         // The town goes about its business, whoever's watching; and nobody walks through a car.
         bustle.step(dt, player: walker.flatMap { arrived && $0.floor == 0 ? $0.at : nil })
         huzz.step(dt, player: walker.flatMap { arrived && $0.floor == 0 ? $0.at : nil })
+        cult.step(dt, player: walker.flatMap { arrived && $0.floor == 0 ? $0.at : nil })
         ground.moving = bustle.inTheRoad
         guard let walker, arrived else { return false }
+        // The Order's robe goes on and comes off here, where their figure's this thread's to change.
+        if walker.robed != robed {
+            var robe: SCNNode?
+            if robed {
+                let made = HouseCult.figure(robe: "2c2338", trim: "b08d3c", tall: walker.height * 1.06)
+                HouseLook.physical(made)
+                robe = made
+            }
+            walker.wear(robe)
+        }
         let moved = walker.step(dt, steer: steer, running: running, facing: facing, ground: ground) { p, _, floor in
             let under = Self.surface(p, floor, houses, decks, platforms)
             return (under.y, under.wet)
@@ -1029,6 +1046,15 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
                 self?.showHuzz(animated: true)
             }
         }
+        // And in the Order's hall, up at the big place.
+        let hooded = walker.floor == 0 && HouseCult.hall.holds(SIMD2(walker.at.x, walker.at.z))
+        if hooded != inCult {
+            inCult = hooded
+            DispatchQueue.main.async { [weak self] in
+                self?.cultOpen = hooded
+                self?.showCult(animated: true)
+            }
+        }
         var began = false
         if simd_length(steer) > 0.05, !follow {
             follow = true
@@ -1061,10 +1087,17 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             all.append(HouseTarget(id: "walker:\(person.n)", at: SIMD3(person.at.x, 0, person.at.y),
                                    label: "Talk to \(HouseChats.walkers[person.n].name)", reach: 2.2, symbol: "bubble.left.fill"))
         }
+        // The Order's hoods, the same: the hall's own for somebody in the hall, the rest for anybody out of doors.
+        for hood in cult.about(inside: hooded) {
+            all.append(HouseTarget(id: "cult:\(hood.member.id)", at: SIMD3(hood.at.x, 0, hood.at.y),
+                                   label: "Talk to \(hood.member.name)", reach: 2.2, symbol: "bubble.left.fill"))
+        }
         // What's in reach: the nearest thing that can be used, on the floor they're on.
         var best: (target: HouseTarget, gap: Float)?
         if walker.free {
             for target in all where target.floor == walker.floor && (walker.floor == 0 || target.house == walker.house) {
+                // (What's in the hall is the hall's: not reached through its wall, from the lawn.)
+                if target.id.hasPrefix("cultin:"), !hooded { continue }
                 let gap = simd_distance(SIMD2(target.at.x, target.at.z), SIMD2(walker.at.x, walker.at.z))
                 if gap <= target.reach, best == nil || gap < best!.gap { best = (target, gap) }
             }
@@ -1345,6 +1378,50 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
 
     /// Which of the Huzz House's walls are cut down just now, for the tests.
     var huzzCut: [String] { huzzWalls.filter { !$0.value.cut.isHidden }.keys.sorted() }
+
+    /// Whoever's playing is in the Order's hall: as the renderer's thread last saw, and as the hall's been shown.
+    private var inCult = false
+    private(set) var cultOpen = false
+    /// Whether whoever's playing has the Order's robe on, for the renderer's thread to see to.
+    private var robed = false
+    private lazy var cultUpper = land.childNode(withName: HouseCult.upperName, recursively: true)
+    private lazy var cultWalls: [String: (whole: SCNNode, cut: SCNNode)] = {
+        var out: [String: (whole: SCNNode, cut: SCNNode)] = [:]
+        for side in HouseCult.sides {
+            guard let whole = land.childNode(withName: HouseCult.wallName(side), recursively: true),
+                  let cut = land.childNode(withName: HouseCult.wallName(side, low: true), recursively: true) else { continue }
+            out[side] = (whole, cut)
+        }
+        return out
+    }()
+
+    /// The Order's robe, on or off whoever's playing.
+    func setRobed(_ on: Bool) {
+        lock.lock(); robed = on; lock.unlock()
+    }
+
+    /// Show the Order's hall as it should be, the way the Huzz House is: whole from outside; with somebody in it, the
+    /// storey over it off, and whichever walls stand between them and the camera cut down.
+    private func showCult(animated: Bool) {
+        if let upper = cultUpper, upper.isHidden != cultOpen || upper.hasActions {
+            upper.removeAllActions()
+            if cultOpen {
+                upper.runAction(animated ? .sequence([.fadeOut(duration: 0.25), .hide()]) : .hide())
+            } else {
+                upper.isHidden = false
+                upper.runAction(.fadeIn(duration: animated ? 0.25 : 0))
+            }
+        }
+        let down: [String: Bool] = ["e": vantage.x > 0, "w": vantage.x < 0, "s": vantage.z > 0, "n": vantage.z < 0]
+        for (side, wall) in cultWalls {
+            let low = cultOpen && (down[side] ?? false)
+            wall.whole.isHidden = low
+            wall.cut.isHidden = !low
+        }
+    }
+
+    /// Which of the hall's walls are cut down just now, for the tests.
+    var cultCut: [String] { cultWalls.filter { !$0.value.cut.isHidden }.keys.sorted() }
 
     /// Take the museum's beams and pediment away (somebody's inside, and couldn't be seen for them), or put them back.
     private func openMuseum(_ open: Bool) {

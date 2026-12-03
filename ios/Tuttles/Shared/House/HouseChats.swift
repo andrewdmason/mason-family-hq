@@ -199,7 +199,8 @@ enum HouseChats {
                     "Good day. One has been expecting somebody. You'll do."],
             about: ["The big place was my grandfather's. He was also a lion. It runs in the family.",
                     "One has a butler called Higgins. He walks up and down the drive, so one knows the drive is still there.",
-                    "One doesn't do anything, exactly. One presides."],
+                    "One doesn't do anything, exactly. One presides.",
+                    "One has let the south wing to a reading group. Very quiet people. They pay in candles. One has never had so many candles."],
             asker: { asker($0, .gem,
                            ask: ["Very well. Question the first: what does \u{201C}{word}\u{201D} mean?",
                                  "Question the second: \u{201C}{word}.\u{201D} Its meaning, please.",
@@ -307,7 +308,8 @@ enum HouseChats {
         Walker(name: "Higgins", voice: HouseVoice(pitch: 125, range: 2, pace: 1.2, size: 0.92),
                hello: ["Good day. Higgins, butler to Sir Reginald. One walks the drive.",
                        "Ah. A visitor. Sir Reginald is at home. He is always at home."],
-               topics: [("Why do you walk up and down the drive?", "So Sir Reginald knows the drive is still there. It always is. One checks."),
+               topics: [("Who are the people in the hoods?", "A reading group, one is told. Sir Reginald has let them the south wing. One has no opinion about hoods. None whatsoever."),
+                        ("Why do you walk up and down the drive?", "So Sir Reginald knows the drive is still there. It always is. One checks."),
                         ("What's Sir Reginald like?", "Very grand. Very particular. If you answer his three questions, he gives a gem. He enjoys it, though he'd never say."),
                         ("Do you like being a butler?", "One is very good at it. Being good at things is a kind of liking them.")]),
     ]
@@ -594,6 +596,8 @@ extension HouseWalkabout {
         holding = n
         let day = MathStore.day()
         MathAudio.shared.play("tap", volume: 0.5)
+        // (Higgins has something else to say to anybody who's seen under the High Hood's hood. CultWalk.swift.)
+        if walker.name == "Higgins", let knows = cult.higgins { return walkerChat(n, knows, asked: []) }
         walkerChat(n, walker.hello[Int(HouseFinds.seed(walker.name, day) % UInt64(walker.hello.count))], asked: [])
     }
 

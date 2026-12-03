@@ -183,7 +183,7 @@ enum HouseTown {
     static func land() -> SCNNode {
         let land = SCNNode()
         land.name = "land"
-        for part in [grass(), roads(), lawns(), neighbours(), estate(), park(), hills(), trees(), HouseBay.land()] { land.addChildNode(part) }
+        for part in [grass(), roads(), lawns(), neighbours(), estate(), HouseCult.land(), park(), hills(), trees(), HouseBay.land()] { land.addChildNode(part) }
         return land
     }
 
@@ -536,12 +536,13 @@ enum HouseTown {
         return onHill ? nil : 0
     }
 
-    private static let estateTrees: [(Double, Double, Bool)] = [(24.5, -40.5, true), (31, -39.8, false), (52, -39.8, true), (63.5, -58, true), (24.2, -58.6, true), (63, -40.4, false)]
+    private static let estateTrees: [(Double, Double, Bool)] = [(24.5, -40.5, true), (31, -39.8, false), (64.4, -54.4, false), (63.5, -58, true), (24.2, -58.6, true), (63, -40.4, false)]
     private static let parkTrees: [(Double, Double, Bool)] = [(81, -55, true), (85, -57, true), (92, -55.5, false), (94, -46, true), (81.5, -46, false), (88, -43, true)]
     /// The big place's blocks: where each starts, how wide and deep it is, and how high. A U open to the east,
     /// as the real one is: a tall spine down its west side and a wing out from each end, with a garage apart.
+    /// (Its south wing isn't one of them: that's the Order's hall, which can be walked into. HouseCultLand.swift.)
     private static let estateBlocks: [(x: Float, z: Float, w: Float, d: Float, h: Float)] = [
-        (26, -58, 7, 17, 6.4), (33, -58, 16, 6, 4.6), (33, -47, 19, 6, 4.6), (56.5, -57.5, 6, 5, 3.2),
+        (26, -58, 7, 17, 6.4), (33, -58, 16, 6, 4.6), (56.5, -57.5, 6, 5, 3.2),
     ]
 
     /// The big place behind the north side of Avalon: long, white, flat-roofed, with a pool in its courtyard,
@@ -845,7 +846,7 @@ enum HouseTown {
         for plinth in HouseTownProps.museumPlinths { posts.append(.init(at: m + SIMD2(plinth.at.x, plinth.at.z), radius: 0.3)) }
         for (x, z, large) in estateTrees + parkTrees { posts.append(.init(at: SIMD2(Float(x), Float(z)), radius: large ? 0.5 : 0.38)) }
         for spot in woods { posts.append(.init(at: SIMD2(spot.at.x, spot.at.z), radius: spot.large ? 0.5 : 0.38)) }
-        return (posts + HouseBay.ground.posts, boxes + HouseBay.ground.boxes)
+        return (posts + HouseBay.ground.posts + HouseCult.ground.posts, boxes + HouseBay.ground.boxes + HouseCult.ground.boxes)
     }()
 
     /// Every tree of the town that isn't the big place's or the park's: where it stands, and how big it's grown.
