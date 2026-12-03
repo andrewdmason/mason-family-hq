@@ -510,3 +510,23 @@ final class CultDesk {
         kid && state.did(HouseCult.spanner) ? CultScript.higginsKnows : nil
     }
 }
+
+#if DEBUG
+extension HuzzWord {
+    /// A few words for the hoods to ask, where none have been learned (the demo, with `--house-cult`).
+    static let samples: [HuzzWord] = {
+        let words: [(word: String, meaning: String, right: String, wrong: [String])] = [
+            ("swift", "moving very fast", "fast", ["slow", "strong", "active"]),
+            ("keen", "very eager or interested", "eager", ["bored", "clean", "nervous"]),
+            ("fraud", "dishonest trickery used to gain money", "scam", ["honesty", "joke", "crime"]),
+            ("urgent", "needing attention right away", "pressing", ["unimportant", "loud", "slow"]),
+        ]
+        return words.map { w in
+            let wrong: [HuzzWord.Wrong] = w.wrong.map { HuzzWord.Wrong(text: $0, why: nil) }
+            var word = HuzzWord(word: w.word, meaning: w.meaning, example: nil, right: w.right, wrong: wrong)
+            word.id = "w:" + w.word
+            return word
+        }
+    }()
+}
+#endif
