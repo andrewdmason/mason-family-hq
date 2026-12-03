@@ -7,14 +7,15 @@ import SceneKit
 // says READING GROUP. Step in and the roof comes away and the walls in the
 // way come down (HouseStage.showCult), and there's the nave: benches,
 // seven candles on stands, a lectern with the Book of Drips, robes on pegs;
-// then a screen with a gate in it, and behind that the Sanctum: an altar,
-// the Elder Valve up out of the floor, the Sacred Spanner on its plinth and
-// a shelf of milk nobody will explain.
+// then a screen with a gate in it, and behind that the Sanctum: a table
+// with a very clean cloth, the Elder Valve up out of the floor, the Sacred
+// Chalice on its plinth (an egg cup) and a shelf of milk, for after.
 //
 // And what the Order's made of: a hood's figure (a robe, a hood with
-// nothing in it but two lit eyes, hands in its sleeves), and the few things
-// the walkabout stands about for them (a shut door, a flame, a lost page,
-// the Spanner, a saucer).
+// nothing in it but two lit eyes, hands in its sleeves, and a paddle that's
+// out of sight until it's pickleball), and the few things the walkabout
+// stands about for them (a shut door, a flame, a lost page, the Chalice,
+// and the court the pool becomes, with its net, its board and a ball).
 
 extension HouseCult {
     // MARK: The hall
@@ -140,9 +141,9 @@ extension HouseCult {
         sign.eulerAngles = SCNVector3(0, 0, Float.pi / 2)
         inside.add(sign, gate.x, H + 3.05, gate.y)
 
-        // The Sanctum. An altar, with a cloth and two candles that are always lit.
+        // The Sanctum. A table, with a very clean cloth and two candles that are always lit.
         put(inside, 0.9, 0.95, 1.9, MathMat.color("3a3340"), altar.x, 0.475, altar.y)
-        put(inside, 0.98, 0.04, 1.98, crimson, altar.x, 0.97, altar.y)
+        put(inside, 0.98, 0.04, 1.98, MathMat.color("fbfbf6"), altar.x, 0.97, altar.y)
         for s: Float in [-1, 1] {
             inside.add(MathShape.cylinder(0.05, 0.3, wax, segments: 8), altar.x, H + 1.14, altar.y + s * 0.7)
             let flame = MathShape.sphere(0.055, MathMat.color("ffd23a", glow: 1), segments: 8)
@@ -181,12 +182,12 @@ extension HouseCult {
         dial.eulerAngles = SCNVector3(0, 0, Float.pi / 2)
         inside.add(dial, valve.x + 0.47, H + 2.0, valve.y + 0.2)
         put(inside, 0.03, 0.13, 0.02, red, valve.x + 0.5, 2.03, valve.y + 0.22)
-        // The plinth the Spanner lies on (the Spanner's the walkabout's: `prop("spanner")`).
+        // The plinth the Chalice stands on (the Chalice is the walkabout's: `prop("chalice")`).
         inside.add(MathShape.cylinder(0.34, 0.08, stone, segments: 14), plinth.x, H + 0.05, plinth.y)
         inside.add(MathShape.cylinder(0.24, 0.8, stone, segments: 14), plinth.x, H + 0.47, plinth.y)
         inside.add(MathShape.cylinder(0.32, 0.07, stone, segments: 14), plinth.x, H + 0.9, plinth.y)
         put(inside, 0.5, 0.07, 0.5, crimson, plinth.x, 0.96, plinth.y)
-        // A shelf of milk. Forty bottles. Nobody will say.
+        // A shelf of milk. Forty bottles. For after.
         put(inside, 2.5, 0.07, 0.5, wood, milk.x, 0.82, milk.y - 0.1)
         for s: Float in [-1, 1] { put(inside, 0.08, 0.8, 0.46, darkWood, milk.x + s * 1.15, 0.4, milk.y - 0.1) }
         let cap = MathMat.color("3f7fb5"), white = MathMat.color("fbfbf6")
@@ -344,9 +345,20 @@ extension HouseCult {
             body.add(feather, 0.12, 1.22, 0.36)
         default: break
         }
+        // A pickleball paddle, up out of the right sleeve: there all along, and out of sight until it's wanted (CultCast).
+        let paddle = SCNNode()
+        paddle.name = paddleName
+        paddle.add(MathShape.cylinder(0.022, 0.16, MathMat.color("2a2630"), segments: 8), 0, 0.08, 0)
+        paddle.add(MathShape.box(0.2, 0.25, 0.022, MathMat.color("e58a3a"), round: 0.02), 0, 0.28, 0)
+        paddle.add(MathShape.box(0.21, 0.03, 0.026, MathMat.color("fbfbf6")), 0, 0.39, 0)
+        paddle.eulerAngles = SCNVector3(0.2, 0, -0.35)
+        paddle.isHidden = true
+        body.add(paddle, 0.33, 1.0, 0.16)
         body.simdScale = SIMD3(repeating: tall / 1.78)
         return holder
     }
+
+    static let paddleName = "cult-paddle"
 
     static func figure(of member: Member) -> SCNNode {
         figure(robe: member.robe, trim: member.trim, tall: member.tall, carries: member.carries, crowned: member.id == "hood",
@@ -355,7 +367,27 @@ extension HouseCult {
 
     // MARK: What the walkabout stands about
 
-    static let propKeys = ["cult:door", "cult:gate", "cult:flame", "cult:page", "cult:spanner", "cult:saucer", "cult:ring"]
+    static let propKeys = ["cult:door", "cult:gate", "cult:flame", "cult:page", "cult:chalice", "cult:firstball", "cult:court", "cult:rally", "cult:ball"]
+
+    /// How long the court's painted, and how wide; how far the Kitchen comes out from the net; and how high a ball's hit from.
+    static let courtSize = SIMD2<Float>(10.2, 2.5), kitchen: Float = 1.7, hitHigh: Float = 0.95
+
+    /// A ball, to be thrown about: yellow, with holes, named so whoever wants it can find it.
+    private static func ball() -> SCNNode {
+        let ball = MathShape.sphere(0.075, MathMat.color("e9f04a", glow: 0.35), segments: 12)
+        ball.name = "ball"
+        ball.castsShadow = false
+        return ball
+    }
+
+    /// A ball's flight along the court, from `from` to `to` (metres east of the net), up to `peak` on the way, in `time`.
+    static func flight(from: Float, to: Float, peak: Float = 1.7, land: Float = hitHigh, time: TimeInterval = 0.75) -> SCNAction {
+        .customAction(duration: time) { node, t in
+            let k = Float(t) / Float(time)
+            let y = hitHigh + (land - hitHigh) * k + (peak - max(hitHigh, land)) * 4 * k * (1 - k)
+            node.simdPosition = SIMD3(from + (to - from) * k, y, 0)
+        }
+    }
 
     /// One of the Order's things, by its key.
     static func prop(_ key: String) -> SCNNode? {
@@ -395,39 +427,73 @@ extension HouseCult {
             sheet.eulerAngles = SCNVector3(0.12, 0.5, 0.08)
             holder.add(sheet, 0, 0.05, 0)
             for i in 0..<5 { holder.add(MathShape.box(0.22, 0.004, 0.02, MathMat.color("5a3566")), 0, 0.066, -0.14 + Float(i) * 0.07, ry: 0.5) }
-        case "cult:spanner":
-            // The Sacred Spanner: far too big, and gold. Stood on its plinth, jaws up.
+        case "cult:chalice":
+            // The Sacred Chalice: an egg cup, in gold, with a chicken on it. Stood on its plinth, far too small for it.
             let metal = MathMat.color("f0cf6a", glow: 0.25)
-            let spanner = SCNNode()
-            spanner.add(MathShape.box(0.13, 0.95, 0.06, metal), 0, 0.55, 0)
+            let cup = SCNNode()
+            cup.add(MathShape.cylinder(0.075, 0.02, metal, segments: 14), 0, 0.01, 0)
+            cup.add(MathShape.cylinder(0.022, 0.07, metal, segments: 8), 0, 0.055, 0)
+            let bowl = MathShape.sphere(0.07, metal, segments: 14)
+            bowl.scale = SCNVector3(1, 0.9, 1)
+            cup.add(bowl, 0, 0.14, 0)
+            cup.add(MathShape.cylinder(0.062, 0.012, MathMat.color("7a1f2a"), segments: 14), 0, 0.185, 0)
+            // (The chicken.)
+            cup.add(MathShape.sphere(0.022, MathMat.color("fff1b8"), segments: 8), 0, 0.14, 0.066)
+            cup.add(MathShape.sphere(0.008, MathMat.color("e58a3a"), segments: 6), 0, 0.14, 0.088)
+            cup.scale = SCNVector3(1.7, 1.7, 1.7)
+            cup.eulerAngles = SCNVector3(0, HouseStage.corner, 0)
+            cup.runAction(.repeatForever(.sequence([.moveBy(x: 0, y: 0.05, z: 0, duration: 1.2), .moveBy(x: 0, y: -0.05, z: 0, duration: 1.2)])))
+            holder.addChildNode(cup)
+        case "cult:firstball":
+            // What's on the plinth once the egg cup's gone back to the kitchen: the club's first ball, on a cushion.
+            holder.add(MathShape.box(0.3, 0.07, 0.3, MathMat.color("5a3566"), round: 0.03), 0, 0.035, 0)
+            holder.add(ball(), 0, 0.14, 0)
+        case "cult:court":
+            // The pool, drained and painted: a pickleball court, its net across the middle, and the club's board at the east end.
+            let green = MathMat.color("3f8f5a"), blue = MathMat.color("2f6fa8"), orange = MathMat.color("d9763a"), white = MathMat.color("fbfbf6")
+            let pool = court.hi - court.lo, long = courtSize.x, wide = courtSize.y
+            let flat = SCNNode()
+            flat.add(MathShape.box(pool.x, 0.02, pool.y, MathMat.color("d9d2c0")), 0, 0.012, 0)
+            flat.add(MathShape.box(pool.x - 0.3, 0.02, pool.y - 0.16, green), 0, 0.018, 0)
+            flat.add(MathShape.box(long, 0.02, wide, blue), 0, 0.024, 0)
+            flat.add(MathShape.box(kitchen * 2, 0.02, wide, orange), 0, 0.028, 0)
+            func stripe(_ w: Float, _ l: Float, _ x: Float, _ z: Float) { flat.add(MathShape.box(w, 0.02, l, white), x, 0.033, z) }
             for s: Float in [-1, 1] {
-                let jaw = MathShape.box(0.1, 0.3, 0.06, metal)
-                jaw.eulerAngles = SCNVector3(0, 0, -s * 0.35)
-                spanner.add(jaw, s * 0.14, 1.12, 0)
+                stripe(long, 0.05, 0, s * wide / 2)
+                stripe(0.05, wide, s * long / 2, 0)
+                stripe(0.05, wide, s * kitchen, 0)
+                stripe(long / 2 - kitchen, 0.05, s * (kitchen + (long / 2 - kitchen) / 2), 0)
             }
-            spanner.add(MathShape.box(0.3, 0.12, 0.06, metal), 0, 1.0, 0)
-            let ring = SCNNode(geometry: SCNTorus(ringRadius: 0.12, pipeRadius: 0.04))
-            ring.geometry?.materials = [metal]
-            ring.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
-            spanner.add(ring, 0, 0.1, 0)
-            spanner.eulerAngles = SCNVector3(0, HouseStage.corner, 0.12)
-            spanner.runAction(.repeatForever(.sequence([.moveBy(x: 0, y: 0.06, z: 0, duration: 1.2), .moveBy(x: 0, y: -0.06, z: 0, duration: 1.2)])))
-            holder.addChildNode(spanner)
-        case "cult:saucer":
-            // What the Order leaves by the hydrant now: a saucer of milk, and the bottle.
-            holder.add(MathShape.cylinder(0.24, 0.035, MathMat.color("dfe9f5"), segments: 18), 0, 0.02, 0)
-            holder.add(MathShape.cylinder(0.19, 0.02, MathMat.color("fdfdf8"), segments: 18), 0, 0.04, 0)
-            holder.add(MathShape.cylinder(0.065, 0.24, MathMat.color("fbfbf6"), segments: 8), 0.36, 0.12, -0.1)
-            holder.add(MathShape.cylinder(0.04, 0.06, MathMat.color("3f7fb5"), segments: 8), 0.36, 0.27, -0.1)
-        case "cult:ring":
-            // Or, for the Tightener: candles all round him, lit.
-            for i in 0..<9 {
-                let a = Float(i) / 9 * 2 * .pi
-                holder.add(MathShape.cylinder(0.045, 0.16, MathMat.color("f6efd9"), segments: 8), sin(a) * 1.05, 0.08, cos(a) * 1.05)
-                let flame = MathShape.sphere(0.04, MathMat.color("ffd23a", glow: 1), segments: 6)
-                flame.scale = SCNVector3(1, 1.5, 1)
-                holder.add(flame, sin(a) * 1.05, 0.2, cos(a) * 1.05)
-            }
+            let ground = flat.flattenedClone()
+            ground.castsShadow = false
+            holder.addChildNode(ground)
+            let net = SCNNode()
+            for s: Float in [-1, 1] { net.add(MathShape.cylinder(0.045, 1.0, iron, segments: 8), 0, 0.5, s * (pool.y / 2 - 0.08)) }
+            net.add(MathShape.box(0.02, 0.72, pool.y - 0.2, MathMat.color("20202a", alpha: 0.45)), 0, 0.5, 0)
+            net.add(MathShape.box(0.035, 0.06, pool.y - 0.2, white), 0, 0.89, 0)
+            holder.addChildNode(net.flattenedClone())
+            // The board: what they are now, and what they were.
+            let plum = MathMat.color("5a3566"), cream = MathMat.color("f6efd9")
+            let sign = SCNNode()
+            let top = MathMat.sign("THE ORDER OF THE DINK", ink: "f6efd9", paper: "5a3566", width: 512, height: 110)
+            let under = MathMat.sign("formerly of the Hum", ink: "5a3566", paper: "f6efd9", width: 512, height: 72)
+            sign.add(MathShape.faced(2.0, 0.44, 0.07, [top, plum, plum, plum, plum, plum]), 0, 1.75, 0.08)
+            sign.add(MathShape.faced(2.0, 0.3, 0.07, [under, cream, cream, cream, cream, cream]), 0, 1.36, 0.08)
+            sign.add(MathShape.box(0.12, 2.0, 0.12, darkWood), 0, 1.0, 0)
+            let at = board - courtMid
+            holder.add(sign.flattenedClone(), at.x, 0, at.y, ry: HouseStage.corner)
+        case "cult:rally":
+            // Two of them are always at it: the ball, over the net and back, for ever.
+            let lob = ball()
+            let west = courtWest.x - courtMid.x + 0.45, east = courtEast.x - courtMid.x - 0.45
+            lob.simdPosition = SIMD3(west, hitHigh, 0)
+            lob.runAction(.repeatForever(.sequence([flight(from: west, to: east, time: 1.15), .wait(duration: 0.2), flight(from: east, to: west, time: 1.15), .wait(duration: 0.2)])))
+            holder.addChildNode(lob)
+        case "cult:ball":
+            // The ball of a game that's on: the walkabout sends it where each point goes (CultWalk.swift).
+            let served = ball()
+            served.simdPosition = SIMD3(courtWest.x - courtMid.x + 0.45, hitHigh, 0)
+            holder.addChildNode(served)
         default: return nil
         }
         return holder

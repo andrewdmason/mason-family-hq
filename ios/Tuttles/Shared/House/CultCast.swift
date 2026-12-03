@@ -5,7 +5,10 @@ import SceneKit
 // the gravel, one along the lawn's edge, one by Tuttles with her notebook,
 // and three in the hall. They glide more than walk, with a bob to it. Come
 // near and whoever it is stops, turns their hood your way and gives a small
-// bow; their name shows when you're close enough to want it.
+// bow; their name shows when you're close enough to want it. Some of them
+// can be sent to stand somewhere else for now (round a Keeper in the
+// Sanctum; on the court, once the pool's a court), and once it's pickleball
+// every one of them has a paddle out.
 //
 // Like the town's other comings and goings (HouseBustle.swift,
 // HuzzCast.swift) everybody's made once, when the town comes on screen
@@ -16,10 +19,17 @@ import SceneKit
 final class CultCast {
     let node = SCNNode()
 
+    /// Somewhere one of them's been sent to stand, and what they're turned to there.
+    struct Spot: Equatable {
+        let at: SIMD2<Float>
+        let toward: SIMD2<Float>
+    }
+
     private final class Hood {
         let member: HouseCult.Member
         let holder: SCNNode
         let body: SCNNode?
+        let paddle: SCNNode?
         let sign: SCNNode
         var at: SIMD2<Float>
         var high: Float = 0
@@ -43,6 +53,7 @@ final class CultCast {
             HouseLook.physical(holder)
             holder.name = "cult:\(member.id)"
             body = holder.childNode(withName: "body", recursively: false)
+            paddle = holder.childNode(withName: HouseCult.paddleName, recursively: true)
             sign = HouseProps.sign([member.name], ink: "f6efd9", paper: "3b2d4f")
             sign.enumerateHierarchy { n, _ in n.geometry?.materials.forEach { $0.lightingModel = .constant } }
             sign.simdScale = SIMD3(repeating: 0.34)
@@ -74,8 +85,9 @@ final class CultCast {
     private var hoods: [Hood] = []
     private var started = false
     /// Left here by whoever knows, taken up by the renderer's thread: who's been sent where, and who's stopped to talk.
-    private var sent: [String: SIMD2<Float>] = [:]
+    private var sent: [String: Spot] = [:]
     private var held: String?
+    private var sporting = false
     /// Where each of them has got to, as the renderer's thread last saw.
     private var places: [String: SIMD2<Float>] = [:]
 
@@ -100,11 +112,18 @@ final class CultCast {
         lock.unlock()
     }
 
-    /// Some of them are wanted somewhere else for now (down at the hydrant, for the Opening); anybody not named goes
-    /// back to their own ground.
-    func send(_ spots: [String: SIMD2<Float>]) {
+    /// Some of them are wanted somewhere else for now (round the Keeper, for the Tasting; on the court); anybody not
+    /// named goes back to their own ground.
+    func send(_ spots: [String: Spot]) {
         lock.lock()
         sent = spots
+        lock.unlock()
+    }
+
+    /// It's pickleball now (or it isn't): paddles out, all of them.
+    func sport(_ on: Bool) {
+        lock.lock()
+        sporting = on
         lock.unlock()
     }
 
@@ -134,7 +153,7 @@ final class CultCast {
     /// A moment of their day, on the renderer's thread.
     func step(_ dt: Float, player: SIMD3<Float>?) {
         lock.lock()
-        let all = hoods, sent = self.sent, held = self.held
+        let all = hoods, sent = self.sent, held = self.held, sporting = self.sporting
         lock.unlock()
         var now: [String: SIMD2<Float>] = [:]
         for hood in all {
@@ -151,12 +170,13 @@ final class CultCast {
             hood.walking = false
             if let spot = sent[member.id] {
                 // Sent somewhere: there, and stood.
-                if hood.sent != spot {
-                    hood.sent = spot
-                    hood.at = spot
-                    hood.yaw = atan2(HouseTuttles.spot.x - spot.x, HouseTuttles.spot.y - spot.y)
+                let turned = atan2(spot.toward.x - spot.at.x, spot.toward.y - spot.at.y)
+                if hood.sent != spot.at {
+                    hood.sent = spot.at
+                    hood.at = spot.at
+                    hood.yaw = turned
                 }
-                facing = atan2(HouseTuttles.spot.x - spot.x, HouseTuttles.spot.y - spot.y)
+                facing = turned
             } else {
                 if hood.sent != nil {
                     // Back on their own ground.
@@ -212,6 +232,7 @@ final class CultCast {
                 body.simdEulerAngles = SIMD3(lean, 0, sin(hood.clock * 1.3) * 0.025)
             }
             hood.sign.isHidden = far > 9
+            if let paddle = hood.paddle, paddle.isHidden == sporting { paddle.isHidden = !sporting }
             if !hood.staged {
                 hood.staged = true
                 node.addChildNode(hood.holder)
@@ -223,9 +244,14 @@ final class CultCast {
         lock.unlock()
     }
 
-    /// Who's been sent somewhere, for the tests.
+    /// Who's been sent somewhere, and whether the paddles are out, for the tests.
     var away: [String] {
         lock.lock(); defer { lock.unlock() }
         return sent.keys.sorted()
+    }
+
+    var sporty: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return sporting
     }
 }

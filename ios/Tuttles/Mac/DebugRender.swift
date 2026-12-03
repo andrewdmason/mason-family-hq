@@ -236,6 +236,8 @@ enum DebugRender {
         stage.cult.start()
         let cult = (Launch.value("render-cult") ?? "0").split(separator: ":").compactMap { Int($0) }
         house.forgetCult(as: CultRank(rawValue: cult.first ?? 0) ?? .stranger, truths: cult.count > 1 ? cult[1] : nil)
+        // `--render-cult-mark=chalice,…`: and with those done besides (the Last Question answered, say, at `--render-cult=5:24`).
+        for mark in (Launch.value("render-cult-mark") ?? "").split(separator: ",") { _ = house.perform(.cult(.mark(String(mark)))) }
         walkabout.refresh()
         guard let device = MTLCreateSystemDefaultDevice() else { exit(2) }
         let renderer = SCNRenderer(device: device, options: nil)

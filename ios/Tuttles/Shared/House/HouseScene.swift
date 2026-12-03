@@ -509,7 +509,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         lock.lock(); lifeFloor = home?.showing; openNow = open; lock.unlock()
         // (Which of the Huzz House's walls are in the way goes by where it's seen from, too.)
         if huzzOpen { showHuzz(animated: animated) }
-        if cultOpen { showCult(animated: animated) }
+        if cultOpen || courtOpen { showCult(animated: animated) }
         tidy()
     }
 
@@ -978,7 +978,8 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// For the simulator and the tests: put them down somewhere in the town, out of doors, with the camera on them.
     func warp(to p: SIMD2<Float>, yaw: Float = 0) {
         guard let walker else { return }
-        walker.place(at: SIMD3(p.x, 0, p.y), yaw: yaw, house: nil, floor: 0)
+        // (On the ground there: the top of the hill, if that's where it is.)
+        walker.place(at: SIMD3(p.x, HouseTown.height(at: p) ?? 0, p.y), yaw: yaw, house: nil, floor: 0)
         arrive(walker)
         lock.lock()
         if ridingNow != nil { rideOrder = .off; ridingNow = nil; beforeRide = nil }
@@ -1182,6 +1183,15 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
             inCult = hooded
             DispatchQueue.main.async { [weak self] in
                 self?.cultOpen = hooded
+                self?.showCult(animated: true)
+            }
+        }
+        // And in the courtyard behind it, which the hall would hide: once that's a court, the hall's opened for them too.
+        let courtside = walker.floor == 0 && HouseCult.yard.holds(SIMD2(walker.at.x, walker.at.z))
+        if courtside != inYard {
+            inYard = courtside
+            DispatchQueue.main.async { [weak self] in
+                self?.courtOpen = courtside
                 self?.showCult(animated: true)
             }
         }
@@ -1578,6 +1588,9 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     /// Whoever's playing is in the Order's hall: as the renderer's thread last saw, and as the hall's been shown.
     private var inCult = false
     private(set) var cultOpen = false
+    /// Or they're in the courtyard behind it, where the pool is (and, later, the court).
+    private var inYard = false
+    private(set) var courtOpen = false
     /// Whether whoever's playing has the Order's robe on, for the renderer's thread to see to.
     private var robed = false
     private lazy var cultUpper = land.childNode(withName: HouseCult.upperName, recursively: true)
@@ -1597,11 +1610,16 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
     }
 
     /// Show the Order's hall as it should be, the way the Huzz House is: whole from outside; with somebody in it, the
-    /// storey over it off, and whichever walls stand between them and the camera cut down.
+    /// storey over it off, and whichever walls stand between them and the camera cut down. And with somebody on the
+    /// court behind it, seen from the front: the same, and its back wall down too, or there'd be no seeing the game.
     private func showCult(animated: Bool) {
-        if let upper = cultUpper, upper.isHidden != cultOpen || upper.hasActions {
+        // (From behind, it's the wing along the back of the courtyard that's in the way: that goes instead.)
+        estateBack?.isHidden = courtOpen && courted && vantage.z < 0
+        let across = courtOpen && courted && !cultOpen && vantage.z > 0
+        let open = cultOpen || across
+        if let upper = cultUpper, upper.isHidden != open || upper.hasActions {
             upper.removeAllActions()
-            if cultOpen {
+            if open {
                 upper.runAction(animated ? .sequence([.fadeOut(duration: 0.25), .hide()]) : .hide())
             } else {
                 upper.isHidden = false
@@ -1610,7 +1628,7 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
         }
         let down: [String: Bool] = ["e": vantage.x > 0, "w": vantage.x < 0, "s": vantage.z > 0, "n": vantage.z < 0]
         for (side, wall) in cultWalls {
-            let low = cultOpen && (down[side] ?? false)
+            let low = (open && (down[side] ?? false)) || (across && side == "n")
             wall.whole.isHidden = low
             wall.cut.isHidden = !low
         }
@@ -1618,6 +1636,23 @@ final class HouseStage: NSObject, SCNSceneRendererDelegate {
 
     /// Which of the hall's walls are cut down just now, for the tests.
     var cultCut: [String] { cultWalls.filter { !$0.value.cut.isHidden }.keys.sorted() }
+
+    /// The big place's pool is the Order's pickleball court (HouseCult.swift), or it's a pool again: the water's
+    /// taken out of the picture, and out of the way of anybody walking. (The court itself is the walkabout's to stand there.)
+    private(set) var courted = false
+    private lazy var estatePool = land.childNode(withName: HouseTown.poolName, recursively: true)
+    private lazy var estateBack = land.childNode(withName: HouseTown.backName, recursively: true)
+
+    func setCourt(_ on: Bool) {
+        guard on != courted else { return }
+        courted = on
+        estatePool?.isHidden = on
+        let pool = HouseTown.pool
+        lock.lock()
+        ground.boxes = HouseTown.ground.boxes.filter { !on || $0.lo != pool.lo || $0.hi != pool.hi }
+        lock.unlock()
+        showCult(animated: false)
+    }
 
     /// Take the museum's beams and pediment away (somebody's inside, and couldn't be seen for them), or put them back.
     private func openMuseum(_ open: Bool) {
