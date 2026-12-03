@@ -3,7 +3,8 @@ import SwiftUI
 // The Order's card (HouseCult.swift): how far in they are, what's wanted of
 // them next, what they've had out of it so far, and the robe, to put on or
 // take off from anywhere. It's in the bar (and by the book, on the phone)
-// from the day they take a pamphlet.
+// from the day they take a pamphlet. Once the Order's the Order of the Dink
+// it's the club's card: games won, and the way to the court.
 
 struct CultSheet: View {
     let walkabout: HouseWalkabout
@@ -15,7 +16,7 @@ struct CultSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("The Order of the Hum").font(.system(.title3, design: .rounded).weight(.heavy))
+                Text(desk.state.rank == .ended ? "The Order of the Dink" : "The Order of the Hum").font(.system(.title3, design: .rounded).weight(.heavy))
                 Spacer()
                 HousePurse()
             }
@@ -28,14 +29,14 @@ struct CultSheet: View {
     }
 
     private var pages: some View {
-        let state = desk.state
+        let state = desk.state, club = state.rank == .ended
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Image(systemName: "flame.fill").foregroundStyle(Self.robe)
+                    Image(systemName: club ? "figure.pickleball" : "flame.fill").foregroundStyle(Self.robe)
                     Text(state.rank.title).font(.system(.headline, design: .rounded).weight(.heavy))
                     Spacer()
-                    Text("\(state.truths) said truly").font(.system(.footnote, design: .rounded).weight(.heavy)).foregroundStyle(.secondary)
+                    Text(club ? "\(state.wins) game\(state.wins == 1 ? "" : "s") won" : "\(state.truths) said truly").font(.system(.footnote, design: .rounded).weight(.heavy)).foregroundStyle(.secondary)
                 }
                 Text(HouseCult.goal(state)).font(.system(.body, design: .rounded)).fixedSize(horizontal: false, vertical: true)
             }
@@ -45,7 +46,7 @@ struct CultSheet: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("order.goal")
 
-            row("figure.walk", "Take me there", "To the foot of the drive, where Brother Wick is.") { desk.goThere() }
+            row("figure.walk", "Take me there", club ? "To the court, up at the big place." : "To the foot of the drive, where Brother Wick is.") { desk.goThere() }
                 .accessibilityIdentifier("order.go")
             if state.rank >= .novice {
                 row("tshirt.fill", state.robed ? "Take the robe off" : "Put the robe on",
@@ -74,7 +75,9 @@ struct CultSheet: View {
             }
 
             section("How it works")
-            Text("Every hood will hear one of your Vocab words a day. Say what it means and it's a word said truly: \(HouseCult.wordCoins) coins, and one nearer the next rank. Get it wrong and they tell you what it means, and hear it again tomorrow. Each rank ends in a Trial of \(HouseCult.trialWords) words, \(HouseCult.trialPass) to pass, one go a day, once Vocab's ten minutes or Math's goal is done. Nothing's lost by staying away. The hoods will wait. They're very good at it.")
+            Text(club
+                 ? "Every hood will play you one game of pickleball a day. They serve one of your Vocab words: say what it means and the point's yours; get it wrong and it's theirs, and they tell you what it means. First to \(HouseCult.gamePoints) points. A win's \(HouseCult.gameCoins) coins. Nothing's lost by staying away. The hoods will wait. They'll practise."
+                 : "Every hood will hear one of your Vocab words a day. Say what it means and it's a word said truly: \(HouseCult.wordCoins) coins, and one nearer the next rank. Get it wrong and they tell you what it means, and hear it again tomorrow. Each rank ends in a Trial of \(HouseCult.trialWords) words, \(HouseCult.trialPass) to pass, one go a day, once Vocab's ten minutes or Math's goal is done. Nothing's lost by staying away. The hoods will wait. They're very good at it.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
         }
         .padding(.horizontal, 14)
@@ -83,13 +86,13 @@ struct CultSheet: View {
 
     /// Each rank, and what comes with it. (Not said until it's the next one: what's behind the screen is behind the screen.)
     private static let steps: [(rank: CultRank, gives: String)] = [
-        (.seeker, "A pamphlet. It has somebody you know on it."),
-        (.postulant, "The hoods will hear a word from you."),
+        (.seeker, "A pamphlet. Something in it's been crossed out."),
+        (.postulant, "The hoods will hear a word from you. They'll look at you the whole time."),
         (.novice, "A robe of your own, and the door of the Long Hall."),
         (.acolyte, "The candles are lit, and the Book wants its pages."),
         (.keeper, "The gate in the screen, and whoever's behind it."),
-        (.bearer, "The Sacred Spanner."),
-        (.ended, "It's decided. He'll never let you forget it."),
+        (.tasted, "The Tasting. It wasn't what anybody hoped."),
+        (.ended, "Tuttles knows, the pool's a court, and nine people have a new hobby."),
     ]
 
     private func section(_ text: String) -> some View {

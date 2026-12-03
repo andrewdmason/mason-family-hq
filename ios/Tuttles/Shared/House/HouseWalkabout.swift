@@ -97,6 +97,8 @@ final class HouseWalkabout {
             guard said == nil else { return }
             if holding != nil { holding = nil; stage.bustle.hold(nil) }
             stage.cult.hold(nil)
+            // (And the Order lets go of whoever it had: caught in the Sanctum, or on the court. CultWalk.swift.)
+            cult.closed()
         }
     }
     /// One of the people out walking, stood still for a chat (HouseChats.swift).
@@ -863,7 +865,7 @@ final class HouseWalkabout {
             }
         }
         let ground = HouseProjects.ground(built: built)
-        // (And the Order's door and gate, shut to anybody they're shut to.)
+        // (And the Order's door and gate, shut to anybody they're shut to; and its net, once the pool's a court.)
         stage.setBuilt(posts: ground.posts + cult.locks, bridges: ground.bridges, decks: ground.decks)
     }
 
@@ -954,7 +956,7 @@ final class HouseWalkabout {
 
     /// Talk to Tuttles: the next beat of today's crisis, or once it's played out, his muttering about it.
     private func talkToTuttles(crisis: Bool = false) {
-        // (Unless it's the Order's business he's to hear about: its pamphlet, or its Spanner. CultWalk.swift.)
+        // (Unless it's the Order's business he's to hear about: its pamphlet, or what it did to their thumb. CultWalk.swift.)
         if !crisis, cult.tuttles(crisis: { [weak self] in self?.talkToTuttles(crisis: true) }) { return }
         let today = MathStore.day()
         tuttlesChat.today(today)

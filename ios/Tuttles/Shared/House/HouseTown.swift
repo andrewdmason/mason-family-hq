@@ -536,6 +536,14 @@ enum HouseTown {
         return onHill ? nil : 0
     }
 
+    /// The big place's pool, in its courtyard: the ground it takes up, and what it's called in the land, for whoever
+    /// wants it out of the way (HouseStage.setCourt).
+    static let pool = HouseGround.Box(lo: SIMD2(36, -51), hi: SIMD2(47, -48))
+    static let poolName = "estate-pool"
+    /// Which of the big place's blocks runs along the back of the pool's courtyard, and what it's called in the scene.
+    static let estateBack = 1
+    static let backName = "estate-back"
+
     private static let estateTrees: [(Double, Double, Bool)] = [(24.5, -40.5, true), (31, -39.8, false), (64.4, -54.4, false), (63.5, -58, true), (24.2, -58.6, true), (63, -40.4, false)]
     private static let parkTrees: [(Double, Double, Bool)] = [(81, -55, true), (85, -57, true), (92, -55.5, false), (94, -46, true), (81.5, -46, false), (88, -43, true)]
     /// The big place's blocks: where each starts, how wide and deep it is, and how high. A U open to the east,
@@ -580,7 +588,7 @@ enum HouseTown {
 
         let wall = MathMat.color("f1ede2"), lid = MathMat.color("b9b3a4"), frame = MathMat.color("f6f1e4"), glass = MathMat.color("a9d6ef")
         /// A flat-roofed block, with rows of windows on the two sides that show.
-        func block(_ x: Float, _ z: Float, _ w: Float, _ d: Float, _ h: Float) {
+        func block(_ x: Float, _ z: Float, _ w: Float, _ d: Float, _ h: Float, into holder: SCNNode) {
             holder.add(MathShape.box(w, h, d, wall), x + w / 2, H + h / 2, z + d / 2)
             holder.add(MathShape.box(w + 0.5, 0.3, d + 0.5, lid), x + w / 2, H + h + 0.15, z + d / 2)
             var y: Float = 1.9
@@ -600,14 +608,25 @@ enum HouseTown {
                 y += 3.1
             }
         }
-        for b in estateBlocks { block(b.x, b.z, b.w, b.d, b.h) }
+        // (The wing along the back of the courtyard is kept apart, by name: seen from behind, it's taken away for
+        // whoever's on the Order's court, or there'd be no seeing the game. HouseScene.swift.)
+        let back = SCNNode()
+        for (n, b) in estateBlocks.enumerated() { block(b.x, b.z, b.w, b.d, b.h, into: n == estateBack ? back : holder) }
+        let wing = back.flattenedClone()
+        wing.name = backName
+        wing.castsShadow = true
+        all.addChildNode(wing)
         // A front door on the spine, facing into the courtyard.
         holder.add(MathShape.box(0.12, 2.3, 1.4, frame), 33.06, H + 1.15, -49.5)
         holder.add(MathShape.box(0.12, 2.1, 1.1, MathMat.color("3f5f8a")), 33.1, H + 1.05, -49.5)
-        // The pool, in the courtyard between the wings.
+        // The pool, in the courtyard between the wings. (Kept apart, by name: the Order has plans for it. HouseCult.swift.)
         lie(MathShape.floor(14, 4.4, flat("e4ddcb")), 41.5, 0.012, -49.5)
-        holder.add(MathShape.box(11, 0.12, 3, MathMat.color("d9d2c0")), 41.5, H + 0.02, -49.5)
-        holder.add(MathShape.box(10.2, 0.12, 2.3, MathMat.color("49b6e6")), 41.5, H + 0.05, -49.5)
+        let water = SCNNode()
+        water.add(MathShape.box(11, 0.12, 3, MathMat.color("d9d2c0")), 41.5, H + 0.02, -49.5)
+        water.add(MathShape.box(10.2, 0.12, 2.3, MathMat.color("49b6e6")), 41.5, H + 0.05, -49.5)
+        let basin = water.flattenedClone()
+        basin.name = poolName
+        all.addChildNode(basin)
         // Gravel in front of it, where the drive comes up.
         lie(MathShape.floor(11.5, 9, flat("d9d2c0")), 59.5, 0.014, -45.2)
         for (x, z, large) in estateTrees {
@@ -830,7 +849,7 @@ enum HouseTown {
         }
         for b in estateBlocks { boxes.append(.init(lo: SIMD2(b.x, b.z), hi: SIMD2(b.x + b.w, b.z + b.d))) }
         // Its pool, in the courtyard, and the gateposts at the foot of the drive.
-        boxes.append(.init(lo: SIMD2(36, -51), hi: SIMD2(47, -48)))
+        boxes.append(pool)
         for s: Float in [-1, 1] { posts.append(.init(at: SIMD2(drive[0].at.x + s * (driveWidth / 2 + 0.4), drive[0].at.y - 0.6), radius: 0.3)) }
         // The museum: its back wall and its two sides, the piers they end in, and the columns across its front.
         let m = Place.museum.at, half = HouseTownProps.museumSize.x / 2, deep = HouseTownProps.museumSize.y

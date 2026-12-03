@@ -993,13 +993,13 @@ final class HouseStore {
         guard rank > .stranger else { saved.state.cult = nil; return }
         var cult = CultState()
         cult.rank = rank
-        cult.truths = truths ?? HouseCult.truths(for: min(rank, .bearer))
+        cult.truths = truths ?? HouseCult.truths(for: min(rank, .tasted))
         cult.began = "2020-01-01"
         if rank >= .novice { cult.robed = true; cult.marks.append("met:cinder") }
         if rank >= .acolyte { cult.marks += HouseCult.candles.indices.map(HouseCult.candle) + ["met:vellum"] }
         if rank >= .keeper { cult.marks += HouseCult.pages.map { HouseCult.page($0.id) } }
-        if rank >= .bearer { cult.marks.append(HouseCult.spanner) }
-        if rank == .ended { cult.ending = "opened" }
+        if rank >= .tasted { cult.marks.append(HouseCult.chalice) }
+        if rank == .ended { cult.ending = "tasted" }
         saved.state.cult = cult
     }
 
