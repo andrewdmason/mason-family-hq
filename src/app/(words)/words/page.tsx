@@ -12,7 +12,7 @@ import { getProfile, loadOverview, loadStudents, type Overview } from "@/lib/wor
 
 export const dynamic = "force-dynamic";
 
-const LEVEL_NAME = { lower: "Lower Level", middle: "Middle Level" } as const;
+const LEVEL_NAME = { lower: "Lower Level", middle: "Middle Level", adult: "Parents' words" } as const;
 
 export default async function WordsHome({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   const userId = await requireUserId();

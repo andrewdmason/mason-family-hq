@@ -27,10 +27,21 @@ import SwiftUI
 
 // MARK: - What the website sends
 
+/// Whose words: the kids' two ISEE levels, or the parents' own bank (Level in
+/// src/lib/words/types.ts).
 enum VocabLevel: String, Codable, Hashable {
-    case lower, middle
+    case lower, middle, adult
 
-    var name: String { self == .lower ? "Lower Level" : "Middle Level" }
+    var name: String {
+        switch self {
+        case .lower: "Lower Level"
+        case .middle: "Middle Level"
+        case .adult: "Parents' words"
+        }
+    }
+
+    /// Whether the words are for the ISEE. The parents' aren't: nothing to count down to.
+    var hasTest: Bool { self != .adult }
 }
 
 /// Where someone is with a word (statusOf in src/lib/words/types.ts).

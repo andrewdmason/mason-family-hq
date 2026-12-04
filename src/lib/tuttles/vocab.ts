@@ -5,10 +5,17 @@ import { tuttlesCaller } from "@/lib/tuttles/context";
 import { getProfile, setProfile, type Profile } from "@/lib/words/session";
 
 /**
- * The level a parent plays at as themselves: Sebastian's (Middle), the one in
- * between, so a parent sees what the kids see.
+ * The level a parent plays at as themselves: the parents' own bank, a hundred
+ * words of the "parsimonious" kind (src/lib/words/content/adult.json).
  */
-export const PARENT_LEVEL = "middle" as const;
+export const PARENT_LEVEL = "adult" as const;
+/**
+ * What a parent played before there was one, and still does in an app from
+ * then: Sebastian's (Middle). That app can't read a level it's never heard of.
+ */
+const PARENT_LEVEL_BEFORE = "middle" as const;
+/** An app that knows the parents' bank says so with every request (ChatStore.authorize). */
+const KNOWS_HEADER = "x-tuttles-vocab";
 
 // Vocab in the Tuttles app: the ISEE vocabulary practice of /words
 // (src/lib/words), played natively. The routes under /tuttles/api/vocab are
@@ -32,10 +39,17 @@ export async function vocabCaller(request: Request): Promise<VocabCaller | { err
   if ("error" in caller) return caller;
   const { student } = caller;
   if (student.preview) return { parentView: true, userId: student.ownerId };
-  // A parent as themselves is set up the first time, like a kid: a profile of
-  // their own, so their answers, sessions, runs and house are kept apart from
-  // the kids'. (One set up on /words already is kept as it is.)
-  const profile = (await getProfile(student.ownerId)) ?? (student.parentSelf ? await setProfile(student.ownerId, PARENT_LEVEL) : null);
+  let profile = await getProfile(student.ownerId);
+  if (student.parentSelf) {
+    // A parent as themselves has a profile of their own, so their answers,
+    // sessions, runs and house are kept apart from the kids', and plays the
+    // parents' words. What's been done at a level is kept under that level, so
+    // moving between them (an older app on another device, or a kid's page on
+    // /words) loses nothing.
+    const knows = (request.headers.get(KNOWS_HEADER) ?? "").split(",").some((l) => l.trim() === PARENT_LEVEL);
+    const level = knows ? PARENT_LEVEL : !profile || profile.level === PARENT_LEVEL ? PARENT_LEVEL_BEFORE : profile.level;
+    if (profile?.level !== level) profile = await setProfile(student.ownerId, level);
+  }
   return { parentView: false, userId: student.ownerId, name: student.name, profile, parentSelf: student.parentSelf === true };
 }
 

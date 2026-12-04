@@ -245,6 +245,10 @@ final class ChatStore {
     /// the rest of a parent's view is (This week, the kids' pages, briefings).
     func authorize(_ request: inout URLRequest, token: String, mine: Bool = false) {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        // This app can read the parents' own Vocab words, which an older one
+        // can't: the website only hands them to an app that says so
+        // (vocabCaller in src/lib/tuttles/vocab.ts).
+        request.setValue(VocabLevel.adult.rawValue, forHTTPHeaderField: "X-Tuttles-Vocab")
         if let kid = actingKid {
             request.setValue(kid.id.uuidString.lowercased(), forHTTPHeaderField: "X-Tuttles-Kid")
         } else if mine, asParent, let me = Session.shared.userID {

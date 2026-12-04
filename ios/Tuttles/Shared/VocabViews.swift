@@ -237,7 +237,7 @@ struct VocabHomeView: View {
     var body: some View {
         Group {
             if let climb {
-                VocabMap(path: climb.path, daysLeft: climb.home.daysLeft) { open = $0 }
+                VocabMap(path: climb.path, daysLeft: climb.overview.level.hasTest ? climb.home.daysLeft : nil) { open = $0 }
                     // Bars, so the path blurs away under them.
                     .safeAreaBar(edge: .top, spacing: 0) { status(climb.overview) }
                     .safeAreaBar(edge: .bottom, spacing: 0) {
@@ -415,7 +415,7 @@ struct VocabProgressCards: View {
     @Environment(ChatStore.self) private var store
 
     var body: some View {
-        Text("\(overview.level.name) · \(VocabRules.countdown(daysLeft: home.daysLeft))")
+        Text(overview.level.hasTest ? "\(overview.level.name) · \(VocabRules.countdown(daysLeft: home.daysLeft))" : overview.level.name)
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 4)
@@ -428,7 +428,7 @@ struct VocabProgressCards: View {
                 Text("of \(overview.totalWords) words mastered").font(.subheadline).foregroundStyle(.secondary)
             }
             VocabWordsBar(overview: overview)
-            Text(partsLine).font(.footnote).foregroundStyle(.secondary)
+            if !partsLine.isEmpty { Text(partsLine).font(.footnote).foregroundStyle(.secondary) }
             Divider()
             NavigationLink(value: Route.vocabList(kid: nil, name: nil)) {
                 row("All words", "list.bullet")
@@ -568,11 +568,13 @@ struct VocabProgressCards: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Empty when there's nothing to say: the parents' words have no word parts.
     private var partsLine: String {
-        var line = "Word parts: \(overview.parts.met) of \(overview.parts.total) met, \(overview.parts.mastered) mastered."
+        var lines: [String] = []
+        if overview.parts.total > 0 { lines.append("Word parts: \(overview.parts.met) of \(overview.parts.total) met, \(overview.parts.mastered) mastered.") }
         let removed = overview.count(.removed)
-        if removed > 0 { line += " \(removed) \(removed == 1 ? "word" : "words") skipped as known already." }
-        return line
+        if removed > 0 { lines.append("\(removed) \(removed == 1 ? "word" : "words") skipped as known already.") }
+        return lines.joined(separator: " ")
     }
 }
 
@@ -597,13 +599,16 @@ struct VocabListView: View {
         let shown = VocabRules.rows(rows, filter: filter, query: query)
         List {
             Section {
-                Picker("Show", selection: $showingParts) {
-                    Text("Words (\(list?.words.count ?? 0))").tag(false)
-                    Text("Word parts (\(list?.parts.count ?? 0))").tag(true)
+                // Nothing to choose between when the words come without word parts (the parents').
+                if list?.parts.isEmpty != true {
+                    Picker("Show", selection: $showingParts) {
+                        Text("Words (\(list?.words.count ?? 0))").tag(false)
+                        Text("Word parts (\(list?.parts.count ?? 0))").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
 
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
