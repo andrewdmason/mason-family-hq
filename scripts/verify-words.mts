@@ -9,8 +9,8 @@
  *   npm run verify:words
  */
 import { existsSync, readFileSync } from "node:fs";
-import { allParts, wordsFor } from "@/lib/words/content";
-import { addDays, applyAnswer, daysBetween, newWordsAllowed, pickForm, pickNext, pickWrong, TEST_DATE, WRONG_CHOICES } from "@/lib/words/schedule";
+import { allParts, partsFor, wordsFor } from "@/lib/words/content";
+import { addDays, applyAnswer, daysBetween, isTestDaySession, newWordsAllowed, pickForm, pickNext, pickWrong, testDateFor, TEST_DATE, WRONG_CHOICES } from "@/lib/words/schedule";
 import { statusOf, type Level, type Progress, type Result } from "@/lib/words/types";
 import { parity, PARITY_FILE } from "./words/parity";
 
@@ -149,6 +149,59 @@ simulate({ name: "Knows-little", level: "middle", total: 25, knows: 0.1, learns:
 simulate({ name: "Knows-most", level: "lower", total: 25, knows: 0.8, learns: 0.35, skips: [], perDay: 4 }, start);
 simulate({ name: "One-a-day", level: "middle", total: 25, knows: 0.35, learns: 0.35, skips: [] }, start);
 simulate({ name: "Misses-days", level: "lower", total: 25, knows: 0.5, learns: 0.35, skips: [5, 6, 13, 20, 21, 22, 30, 37, 38], perDay: 4 }, start);
+
+// The parents' words (scripts/words/build-adult.mts): a hundred, with no word
+// parts and no test. A parent who starts in the kids' last week before the
+// ISEE still gets new words and a "Don't know", is never asked a word the
+// same way twice running, and never runs out of questions, even once every
+// word's been met (which at three sessions a day is the first few days).
+{
+  const words = wordsFor("adult");
+  const testDate = testDateFor("adult");
+  check(words.length === 100, `the parents' bank has ${words.length} words`);
+  check(partsFor("adult").length === 0, "the parents' words come with word parts");
+  for (const w of words) {
+    const forms = Object.values(w.forms);
+    check(forms.length === 3 && forms.every((f) => f.traps.length === WRONG_CHOICES), `${w.id} isn't asked three ways with three wrong answers each`);
+  }
+  const rand = rng(4099);
+  const known = new Set(words.filter(() => rand() < 0.4).map((w) => w.id));
+  const shown = new Map<string, number>();
+  const progress = new Map<string, Progress>();
+  const from = addDays(TEST_DATE, -6);
+  let newOnDayOne = 0;
+  for (let d = 0; d < 60; d++) {
+    const today = addDays(from, d);
+    check(!isTestDaySession(today, testDate), `parents: ${today} is a test-day session`);
+    for (let round = 0; round < 3; round++) {
+      const asked: string[] = [];
+      let requeue: { item: string; at: number }[] = [];
+      for (let position = 1; position <= 25; position++) {
+        const pick = pickNext({ words, parts: [], progress, today, testDate, position, total: 25, asked, requeue });
+        check(!!pick, `parents day ${d} q${position}: nothing to ask`);
+        if (!pick) break;
+        const item = words.find((w) => w.id === pick.item)!;
+        const before = progress.get(item.id) ?? null;
+        const form = pickForm(item, before);
+        check(!before || before.last_form !== form, `parents: ${item.id} asked as ${form} twice running`);
+        if (!before && d === 0) newOnDayOne++;
+        const times = shown.get(item.id) ?? 0;
+        const chance = known.has(item.id) ? 0.95 : Math.min(0.95, times * 0.35);
+        const result: Result = rand() < chance ? "correct" : rand() < 0.6 ? "dontknow" : "wrong";
+        shown.set(item.id, times + 1);
+        progress.set(item.id, applyAnswer(before, item.id, form, result, today, `${today}T20:00:00Z`));
+        requeue = requeue.filter((r) => r.item !== item.id);
+        if (result !== "correct" && pick.why !== "requeue") requeue.push({ item: item.id, at: position });
+        asked.push(item.id);
+      }
+    }
+  }
+  const mastered = words.filter((w) => statusOf(progress.get(w.id)) === "mastered").length;
+  console.log(`A parent (adult, knew 40% going in, 180 sessions): met ${progress.size} of ${words.length} words, ${newOnDayOne} of them on the first day; mastered ${mastered}.`);
+  check(newOnDayOne > 0, "parents: no new words in the kids' last week before the ISEE");
+  check(progress.size === words.length, `parents: only ${progress.size} words met`);
+  check(mastered >= 90, `parents: only ${mastered} mastered`);
+}
 
 // The Tuttles app plays by its own copy of these rules, held to them by a file
 // of sessions played here. A change to the schedule has to be written into it.

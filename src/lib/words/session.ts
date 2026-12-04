@@ -1,10 +1,10 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { allParts, findItem, titleOf, wordsFor } from "@/lib/words/content";
+import { findItem, partsFor, titleOf, wordsFor } from "@/lib/words/content";
 import { wordsToday } from "@/lib/words/day";
 import { buildOverview, unsortedWords, type Overview } from "@/lib/words/overview";
-import { applyAnswer, DAY_GOAL_MS, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, troubleScore } from "@/lib/words/schedule";
+import { applyAnswer, DAY_GOAL_MS, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, testDateFor, troubleScore } from "@/lib/words/schedule";
 import {
   statusOf,
   type ClientQuestion,
@@ -158,9 +158,10 @@ function choose(session: SessionRow, progress: Map<string, Progress>, turn: Turn
   const kept = <T extends Item>(list: T[]) => list.filter((it) => !progress.get(it.id)?.removed_at);
   const pick = pickNext({
     words: kept(wordsFor(session.level)),
-    parts: kept(allParts()),
+    parts: kept(partsFor(session.level)),
     progress,
     today: session.day,
+    testDate: testDateFor(session.level),
     position: turn.position,
     total: session.total,
     asked: turn.asked,
@@ -296,7 +297,7 @@ export async function startOrResume(profile: Profile, serve: Serve = {}): Promis
         day: today,
         total: profile.questions,
         limit_ms: SESSION_LIMIT_MS,
-        no_dont_know: isTestDaySession(today),
+        no_dont_know: isTestDaySession(today, testDateFor(profile.level)),
       })
       .select("*")
       .single();
@@ -653,7 +654,7 @@ export async function loadOverview(profile: Profile): Promise<Overview> {
     questions: profile.questions,
     today: wordsToday(),
     words: wordsFor(profile.level),
-    parts: allParts(),
+    parts: partsFor(profile.level),
     progress,
     sessions,
     sorted,
@@ -693,7 +694,7 @@ export type ListRow = {
 /** Every word (or every word part) with where this person is on it. */
 export async function loadList(profile: Profile, which: "words" | "parts"): Promise<ListRow[]> {
   const progress = await loadProgress(profile.userId, profile.level);
-  const items: Item[] = which === "words" ? wordsFor(profile.level) : allParts();
+  const items: Item[] = which === "words" ? wordsFor(profile.level) : partsFor(profile.level);
   return items.map((it) => {
     const p = progress.get(it.id);
     return {

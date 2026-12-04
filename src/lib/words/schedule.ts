@@ -27,7 +27,7 @@
 // ios/Tuttles/Tests/vocab-parity.json is written again
 // (`npm run words:parity`), and the app's tests then hold the Swift to it.
 
-import type { Decoy, Form, Item, Progress, Result, WrongChoice } from "@/lib/words/types";
+import type { Decoy, Form, Item, Level, Progress, Result, WrongChoice } from "@/lib/words/types";
 
 /** The day of the test. New words stop a week before it; the last days are all review. */
 export const TEST_DATE = "2027-01-11";
@@ -58,9 +58,21 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5);
 }
 
+/**
+ * The parents' words aren't for a test. Theirs is a date long gone, which
+ * every rule here already reads as "nothing to get ready for": new words
+ * never stop and "Don't know" is always there.
+ */
+export const NO_TEST_DATE = "2000-01-01";
+
+/** The day a level's test is: the ISEE for the kids' two, none for the parents'. */
+export function testDateFor(level: Level): string {
+  return level === "adult" ? NO_TEST_DATE : TEST_DATE;
+}
+
 /** New words are held back in the last week before the test (and not after it's passed). */
-export function newWordsAllowed(today: string): boolean {
-  const left = daysBetween(today, TEST_DATE);
+export function newWordsAllowed(today: string, testDate: string = TEST_DATE): boolean {
+  const left = daysBetween(today, testDate);
   return left < 0 || left > NEW_WORDS_STOP_DAYS;
 }
 
@@ -69,8 +81,8 @@ export function newWordsAllowed(today: string): boolean {
  * for a wrong answer, so near the end they practise ruling choices out and
  * guessing. Every other day in the last three weeks, and every day in the last five.
  */
-export function isTestDaySession(today: string): boolean {
-  const left = daysBetween(today, TEST_DATE);
+export function isTestDaySession(today: string, testDate: string = TEST_DATE): boolean {
+  const left = daysBetween(today, testDate);
   if (left < 0 || left > 21) return false;
   return left <= 5 || left % 2 === 0;
 }
@@ -195,6 +207,8 @@ export type PickContext = {
   parts: Item[];
   progress: Map<string, Progress>;
   today: string;
+  /** The day of the test these words are for (testDateFor). Left out: the ISEE. */
+  testDate?: string;
   /** The question being chosen: 1 for the first. */
   position: number;
   total: number;
@@ -246,7 +260,7 @@ export function pickNext(ctx: PickContext): Pick | null {
     const p = progress.get(it.id);
     return asked.has(it.id) && !!p && p.first_seen_on === today && !p.fast;
   }).length;
-  const mayAddWords = newWordsAllowed(today);
+  const mayAddWords = newWordsAllowed(today, ctx.testDate);
   const nextNewWord = mayAddWords ? words.find((it) => !progress.has(it.id)) : undefined;
   const withinBudget = newUnknownHere < SESSION_NEW_UNKNOWN;
 
@@ -336,3 +350,8 @@ export const RULES = {
   dayGoalFrom: DAY_GOAL_FROM,
 };
 export type Rules = typeof RULES;
+
+/** The numbers for a level: the same for everyone but the day of the test. */
+export function rulesFor(level: Level): Rules {
+  return { ...RULES, testDate: testDateFor(level) };
+}

@@ -454,6 +454,14 @@ final class VocabLocal {
             content = fresh
             write(fresh, to: "content.json")
         }
+        // Other words altogether (a parent's own bank, come in place of the
+        // kids' they used to play): what was kept here about the old ones,
+        // their gold included, says nothing about these.
+        if pack.level != base.level {
+            mine.outbox = []
+            mine.sessions = []
+            mine.gold = nil
+        }
         base = Base(pack)
         write(base, to: "base.json")
 

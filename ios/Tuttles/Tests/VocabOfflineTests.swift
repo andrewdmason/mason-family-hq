@@ -149,18 +149,27 @@ final class VocabLocalTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// What the website sends, made from the made-up words.
-    private func pack(progress: [VocabProgress] = [], sessions: [VocabLocalSession] = [], questions: Int = 5, words: Bool = true) throws -> VocabPack {
-        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: Parity.file)) as? [String: Any])
+    /// What the website sends, made from the made-up words. `level` "adult"
+    /// is a parent's own bank: no word parts, and a test date long gone
+    /// (rulesFor in src/lib/words/schedule.ts).
+    private func pack(progress: [VocabProgress] = [], sessions: [VocabLocalSession] = [], questions: Int = 5, words: Bool = true,
+                      level: String = "lower") throws -> VocabPack {
+        var raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: Parity.file)) as? [String: Any])
+        if level == "adult" {
+            var rules = try XCTUnwrap(raw["rules"] as? [String: Any])
+            rules["testDate"] = "2000-01-01"
+            raw["rules"] = rules
+            raw["parts"] = [Any]()
+        }
         let encoder = JSONEncoder()
         var json: [String: Any] = [
-            "contentVersion": "v1", "rules": raw["rules"]!, "tz": "America/Los_Angeles", "name": "Oscar", "level": "lower",
+            "contentVersion": "v1", "rules": raw["rules"]!, "tz": "America/Los_Angeles", "name": "Oscar", "level": level,
             "questions": questions, "limitMs": 600_000,
             "progress": try JSONSerialization.jsonObject(with: encoder.encode(progress)),
             "sessions": try JSONSerialization.jsonObject(with: encoder.encode(sessions)),
             "sort": ["done": false, "through": 0],
         ]
-        if words { json["content"] = ["version": "v1", "level": "lower", "words": raw["words"]!, "parts": raw["parts"]!] }
+        if words { json["content"] = ["version": "v1", "level": level, "words": raw["words"]!, "parts": raw["parts"]!] }
         return try JSONDecoder().decode(VocabPack.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
@@ -464,6 +473,50 @@ final class VocabLocalTests: XCTestCase {
         // Still gold when the app's opened again.
         XCTAssertTrue(try XCTUnwrap(VocabLocal.load(from: folder)).path().stages[0].gold)
     }
+    /// A parent's own words, come in place of the kids' they used to play:
+    /// nothing kept here about the old ones carries over (not even gold),
+    /// there are no word parts, and there's no test to hold new words back for
+    /// or to take "Don't know" away.
+    func testTheParentsWords() throws {
+        let known = firstStageFound().map { p -> VocabProgress in
+            var p = p
+            p.stage = 3
+            p.fast = true
+            return p
+        }
+        let local = try XCTUnwrap(VocabLocal.start(in: folder, with: pack(progress: known)))
+        local.stageSize = 5
+        XCTAssertTrue(local.path().stages[0].gold)
+        // An answer that hasn't gone up yet.
+        let begun = local.begin(now: noon)
+        _ = local.answer(session: begun.sessionId, position: 1, choice: nil, ms: 5_000, now: noon)
+        XCTAssertEqual(local.waiting, 1)
+        local.playing = nil
+
+        local.took(local.sending(), reply: try pack(level: "adult"), now: noon)
+        XCTAssertEqual(local.base.level, .adult)
+        XCTAssertFalse(local.base.level.hasTest)
+        XCTAssertEqual(local.waiting, 0)
+        XCTAssertTrue(local.sessions.isEmpty)
+        XCTAssertFalse(local.path().stages[0].gold)
+        XCTAssertEqual(local.path().stages[0].met, 0)
+        XCTAssertTrue(try XCTUnwrap(VocabLocal.load(from: folder)).sessions.isEmpty)
+
+        // The Friday before the kids' ISEE: for them, no new words and no "Don't know".
+        let lastWeek = ISO8601DateFormatter().date(from: "2027-01-08T20:00:00Z")!
+        let home = try XCTUnwrap(local.home(now: lastWeek).overview)
+        XCTAssertEqual(home.level, .adult)
+        XCTAssertEqual(home.parts.total, 0)
+        let state = local.begin(now: lastWeek)
+        XCTAssertEqual(state.question?.isNew, true)
+        XCTAssertFalse(state.noDontKnow)
+        for position in 1...5 {
+            let next = try XCTUnwrap(local.answer(session: state.sessionId, position: position, choice: nil, ms: 5_000, now: lastWeek))
+            // No word parts among them: every question is a word.
+            XCTAssertNotEqual(next.question?.kind, .part)
+        }
+    }
+
     /// A boss waiting is a gate: sessions are reviews only until it's beaten.
     /// After it's got away three times they can go on without it.
     func testTheBossIsAGate() throws {

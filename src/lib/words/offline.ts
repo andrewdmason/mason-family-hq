@@ -2,9 +2,9 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { allParts, findItem, wordsFor } from "@/lib/words/content";
+import { findItem, partsFor, wordsFor } from "@/lib/words/content";
 import { WORDS_TZ, wordsToday } from "@/lib/words/day";
-import { applyAnswer, QUESTION_MAX_MS, RULES, type Rules } from "@/lib/words/schedule";
+import { applyAnswer, QUESTION_MAX_MS, rulesFor, type Rules } from "@/lib/words/schedule";
 import { loadProgress, loadSessions, loadSorted, SESSION_LIMIT_MS, type Admin, type Profile, type SessionRow } from "@/lib/words/session";
 import { packItem, type PackContent } from "@/lib/words/pack";
 import type { Form, Item, Level, Progress, Result } from "@/lib/words/types";
@@ -21,12 +21,12 @@ import type { Form, Item, Level, Progress, Result } from "@/lib/words/types";
 
 const CONTENT = new Map<Level, PackContent>();
 
-/** A level's words and the word parts, made once per server. `version` changes when any of it does. */
+/** A level's words and its word parts, made once per server. `version` changes when any of it does. */
 export function packContent(level: Level): PackContent {
   const made = CONTENT.get(level);
   if (made) return made;
   const words = wordsFor(level).map(packItem);
-  const parts = allParts().map(packItem);
+  const parts = partsFor(level).map(packItem);
   const version = createHash("sha1").update(JSON.stringify({ format: 1, words, parts })).digest("hex").slice(0, 16);
   const content = { version, level, words, parts };
   CONTENT.set(level, content);
@@ -93,7 +93,7 @@ export async function loadPack(profile: Profile, name: string, have: string | nu
   return {
     ...(have === content.version ? {} : { content }),
     contentVersion: content.version,
-    rules: RULES,
+    rules: rulesFor(profile.level),
     tz: WORDS_TZ,
     name,
     level: profile.level,
@@ -227,7 +227,10 @@ export async function applyOffline(profile: Profile, sessionsIn: OfflineSession[
     }
   }
   const sent = new Map(sessionsIn.map((s) => [s.id, s]));
-  const begun = sessionsIn.filter((s) => !sessions.has(s.id) && !taken.has(s.id) && answersIn.some((a) => a.session === s.id));
+  // (Answers to another level's words, sent after a change of level, open nothing here.)
+  const begun = sessionsIn.filter(
+    (s) => !sessions.has(s.id) && !taken.has(s.id) && answersIn.some((a) => a.session === s.id && findItem(profile.level, a.item)),
+  );
   if (begun.length > 0) {
     const { data, error } = await admin
       .from("words_sessions")

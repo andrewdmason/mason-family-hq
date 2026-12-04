@@ -2,7 +2,11 @@
 // word parts are files in ./content (written once by scripts/words); these are
 // the shapes of that content and of what each person has done with it.
 
-export type Level = "lower" | "middle";
+/**
+ * Whose words: the two ISEE levels the kids are sitting, and "adult", the
+ * parents' own bank (harder words, no word parts and no test to count down to).
+ */
+export type Level = "lower" | "middle" | "adult";
 
 /** The kinds of wrong answer the ISEE sets, which every wrong choice is labelled with. */
 export type Trap =

@@ -289,8 +289,9 @@ struct VocabStartButtons: View {
 /// on the stage they're on. Tapping a stage opens it.
 struct VocabMap: View {
     let path: VocabPath
-    /// Days until the ISEE.
-    let daysLeft: Int
+    /// Days until the ISEE. Nil for words that aren't for it (the parents'):
+    /// their summit is just the last of the words.
+    let daysLeft: Int?
     let open: (VocabStage) -> Void
 
     var body: some View {
@@ -372,10 +373,11 @@ struct VocabMap: View {
     }
 
     /// The test, named on the sky over its mountain.
-    private func summit(_ daysLeft: Int) -> some View {
+    private func summit(_ daysLeft: Int?) -> some View {
         VStack(spacing: 2) {
-            Text("The ISEE").font(.system(.title2, design: .serif).weight(.semibold))
-            Text(VocabRules.countdown(daysLeft: daysLeft)).font(.subheadline).foregroundStyle(.secondary)
+            Text(daysLeft == nil ? "The summit" : "The ISEE").font(.system(.title2, design: .serif).weight(.semibold))
+            Text(daysLeft.map { VocabRules.countdown(daysLeft: $0) } ?? "\(path.stages.reduce(0) { $0 + $1.total }) words to the top")
+                .font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 9)
