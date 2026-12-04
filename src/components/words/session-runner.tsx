@@ -21,7 +21,7 @@ function clock(ms: number): string {
 }
 
 /**
- * One timed session: a question at a time against a ten-minute countdown.
+ * One timed session: a question at a time against a countdown (five minutes for twelve questions).
  * The clock only runs while a question is waiting for an answer, so reading
  * the tip after a miss costs nothing. When it runs out they finish anyway and
  * the end screen says how far over they went.

@@ -218,8 +218,8 @@ final class HouseTests: XCTestCase {
         XCTAssertTrue((22...40).contains(best / day), "\(best / day) days")
         XCTAssertGreaterThan(HouseCatalog.yard.map(\.coins).reduce(0, +) / day, 40)
 
-        // Vocab's ten minutes (four chests, mostly silver and gold) against Math's day: rough parity.
-        let vocab = 2 * VocabPay.bonus(.silver) + 2 * VocabPay.bonus(.gold)
+        // Vocab's ten minutes (eight chests of twelve questions, mostly silver and gold) against Math's day: rough parity.
+        let vocab = 4 * VocabPay.bonus(.silver) + 4 * VocabPay.bonus(.gold)
         XCTAssertTrue((100...160).contains(vocab), "\(vocab)")
         // Math's: 15 right of 20 at a middling pace and run, and the track's stars, 10 to a coin.
         let answers = (1...15).map { MathPay.answer(difficulty: 2, left: 0.5, streak: ($0 - 1) % 4 + 1) }.reduce(0, +)
@@ -234,10 +234,21 @@ final class HouseTests: XCTestCase {
         XCTAssertGreaterThan(VocabPay.coins(.gold, perfect: true), VocabPay.coins(.gold, perfect: false))
         XCTAssertEqual(VocabPay.coins(.silver, perfect: true), VocabPay.bonus(.silver))
         XCTAssertEqual(VocabPay.chest(.gold, perfect: true, session: "s", day: "d").coins, VocabPay.perfectCoins)
-        // A golden day: at least three chests, every one gold.
-        XCTAssertTrue(VocabPay.golden([.gold, .gold, .gold]))
-        XCTAssertFalse(VocabPay.golden([.gold, .gold]), "too few")
-        XCTAssertFalse(VocabPay.golden([.gold, .gold, .silver, .gold]), "one not gold")
+        // A golden day: at least five chests, every one gold but for a silver at most.
+        let gold = [VocabChest](repeating: .gold, count: 5)
+        XCTAssertTrue(VocabPay.golden(gold))
+        XCTAssertFalse(VocabPay.golden(Array(gold.dropLast())), "too few")
+        XCTAssertTrue(VocabPay.golden(gold + [.silver]), "one silver is allowed")
+        XCTAssertFalse(VocabPay.golden(gold + [.silver, .silver]), "two aren't")
+        XCTAssertFalse(VocabPay.golden(gold + [.wood]), "nor is a wooden one")
+        // A session of twelve: one miss at most is gold, however few of them count; three in four is silver.
+        XCTAssertEqual(VocabChest.earned(right: 12, counted: 12), .gold)
+        XCTAssertEqual(VocabChest.earned(right: 11, counted: 12), .gold)
+        XCTAssertEqual(VocabChest.earned(right: 8, counted: 9), .gold)
+        XCTAssertEqual(VocabChest.earned(right: 10, counted: 12), .silver)
+        XCTAssertEqual(VocabChest.earned(right: 9, counted: 12), .silver)
+        XCTAssertEqual(VocabChest.earned(right: 8, counted: 12), .wood)
+        XCTAssertEqual(VocabChest.earned(right: 2, counted: 3), .wood, "too few count for one miss to be gold")
 
         // Math: a long run of right answers goes on multiplying, to ×3 at the ninth.
         XCTAssertEqual(MathPay.answer(difficulty: 3, left: 1, streak: 5), 140)
@@ -248,8 +259,8 @@ final class HouseTests: XCTestCase {
 
         // A good day against a day with everything right.
         let day = 300
-        let vocabGood = 2 * VocabPay.bonus(.silver) + 2 * VocabPay.bonus(.gold)
-        let vocabBest = 4 * VocabPay.perfectCoins + VocabPay.goldenCoins
+        let vocabGood = 4 * VocabPay.bonus(.silver) + 4 * VocabPay.bonus(.gold)
+        let vocabBest = 8 * VocabPay.perfectCoins + VocabPay.goldenCoins
         // Math's best: the 20 all right, hard and quick, in one run, and the track's stars.
         let answers = (1...20).map { MathPay.answer(difficulty: 3, left: 0.8, streak: $0) }.reduce(0, +)
         let mathBest = MathPay.coins(stars: answers + 700, carried: 0).coins + MathPay.perfectCoins
@@ -280,7 +291,7 @@ final class HouseTests: XCTestCase {
     func testVocabWinningsWaitForTheTenMinutes() {
         let chest = VocabPay.chest(.gold, session: "s", day: "2026-11-26")
         let boss = VocabPay.boss(stage: 3, day: "2026-11-25")
-        XCTAssertEqual(chest.coins, 40)
+        XCTAssertEqual(chest.coins, 20)
         XCTAssertEqual(boss.coins, 50)
         XCTAssertEqual(boss.gems, 1)
         XCTAssertTrue(VocabPay.stillGood(chest, today: "2026-11-26"))

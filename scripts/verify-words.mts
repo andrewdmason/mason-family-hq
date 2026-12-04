@@ -1,8 +1,9 @@
 /**
  * Runs the Words schedule (src/lib/words/schedule.ts) through every day from
  * now to the test for a few made-up students, and checks the promises it
- * makes: a miss comes back later in the session and the next day, a word is
- * never asked the same way twice running, reviews don't pile up past what a
+ * makes: a word is asked once in a session, a miss comes back in the next
+ * session that day and the next day, a word is never asked the same way twice
+ * running, reviews don't pile up past what a
  * day can clear, word parts are all met in the first weeks, and no new words
  * arrive in the last week.
  *
@@ -10,7 +11,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { allParts, partsFor, wordsFor } from "@/lib/words/content";
-import { addDays, applyAnswer, daysBetween, isTestDaySession, newWordsAllowed, pickForm, pickNext, pickWrong, testDateFor, TEST_DATE, WRONG_CHOICES } from "@/lib/words/schedule";
+import { addDays, applyAnswer, daysBetween, isTestDaySession, newWordsAllowed, owedFirstFor, owedToday, pickForm, pickNext, pickWrong, SESSION_QUESTIONS, testDateFor, TEST_DATE, WRONG_CHOICES } from "@/lib/words/schedule";
 import { statusOf, type Level, type Progress, type Result } from "@/lib/words/types";
 import { parity, PARITY_FILE } from "./words/parity";
 
@@ -55,15 +56,16 @@ function simulate(st: Student, start: string) {
     for (let round = 0; round < (st.perDay ?? 1); round++) {
     sessions++;
     const asked: string[] = [];
-    let requeue: { item: string; at: number }[] = [];
     const due = [...progress.values()].filter((p) => p.due_on <= today).length;
     maxDue = Math.max(maxDue, due);
-    const missedToday = new Map<string, number>();
+    // Missed in an earlier session today and not got right since: this session owes them another go.
+    const owed = [...progress.values()].filter((p) => owedToday(p, today)).map((p) => p.item);
 
     for (let position = 1; position <= st.total; position++) {
-      const pick = pickNext({ words, parts, progress, today, position, total: st.total, asked, requeue });
+      const pick = pickNext({ words, parts, progress, today, position, total: st.total, asked });
       check(!!pick, `${st.name} day ${d} q${position}: nothing to ask`);
       if (!pick) break;
+      check(!asked.includes(pick.item), `${st.name} day ${d} q${position}: ${pick.item} asked twice in a session`);
       const item = [...words, ...parts].find((it) => it.id === pick.item)!;
       const before = progress.get(item.id) ?? null;
       const form = pickForm(item, before);
@@ -81,24 +83,18 @@ function simulate(st: Student, start: string) {
         check(newWordsAllowed(today), `${st.name}: new word ${item.id} on ${today}, inside the last week`);
         if (!newWordsAllowed(today)) newInLastWeek++;
       }
-      if (pick.why === "requeue") {
-        const at = missedToday.get(item.id)!;
-        check(position - at > 3 || st.total - position < requeue.length + 1, `${st.name}: ${item.id} came back after only ${position - at} questions`);
-      }
       const times = shown.get(item.id) ?? 0;
       const chance = known.has(item.id) ? 0.95 : Math.min(0.95, times * st.learns);
       const roll = rand();
       const result: Result = roll < chance ? "correct" : roll < chance + (1 - chance) * 0.6 ? "dontknow" : "wrong";
       shown.set(item.id, times + 1);
       progress.set(item.id, applyAnswer(before, item.id, form, result, today, `${today}T20:00:00Z`));
-      requeue = requeue.filter((r) => r.item !== item.id);
-      if (result !== "correct" && pick.why !== "requeue") {
-        requeue.push({ item: item.id, at: position });
-        missedToday.set(item.id, position);
-      }
       if (result !== "correct") check(progress.get(item.id)!.due_on === addDays(today, 1), `${st.name}: missed ${item.id} isn't due tomorrow`);
       asked.push(item.id);
     }
+    // They're what it opens with: all of them, or as many as it holds.
+    const back = owed.filter((id) => asked.includes(id)).length;
+    check(back >= Math.min(owed.length, owedFirstFor(st.total)), `${st.name} day ${d}: only ${back} of ${owed.length} words missed earlier that day came back in the next session`);
     }
   }
 
@@ -128,7 +124,9 @@ function simulate(st: Student, start: string) {
   const miss = applyAnswer(first, "w:x", "syn2", "wrong", "2026-12-20", "t");
   check(miss.stage === 0 && !miss.mastered_at && !miss.fast && miss.due_on === "2026-12-21", "a miss drops a mastered word back to learning, due tomorrow");
   const sameDay = applyAnswer(miss, "w:x", "sc2", "correct", "2026-12-20", "t");
-  check(sameDay.stage === 0 && sameDay.due_on === "2026-12-21", "the catch-up later that session doesn't move it on");
+  check(sameDay.stage === 0 && sameDay.due_on === "2026-12-21", "the catch-up in a later session that day doesn't move it on");
+  check(owedToday(miss, "2026-12-20") && !owedToday(sameDay, "2026-12-20") && !owedToday(miss, "2026-12-21"), "a miss is owed another go that day, until it's answered right");
+  check(!owedToday(first, "2026-12-01"), "a word known at first sight isn't owed anything");
   let p = sameDay;
   const steps: [string, number, string][] = [["2026-12-21", 1, "2026-12-24"], ["2026-12-24", 2, "2026-12-31"], ["2026-12-31", 3, "2027-01-21"]];
   for (const [on, stage, due] of steps) {
@@ -142,19 +140,20 @@ function simulate(st: Student, start: string) {
 }
 
 const start = process.argv[2] ?? "2026-11-22";
-// Sessions are 25 questions; ten minutes a day is three or four of them at the kids' pace.
-simulate({ name: "Oscar-like", level: "lower", total: 25, knows: 0.5, learns: 0.35, skips: [], perDay: 4 }, start);
-simulate({ name: "Sebastian-like", level: "middle", total: 25, knows: 0.35, learns: 0.35, skips: [], perDay: 4 }, start);
-simulate({ name: "Knows-little", level: "middle", total: 25, knows: 0.1, learns: 0.25, skips: [], perDay: 3 }, start);
-simulate({ name: "Knows-most", level: "lower", total: 25, knows: 0.8, learns: 0.35, skips: [], perDay: 4 }, start);
-simulate({ name: "One-a-day", level: "middle", total: 25, knows: 0.35, learns: 0.35, skips: [] }, start);
-simulate({ name: "Misses-days", level: "lower", total: 25, knows: 0.5, learns: 0.35, skips: [5, 6, 13, 20, 21, 22, 30, 37, 38], perDay: 4 }, start);
+// Sessions are twelve questions; ten minutes a day is seven or eight of them at the kids' pace.
+const total = SESSION_QUESTIONS;
+simulate({ name: "Oscar-like", level: "lower", total, knows: 0.5, learns: 0.35, skips: [], perDay: 8 }, start);
+simulate({ name: "Sebastian-like", level: "middle", total, knows: 0.35, learns: 0.35, skips: [], perDay: 8 }, start);
+simulate({ name: "Knows-little", level: "middle", total, knows: 0.1, learns: 0.25, skips: [], perDay: 6 }, start);
+simulate({ name: "Knows-most", level: "lower", total, knows: 0.8, learns: 0.35, skips: [], perDay: 8 }, start);
+simulate({ name: "One-a-day", level: "middle", total, knows: 0.35, learns: 0.35, skips: [] }, start);
+simulate({ name: "Misses-days", level: "lower", total, knows: 0.5, learns: 0.35, skips: [5, 6, 13, 20, 21, 22, 30, 37, 38], perDay: 8 }, start);
 
 // The parents' words (scripts/words/build-adult.mts): a hundred, with no word
 // parts and no test. A parent who starts in the kids' last week before the
 // ISEE still gets new words and a "Don't know", is never asked a word the
 // same way twice running, and never runs out of questions, even once every
-// word's been met (which at three sessions a day is the first few days).
+// word's been met (which at six sessions a day is the first few days).
 {
   const words = wordsFor("adult");
   const testDate = testDateFor("adult");
@@ -173,13 +172,13 @@ simulate({ name: "Misses-days", level: "lower", total: 25, knows: 0.5, learns: 0
   for (let d = 0; d < 60; d++) {
     const today = addDays(from, d);
     check(!isTestDaySession(today, testDate), `parents: ${today} is a test-day session`);
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < 6; round++) {
       const asked: string[] = [];
-      let requeue: { item: string; at: number }[] = [];
-      for (let position = 1; position <= 25; position++) {
-        const pick = pickNext({ words, parts: [], progress, today, testDate, position, total: 25, asked, requeue });
+      for (let position = 1; position <= SESSION_QUESTIONS; position++) {
+        const pick = pickNext({ words, parts: [], progress, today, testDate, position, total: SESSION_QUESTIONS, asked });
         check(!!pick, `parents day ${d} q${position}: nothing to ask`);
         if (!pick) break;
+        check(!asked.includes(pick.item), `parents day ${d} q${position}: ${pick.item} asked twice in a session`);
         const item = words.find((w) => w.id === pick.item)!;
         const before = progress.get(item.id) ?? null;
         const form = pickForm(item, before);
@@ -190,14 +189,12 @@ simulate({ name: "Misses-days", level: "lower", total: 25, knows: 0.5, learns: 0
         const result: Result = rand() < chance ? "correct" : rand() < 0.6 ? "dontknow" : "wrong";
         shown.set(item.id, times + 1);
         progress.set(item.id, applyAnswer(before, item.id, form, result, today, `${today}T20:00:00Z`));
-        requeue = requeue.filter((r) => r.item !== item.id);
-        if (result !== "correct" && pick.why !== "requeue") requeue.push({ item: item.id, at: position });
         asked.push(item.id);
       }
     }
   }
   const mastered = words.filter((w) => statusOf(progress.get(w.id)) === "mastered").length;
-  console.log(`A parent (adult, knew 40% going in, 180 sessions): met ${progress.size} of ${words.length} words, ${newOnDayOne} of them on the first day; mastered ${mastered}.`);
+  console.log(`A parent (adult, knew 40% going in, 360 sessions): met ${progress.size} of ${words.length} words, ${newOnDayOne} of them on the first day; mastered ${mastered}.`);
   check(newOnDayOne > 0, "parents: no new words in the kids' last week before the ISEE");
   check(progress.size === words.length, `parents: only ${progress.size} words met`);
   check(mastered >= 90, `parents: only ${mastered} mastered`);

@@ -191,8 +191,8 @@ enum DemoVocab {
                              example: "A sentence with \(word.0) in it.", hook: "Say it in a sentence about your own day.",
                              parts: [], rank: index + 1, forms: [form("syn1", 7), form("syn2", 11)])
         }
-        let rules = VocabRuleSet(testDate: "2027-01-11", newWordsStopDays: 7, sessionNewUnknown: 6, dailyNewParts: 4, partEvery: 4,
-                                 requeueGap: 3, gapByStage: [1, 3, 7, 21], masteredGapMax: 30, retiredGap: 365,
+        let rules = VocabRuleSet(testDate: "2027-01-11", newWordsStopDays: 7, sessionNewUnknown: 3, dailyNewParts: 4, partEvery: 4,
+                                 gapByStage: [1, 3, 7, 21], masteredGapMax: 30, retiredGap: 365,
                                  dayGoalMs: limit, questionMaxMs: 60_000, dayGoalFrom: "2026-11-22")
         let climb = path && CommandLine.arguments.contains("--vocab-climb")
         let pack = VocabPack(content: VocabContent(version: "demo", level: .lower, words: climb ? Array(words.prefix(40)) : words, parts: []), contentVersion: "demo",

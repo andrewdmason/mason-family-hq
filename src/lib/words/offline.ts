@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findItem, partsFor, wordsFor } from "@/lib/words/content";
 import { WORDS_TZ, wordsToday } from "@/lib/words/day";
-import { applyAnswer, QUESTION_MAX_MS, rulesFor, type Rules } from "@/lib/words/schedule";
-import { loadProgress, loadSessions, loadSorted, SESSION_LIMIT_MS, type Admin, type Profile, type SessionRow } from "@/lib/words/session";
+import { applyAnswer, QUESTION_MAX_MS, rulesFor, sessionLimitMs, type Rules } from "@/lib/words/schedule";
+import { loadProgress, loadSessions, loadSorted, type Admin, type Profile, type SessionRow } from "@/lib/words/session";
 import { packItem, type PackContent } from "@/lib/words/pack";
 import type { Form, Item, Level, Progress, Result } from "@/lib/words/types";
 
@@ -49,6 +49,7 @@ export type PackSession = {
   masteredGained: number;
   startedAt: string;
   finishedAt: string | null;
+  /** Always empty now a word is asked once a session. An app from before 2026-12-04 won't read a session without it. */
   requeue: { item: string; at: number }[];
   /** The items asked so far, in order. */
   asked: string[];
@@ -93,12 +94,12 @@ export async function loadPack(profile: Profile, name: string, have: string | nu
   return {
     ...(have === content.version ? {} : { content }),
     contentVersion: content.version,
-    rules: rulesFor(profile.level),
+    rules: rulesFor(profile.level, profile.questions),
     tz: WORDS_TZ,
     name,
     level: profile.level,
     questions: profile.questions,
-    limitMs: SESSION_LIMIT_MS,
+    limitMs: sessionLimitMs(profile.questions),
     progress: [...progress.values()],
     sessions: sessions.map((s) => {
       const mine = answers.get(s.id) ?? [];
@@ -117,7 +118,7 @@ export async function loadPack(profile: Profile, name: string, have: string | nu
         masteredGained: s.mastered_gained,
         startedAt: iso(s.started_at),
         finishedAt: s.finished_at ? iso(s.finished_at) : null,
-        requeue: s.finished_at ? [] : s.requeue,
+        requeue: [],
         asked: mine.map((a) => a.item),
         missed: [...new Set(mine.filter((a) => a.result !== "correct").map((a) => a.item))],
         boss: s.boss ?? null,
@@ -132,7 +133,7 @@ type AnswerRow = { session_id: string; item: string; position: number; result: R
 /** The answers given in some sessions, each session's in the order they were given. */
 async function sessionAnswers(admin: Admin, ids: string[]): Promise<Map<string, AnswerRow[]>> {
   const out = new Map<string, AnswerRow[]>();
-  // A session is 25 answers: a few sessions at a time stays inside one page.
+  // A session is 25 answers at most: a few sessions at a time stays inside one page.
   for (let i = 0; i < ids.length; i += 20) {
     const { data, error } = await admin
       .from("words_answers")
@@ -180,19 +181,6 @@ function grade(form: Form, answer: OfflineAnswer): { result: Result; trap: strin
   const trap = [...form.traps, ...(form.decoys ?? [])].find((t) => t.text === answer.chosen);
   if (trap) return { result: "wrong", trap: trap.trap ?? null };
   return { result: answer.result === "correct" ? "correct" : "wrong", trap: null };
-}
-
-/** The words still waiting to come round again in a session, from its answers in order. */
-function requeueAfter(answers: { item: string; position: number; result: Result }[]): { item: string; at: number }[] {
-  let waiting: { item: string; at: number }[] = [];
-  const asked = new Set<string>();
-  for (const a of answers) {
-    waiting = waiting.filter((r) => r.item !== a.item);
-    // A miss comes round once more; a miss on that second go waits for tomorrow.
-    if (a.result !== "correct" && !asked.has(a.item)) waiting.push({ item: a.item, at: a.position });
-    asked.add(a.item);
-  }
-  return waiting;
 }
 
 /**
@@ -349,7 +337,6 @@ export async function applyOffline(profile: Profile, sessionsIn: OfflineSession[
           dontknow: count("dontknow"),
           // (Time on the website can be more than its answers': a word taken out mid-question.)
           elapsed_ms: Math.max(session.elapsed_ms, answers.reduce((n, a) => n + a.ms, 0)),
-          requeue: finished ? [] : requeueAfter(answers),
           new_items: session.new_items + (g?.newItems ?? 0),
           mastered_gained: session.mastered_gained + (g?.mastered ?? 0),
           // Whatever question the website had lined up is behind the times now.

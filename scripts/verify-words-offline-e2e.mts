@@ -20,8 +20,6 @@ const { wordsFor } = await import("../src/lib/words/content");
 const { wordsToday } = await import("../src/lib/words/day");
 const { addDays } = await import("../src/lib/words/schedule");
 
-const waiting = (requeue: unknown) => ((requeue ?? []) as { item: string; at: number }[]).map((r) => `${r.item}@${r.at}`).join(" ");
-
 let failures = 0;
 const check = (label: string, ok: boolean, detail = "") => {
   console.log(`  ${ok ? "✓" : "✗"} ${label}${detail ? ` (${detail})` : ""}`);
@@ -82,7 +80,7 @@ try {
   check("the session is there under the phone's id", now.s?.user_id === userId && now.s?.day === today);
   check("its score is counted from the answers", now.s?.answered === 3 && now.s?.correct === 1 && now.s?.wrong === 1 && now.s?.dontknow === 1);
   check("a question counts for a minute at most", now.s?.elapsed_ms === 5000 + 5000 + 60_000, String(now.s?.elapsed_ms));
-  check("still open, with the two misses waiting to come round", !now.s?.finished_at && waiting(now.s?.requeue) === `${b.id}@2 ${c.id}@3`, waiting(now.s?.requeue));
+  check("still open", !now.s?.finished_at);
   check("three new words", now.s?.new_items === 3);
   check("the answers are kept, with the trap fallen for", now.answers.length === 3 && now.answers[2].result === "wrong" && now.answers[2].trap === (form(c)[1].traps[0].trap ?? null));
   check("known at first sight is done with", now.progress.get(a.id)?.fast === true && now.progress.get(a.id)?.stage === 3);
@@ -92,6 +90,7 @@ try {
   const mine = pack.sessions.find((s) => s.id === id);
   // For checking that the app reads what's really sent: DUMP_PACK=<file>.
   if (process.env.DUMP_PACK) writeFileSync(process.env.DUMP_PACK, JSON.stringify(await loadPack(profile, "Test", null)));
+  check("nothing waits to come round again in it", JSON.stringify(mine?.requeue) === "[]");
   check("the phone is told where the session stands", mine?.answered === 3 && mine.asked.join() === [a.id, b.id, c.id].join() && mine.missed.join() === [b.id, c.id].join());
 
   console.log("\nSent again (the reply never arrived)");
@@ -107,8 +106,9 @@ try {
   // The phone, not knowing, answers the same question, and then the last.
   await applyOffline(profile, [{ ...session, finishedAt: at(9) }], [...three, answer(4, d, form(d)[1].answer, "correct"), answer(5, e, form(e)[1].answer, "correct")]);
   now = await read();
-  check("the question the website answered first stays the website's", now.answers.length === 5 && now.answers[3].result === "dontknow" && !now.progress.has(d.id));
-  check("the phone's last answer finishes it", now.s?.answered === 5 && !!now.s?.finished_at && now.s?.current === null && JSON.stringify(now.s?.requeue) === "[]");
+  // (The website's fourth question is the next new word too, the same one the phone answered right.)
+  check("the question the website answered first stays the website's", now.answers.length === 5 && now.answers[3].result === "dontknow" && now.progress.get(now.answers[3].item as string)?.right_count === 0);
+  check("the phone's last answer finishes it", now.s?.answered === 5 && !!now.s?.finished_at && now.s?.current === null);
   check("the time is the website's and the phone's together", now.s?.elapsed_ms === 70_000 + 3000 + 5000, String(now.s?.elapsed_ms));
 
   console.log("\nSomeone else's session");

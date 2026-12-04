@@ -14,7 +14,6 @@ private struct Parity: Decodable {
         /// The answer, then the wrong ones, as asked before they're shuffled.
         let choices: [String]
         let isNew: Bool
-        let requeued: Bool
         let result: String
         let ms: Int
     }
@@ -31,7 +30,6 @@ private struct Parity: Decodable {
         let newItems: Int
         let masteredGained: Int
         let elapsedMs: Int
-        let requeue: [VocabLocalSession.Requeue]
     }
 
     struct Run: Decodable {
@@ -78,7 +76,7 @@ final class VocabParityTests: XCTestCase {
             var played: [VocabLocalSession] = []
             for (number, theirs) in run.sessions.enumerated() {
                 let at = moment(theirs.day)
-                var session = VocabLocalSession(id: "s\(number)", day: theirs.day, total: theirs.total, limitMs: 600_000,
+                var session = VocabLocalSession(id: "s\(number)", day: theirs.day, total: theirs.total, limitMs: 300_000,
                                                 noDontKnow: VocabEngine.isTestDaySession(theirs.day, rules), startedAt: VocabDay.stamp(at))
                 XCTAssertEqual(session.noDontKnow, theirs.noDontKnow, "\(run.name) \(theirs.day): test-day session")
                 for (index, step) in theirs.steps.enumerated() {
@@ -88,7 +86,7 @@ final class VocabParityTests: XCTestCase {
                     XCTAssertEqual(current.form, step.form, place)
                     XCTAssertEqual(current.choices.map(\.text), step.choices, place)
                     XCTAssertEqual(current.isNew, step.isNew, place)
-                    XCTAssertEqual(current.requeued, step.requeued, place)
+                    XCTAssertFalse(session.asked.contains(current.item), "\(place): asked twice in a session")
                     // Stop at the first question that differs: everything after it would too.
                     guard current.item == step.item, current.form == step.form else { return }
                     session.current = current
@@ -104,7 +102,6 @@ final class VocabParityTests: XCTestCase {
                 XCTAssertEqual(session.newItems, theirs.newItems, place)
                 XCTAssertEqual(session.masteredGained, theirs.masteredGained, place)
                 XCTAssertEqual(session.elapsedMs, theirs.elapsedMs, place)
-                XCTAssertEqual(session.requeue, theirs.requeue, place)
                 played.append(session)
             }
 
@@ -626,7 +623,7 @@ final class VocabLocalTests: XCTestCase {
         XCTAssertEqual(local.prizes.map(\.isOpen), [true])
         XCTAssertEqual(try XCTUnwrap(VocabLocal.load(from: folder)).prizes.map(\.isOpen), [true])
 
-        // Nothing right at all, new words or the ones that came round again: wood.
+        // Nothing right at all, new words or the ones missed last time and asked again: wood.
         state = try play(local, from: local.begin(now: noon)) { _ in true }
         let second = try XCTUnwrap(state.summary?.prize)
         XCTAssertEqual(second.chest, .wood)
@@ -665,16 +662,69 @@ final class VocabLocalTests: XCTestCase {
         XCTAssertEqual(prizes.map(\.isOpen), [false, true])
     }
 
-    /// A brand-new word missed is left out of the chest's count, and so is
-    /// getting it right when it comes straight round again: knowing none of
-    /// the new words isn't gold.
-    func testNewWordsShownAndAskedAgainArentGold() throws {
-        let local = try XCTUnwrap(VocabLocal.start(in: folder, with: pack(questions: 10)))
-        // Every new word not known; every one right on its second go.
+    /// A brand-new word missed is left out of the chest's count, which
+    /// leaves nothing to count when none of them is known: that isn't gold.
+    func testKnowingNoneOfTheNewWordsIsntGold() throws {
+        let local = try XCTUnwrap(VocabLocal.start(in: folder, with: pack(questions: 12)))
         let state = try play(local, from: local.begin(now: noon)) { $0.isNew }
         let summary = try XCTUnwrap(state.summary)
-        XCTAssertGreaterThan(summary.correct, 0)
+        XCTAssertEqual(summary.total, 12)
+        XCTAssertEqual(summary.correct, 0)
         XCTAssertEqual(summary.prize?.chest, .wood)
+    }
+
+    /// A word is asked once in a session (Andrew, 2026-12-04). One missed
+    /// opens the next session that day, and the one after if it's missed
+    /// again, until it's answered right.
+    func testAMissWaitsForTheNextSession() throws {
+        let local = try XCTUnwrap(VocabLocal.start(in: folder, with: pack(questions: 12)))
+        // (No boss in the way: one waiting would hold the new words back.)
+        local.stageSize = 500
+        func answer(_ state: VocabState, right: Bool) throws -> VocabState {
+            let question = try XCTUnwrap(state.question)
+            return try XCTUnwrap(local.answer(session: state.sessionId, position: question.position,
+                                              choice: right ? question.key?.correctIndex : nil, ms: 3_000, now: noon))
+        }
+
+        var state = local.begin(now: noon)
+        var asked: [String] = [], missed: [String] = []
+        while let question = state.question {
+            let title = try XCTUnwrap(question.key?.title)
+            XCTAssertFalse(asked.contains(title), "\(title) asked twice in a session")
+            asked.append(title)
+            let miss = question.position == 3 || question.position == 7
+            if miss { missed.append(title) }
+            state = try answer(state, right: !miss)
+        }
+        XCTAssertEqual(asked.count, 12)
+        XCTAssertEqual(missed.count, 2)
+
+        // The next session opens with the two of them. One's missed again.
+        state = local.begin(now: noon)
+        var opened: [String] = []
+        for place in 0..<2 {
+            opened.append(try XCTUnwrap(state.question?.key?.title))
+            state = try answer(state, right: place == 1)
+        }
+        XCTAssertEqual(Set(opened), Set(missed))
+        var rest: [String] = []
+        while let question = state.question {
+            rest.append(try XCTUnwrap(question.key?.title))
+            state = try answer(state, right: true)
+        }
+        XCTAssertTrue(Set(rest).isDisjoint(with: missed), "asked again in the session it came back in")
+        XCTAssertEqual(rest.count, 10)
+
+        // The one after opens with the one still not got right, and only that.
+        state = local.begin(now: noon)
+        XCTAssertEqual(state.question?.key?.title, opened[0])
+        state = try answer(state, right: true)
+        XCTAssertFalse(missed.contains(try XCTUnwrap(state.question?.key?.title)))
+        state = try play(local, from: state)
+
+        // Got right, it's left alone for the rest of the day.
+        state = local.begin(now: noon)
+        XCTAssertFalse(missed.contains(try XCTUnwrap(state.question?.key?.title)))
     }
 
     /// A boss round has its own prize: no chest.
@@ -688,6 +738,10 @@ final class VocabLocalTests: XCTestCase {
     }
 
     func testWhatAChestIsMadeOf() {
+        XCTAssertEqual(VocabChest.earned(right: 12, counted: 12), .gold)
+        XCTAssertEqual(VocabChest.earned(right: 8, counted: 9), .gold)
+        XCTAssertEqual(VocabChest.earned(right: 10, counted: 12), .silver)
+        XCTAssertEqual(VocabChest.earned(right: 8, counted: 12), .wood)
         XCTAssertEqual(VocabChest.earned(right: 25, counted: 25), .gold)
         XCTAssertEqual(VocabChest.earned(right: 18, counted: 20), .gold)
         XCTAssertEqual(VocabChest.earned(right: 17, counted: 20), .silver)
