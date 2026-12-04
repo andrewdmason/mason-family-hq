@@ -71,7 +71,6 @@ struct VocabRuleSet: Codable, Hashable {
     let sessionNewUnknown: Int
     let dailyNewParts: Int
     let partEvery: Int
-    let requeueGap: Int
     let gapByStage: [Int]
     let masteredGapMax: Int
     let retiredGap: Int
@@ -207,12 +206,6 @@ struct VocabProgress: Codable, Hashable {
 /// A session, as the website keeps one and as it's played here (PackSession
 /// in src/lib/words/offline.ts).
 struct VocabLocalSession: Codable, Hashable, Identifiable {
-    struct Requeue: Codable, Hashable {
-        let item: String
-        /// The question it was missed at.
-        let at: Int
-    }
-
     struct Choice: Codable, Hashable {
         let text: String
         let why: String?
@@ -226,7 +219,6 @@ struct VocabLocalSession: Codable, Hashable, Identifiable {
         let choices: [Choice]
         let correct: Int
         let isNew: Bool
-        let requeued: Bool
         /// A right answer would make it mastered.
         let masteredIfRight: Bool
     }
@@ -246,9 +238,7 @@ struct VocabLocalSession: Codable, Hashable, Identifiable {
     var masteredGained = 0
     var startedAt: String
     var finishedAt: String?
-    /// Missed this session and waiting to come round again.
-    var requeue: [Requeue] = []
-    /// The items asked so far, in order.
+    /// The items asked so far, in order: none is asked in it again.
     var asked: [String] = []
     /// The ones missed, for the end screen.
     var missed: [String] = []
@@ -356,22 +346,16 @@ enum VocabEngine {
 
     struct Pick: Equatable {
         let item: String
-        /// "requeue", "due", "new", "early" or "extra".
+        /// "due", "new", "early", "extra" or "known" (one known at first sight, when there's nothing else).
         let why: String
     }
 
     /// The next thing to ask (pickNext). `position` is the question being chosen: 1 for the first.
     static func pickNext(words: [VocabItem], parts: [VocabItem], progress: Progress, today: String, position: Int, total: Int,
-                         asked askedList: [String], requeue: [VocabLocalSession.Requeue], rules: VocabRuleSet) -> Pick? {
+                         asked askedList: [String], rules: VocabRuleSet) -> Pick? {
         let asked = Set(askedList)
         let remaining = total - position + 1
         let fresh = { (it: VocabItem) in !asked.contains(it.id) }
-
-        // 1. A miss from earlier in this session, once a few other questions
-        //    have gone by (or sooner if the session is about to run out).
-        let waiting = ordered(requeue) { $0.at < $1.at }
-        if let ripe = waiting.first(where: { position - $0.at > rules.requeueGap }) { return Pick(item: ripe.item, why: "requeue") }
-        if !waiting.isEmpty, waiting.count >= remaining { return Pick(item: waiting[0].item, why: "requeue") }
 
         let isDue = { (it: VocabItem) in progress[it.id].map { $0.dueOn <= today } ?? false }
         // Both are under way when this is asked. The least settled first, then the longest due.
@@ -383,6 +367,16 @@ enum VocabEngine {
         }
         // Known at first sight and never missed: out of every pile, however short the session runs.
         let retired = { (it: VocabItem) in progress[it.id].map { $0.fast && $0.stage >= 3 } ?? false }
+
+        // 1. What was missed in an earlier session today, before anything
+        //    else: the session opens with it, a few at most, so a bad run
+        //    doesn't fill the next session with itself. (Nothing already asked
+        //    in this session is ever in the running, here or below.)
+        if position <= owedFirst(total) {
+            let owed = ordered((words + parts).filter { it in fresh(it) && (progress[it.id].map { owedToday($0, today) } ?? false) }, by: byUrgency)
+            if let first = owed.first { return Pick(item: first.id, why: "due") }
+        }
+
         let dueWords = ordered(words.filter { fresh($0) && isDue($0) }, by: byUrgency)
         let dueParts = ordered(parts.filter { fresh($0) && isDue($0) }, by: byUrgency)
         let due = ordered(dueWords + dueParts, by: byUrgency)
@@ -425,14 +419,27 @@ enum VocabEngine {
         if let first = early.first { return Pick(item: first.id, why: "early") }
 
         // 5. Still nothing (the first days, before there's anything to
-        //    review): more new words, then anything not yet asked this session.
+        //    review): more new words, then anything not yet asked this
+        //    session, the words known all along last. With none of those
+        //    either the session ends short: a word isn't asked twice to fill it.
         if let word = nextNewWord { return Pick(item: word.id, why: "new") }
         if let part = nextNewPart { return Pick(item: part.id, why: "new") }
-        if let first = waiting.first { return Pick(item: first.item, why: "requeue") }
-        let anything = ordered(all.filter { fresh($0) && progress[$0.id] != nil && !retired($0) }, by: byUrgency)
-        if let first = anything.first { return Pick(item: first.id, why: "extra") }
-        let again = all.first { progress[$0.id] != nil && !retired($0) } ?? all.first { progress[$0.id] != nil }
-        return again.map { Pick(item: $0.id, why: "extra") }
+        let met = all.filter { fresh($0) && progress[$0.id] != nil }
+        if let first = ordered(met.filter { !retired($0) }, by: byUrgency).first { return Pick(item: first.id, why: "extra") }
+        return met.first.map { Pick(item: $0.id, why: "known") }
+    }
+
+    /// Missed earlier today and not answered right since: owed another go,
+    /// in a later session (owedToday). Any right answer leaves the way it
+    /// was asked in `formsRight`, and a miss empties it.
+    static func owedToday(_ p: VocabProgress, _ today: String) -> Bool {
+        p.lastSeenOn == today && p.stage == 0 && p.formsRight.isEmpty && p.wrongCount + p.dontknowCount > 0
+    }
+
+    /// How many of them a session opens with: a quarter of it at most
+    /// (owedFirstFor). The rest wait for the one after, or tomorrow.
+    static func owedFirst(_ questions: Int) -> Int {
+        Int((Double(questions) / 4).rounded())
     }
 
     /// Sorted, with what ties left in the order it came in. (The website's
@@ -479,15 +486,15 @@ enum VocabEngine {
         let kept = { (list: [VocabItem]) in list.filter { progress[$0.id]?.removedAt == nil } }
         let words = holdNew ? kept(content.words).filter { progress[$0.id] != nil } : kept(content.words)
         guard let pick = pickNext(words: words, parts: kept(content.parts), progress: progress, today: session.day,
-                                  position: session.answered + 1, total: session.total, asked: session.asked,
-                                  requeue: session.requeue, rules: rules),
+                                  position: session.answered + 1, total: session.total, asked: session.asked, rules: rules),
               let item = content.item(pick.item) else { return nil }
-        if holdNew, pick.why == "extra", session.asked.contains(pick.item) { return nil }
-        return ask(item, requeued: pick.why == "requeue", day: session.day, progress: progress, rules: rules, shuffle: shuffle)
+        // With a boss waiting it ends there, rather than go over words they knew all along.
+        if holdNew, pick.why == "known" { return nil }
+        return ask(item, day: session.day, progress: progress, rules: rules, shuffle: shuffle)
     }
 
     /// A question on an item, asked the way it's due to be asked next.
-    private static func ask(_ item: VocabItem, requeued: Bool, day: String, progress: Progress, rules: VocabRuleSet,
+    private static func ask(_ item: VocabItem, day: String, progress: Progress, rules: VocabRuleSet,
                             shuffle: Bool) -> VocabLocalSession.Current? {
         let before = progress[item.id]
         let key = pickForm(item, before)
@@ -497,7 +504,7 @@ enum VocabEngine {
         if shuffle { choices.shuffle() }
         let ifRight = applyAnswer(before, item: item.id, form: key, result: "correct", today: day, now: "", rules: rules)
         return VocabLocalSession.Current(item: item.id, form: key, choices: choices, correct: choices.firstIndex(where: \.right) ?? 0,
-                                         isNew: before == nil, requeued: requeued,
+                                         isNew: before == nil,
                                          masteredIfRight: nowMastered(before, ifRight))
     }
 
@@ -578,13 +585,7 @@ enum VocabEngine {
         progress[current.item] = after
 
         let position = session.answered + 1
-        // A miss comes round once more this session; a miss on that second go waits for tomorrow.
-        session.requeue.removeAll { $0.item == current.item }
-        if result != "correct" {
-            // (Not in a boss round, which asks each word once.)
-            if !current.requeued, session.boss == nil { session.requeue.append(.init(item: current.item, at: position)) }
-            if !session.missed.contains(current.item) { session.missed.append(current.item) }
-        }
+        if result != "correct", !session.missed.contains(current.item) { session.missed.append(current.item) }
         session.answered = position
         session.correct += result == "correct" ? 1 : 0
         session.wrong += result == "wrong" ? 1 : 0
@@ -740,7 +741,7 @@ extension VocabEngine {
                            shuffle: Bool = true) -> VocabLocalSession.Current? {
         let asked = Set(session.asked)
         guard let id = session.lineup?.first(where: { !asked.contains($0) }), let item = content.item(id) else { return nil }
-        return ask(item, requeued: false, day: session.day, progress: progress, rules: rules, shuffle: shuffle)
+        return ask(item, day: session.day, progress: progress, rules: rules, shuffle: shuffle)
     }
 
     /// Where they are on the way through the words.

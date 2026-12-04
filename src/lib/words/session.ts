@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { findItem, partsFor, titleOf, wordsFor } from "@/lib/words/content";
 import { wordsToday } from "@/lib/words/day";
 import { buildOverview, unsortedWords, type Overview } from "@/lib/words/overview";
-import { applyAnswer, DAY_GOAL_MS, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, testDateFor, troubleScore } from "@/lib/words/schedule";
+import { applyAnswer, DAY_GOAL_MS, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, SESSION_QUESTIONS, sessionLimitMs, testDateFor, troubleScore } from "@/lib/words/schedule";
 import {
   statusOf,
   type ClientQuestion,
@@ -25,15 +25,6 @@ import {
 // the service role (the tables have no write policies), so every function here
 // takes the user it's acting for, and callers pass the signed-in one.
 
-/** A session's clock: ten minutes, like half of the real section. */
-export const SESSION_LIMIT_MS = 10 * 60 * 1000;
-/**
- * Questions in a session, reviews and new words mixed. The kids get through
- * them far inside the clock, so a day is as many sessions as ten minutes of
- * answering takes (DAY_GOAL_MS), not one.
- */
-export const SESSION_QUESTIONS = 25;
-
 export type Profile = { userId: string; level: Level; questions: number };
 
 export type Admin = ReturnType<typeof createAdminClient>;
@@ -47,7 +38,6 @@ type Current = {
   choices: StoredChoice[];
   correct: number;
   isNew: boolean;
-  requeued: boolean;
   /**
    * What's asked next if this one is answered right, chosen ahead of time so
    * the Tuttles app can show it at once. A right answer is then held to it.
@@ -68,7 +58,6 @@ export type SessionRow = {
   limit_ms: number;
   no_dont_know: boolean;
   current: Current | null;
-  requeue: { item: string; at: number }[];
   new_items: number;
   mastered_gained: number;
   started_at: string;
@@ -150,7 +139,7 @@ async function sessionItems(admin: Admin, sessionId: string): Promise<{ item: st
   return (data ?? []) as { item: string; result: Result }[];
 }
 
-type Turn = { position: number; asked: string[]; requeue: SessionRow["requeue"] };
+type Turn = { position: number; asked: string[] };
 
 /** Choose the question for a place in the session. Null when there's nothing left to ask. */
 function choose(session: SessionRow, progress: Map<string, Progress>, turn: Turn): Current | null {
@@ -165,7 +154,6 @@ function choose(session: SessionRow, progress: Map<string, Progress>, turn: Turn
     position: turn.position,
     total: session.total,
     asked: turn.asked,
-    requeue: turn.requeue,
   });
   const item = pick ? findItem(session.level, pick.item) : undefined;
   if (!pick || !item) return null;
@@ -181,7 +169,6 @@ function choose(session: SessionRow, progress: Map<string, Progress>, turn: Turn
     choices,
     correct: choices.findIndex((c) => c.right),
     isNew: !progress.has(item.id),
-    requeued: pick.why === "requeue",
   };
 }
 
@@ -198,7 +185,6 @@ function chooseAhead(session: SessionRow, progress: Map<string, Progress>, curre
   return choose(session, afterRight(session, progress, current), {
     position: session.answered + 2,
     asked: [...asked, current.item],
-    requeue: session.requeue.filter((r) => r.item !== current.item),
   });
 }
 
@@ -214,7 +200,7 @@ async function serveNext(
   take?: Current | null
 ): Promise<Current | null> {
   const asked = (await sessionItems(admin, session.id)).map((a) => a.item);
-  const chosen = take ?? choose(session, progress, { position: session.answered + 1, asked, requeue: session.requeue });
+  const chosen = take ?? choose(session, progress, { position: session.answered + 1, asked });
   if (!chosen) return null;
   const current: Current = { ...chosen, ahead: serve.key ? chooseAhead(session, progress, chosen, asked) : null };
   const { error } = await admin.from("words_sessions").update({ current }).eq("id", session.id);
@@ -296,7 +282,7 @@ export async function startOrResume(profile: Profile, serve: Serve = {}): Promis
         level: profile.level,
         day: today,
         total: profile.questions,
-        limit_ms: SESSION_LIMIT_MS,
+        limit_ms: sessionLimitMs(profile.questions),
         no_dont_know: isTestDaySession(today, testDateFor(profile.level)),
       })
       .select("*")
@@ -425,16 +411,12 @@ export async function answerQuestion(
   progress.set(item.id, after);
 
   const mastered = nowMastered(before, after);
-  // A miss comes round once more this session; a miss on that second go waits for tomorrow.
-  let requeue = session.requeue.filter((r) => r.item !== item.id);
-  if (result !== "correct" && !current.requeued) requeue = [...requeue, { item: item.id, at: position }];
 
   session.answered = position;
   session.correct += result === "correct" ? 1 : 0;
   session.wrong += result === "wrong" ? 1 : 0;
   session.dontknow += result === "dontknow" ? 1 : 0;
   session.elapsed_ms += spent;
-  session.requeue = requeue;
   session.new_items += before ? 0 : 1;
   session.mastered_gained += mastered ? 1 : 0;
   session.current = null;
@@ -451,7 +433,6 @@ export async function answerQuestion(
         wrong: session.wrong,
         dontknow: session.dontknow,
         elapsed_ms: session.elapsed_ms,
-        requeue: session.requeue,
         new_items: session.new_items,
         mastered_gained: session.mastered_gained,
         current: null,
@@ -495,9 +476,8 @@ export async function removeCurrent(
 
   const spent = Math.max(0, Math.min(Math.round(ms) || 0, QUESTION_MAX_MS));
   session.elapsed_ms += spent;
-  session.requeue = session.requeue.filter((r) => r.item !== itemId);
   session.current = null;
-  await admin.from("words_sessions").update({ elapsed_ms: session.elapsed_ms, requeue: session.requeue, current: null }).eq("id", session.id);
+  await admin.from("words_sessions").update({ elapsed_ms: session.elapsed_ms, current: null }).eq("id", session.id);
   const served = await serveNext(admin, session, progress, serve);
   if (!served) return finish(admin, session);
   return stateOf(session, null, serve.key ? progress : null);
@@ -591,7 +571,6 @@ export async function loadSortPage(profile: Profile, after?: number | null): Pro
         choices,
         correct: choices.findIndex((c) => c.right),
         isNew: true,
-        requeued: false,
       };
       return {
         id: item.id,

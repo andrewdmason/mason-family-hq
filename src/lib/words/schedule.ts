@@ -11,8 +11,9 @@
 //   • After that, a word answered right comes back after a growing gap (1 day, 3 days, a
 //     week, two weeks): each recall just before it would have faded is the one
 //     that makes it last.
-//   • A word missed comes back twice: a few questions later, while the tip is
-//     fresh, and again the next day.
+//   • A word is asked once in a session, and no more (Andrew, 2026-12-04). One
+//     missed comes back twice all the same: in the next session that day, and
+//     every one after it until it's answered right, and again the next day.
 //   • Reviews and new words take turns through a session. When more is due
 //     than the session has room for, no new words are added, so the pile
 //     can't grow past what a day can clear.
@@ -33,14 +34,41 @@ import type { Decoy, Form, Item, Level, Progress, Result, WrongChoice } from "@/
 export const TEST_DATE = "2027-01-11";
 export const NEW_WORDS_STOP_DAYS = 7;
 
-/** New words a session that turned out not to be known. Words already known pass through without counting. */
-export const SESSION_NEW_UNKNOWN = 6;
+/**
+ * Questions in a session, reviews and new words mixed, each word asked once.
+ * Twelve is a couple of minutes at the kids' pace, so a day is as many
+ * sessions as ten minutes of answering takes (DAY_GOAL_MS), not one. (Andrew,
+ * 2026-12-04: twelve, down from 25.)
+ */
+export const SESSION_QUESTIONS = 12;
+/**
+ * What a session was before, and still is in an app from then: its chests pay
+ * for 25 questions, so it goes on being handed 25 (src/lib/tuttles/vocab.ts).
+ */
+export const SESSION_QUESTIONS_BEFORE = 25;
+
+/** A session's clock: 24 seconds a question, to the minute. Five minutes for twelve; the real section allows 30 seconds each. */
+export function sessionLimitMs(questions: number): number {
+  return Math.max(1, Math.round((questions * 24) / 60)) * 60 * 1000;
+}
+
+/**
+ * New words a session that turned out not to be known: a quarter of it. Words
+ * already known pass through without counting.
+ */
+export function newUnknownFor(questions: number): number {
+  return Math.round(questions / 4);
+}
 /** New word parts a day, until they've all been met. */
 export const DAILY_NEW_PARTS = 4;
 /** One question in this many is a word part, while there are parts to learn or review. */
 const PART_EVERY = 4;
-/** A missed item comes back after this many other questions. */
-const REQUEUE_GAP = 3;
+/**
+ * How many questions later a miss used to come back in the same session. Not
+ * used any more, but an app from before 2026-12-04 still plays that way and
+ * won't read the rules without it.
+ */
+const REQUEUE_GAP_BEFORE = 3;
 
 /** Days until an item is due again after a right answer, by the stage it moves to. */
 const GAP_BY_STAGE = [1, 3, 7, 21];
@@ -212,13 +240,25 @@ export type PickContext = {
   /** The question being chosen: 1 for the first. */
   position: number;
   total: number;
-  /** Items already asked in this session (a missed one may still come round once more). */
+  /** Items already asked in this session: none of them is asked in it again. */
   asked: string[];
-  /** Missed this session and waiting: the item and the position it was missed at. */
-  requeue: { item: string; at: number }[];
 };
 
-export type Pick = { item: string; why: "requeue" | "due" | "new" | "early" | "extra" };
+export type Pick = { item: string; why: "due" | "new" | "early" | "extra" | "known" };
+
+/**
+ * Missed earlier today and not answered right since: owed another go, in a
+ * later session. (Any right answer leaves the way it was asked in
+ * `forms_right`, and a miss empties it.)
+ */
+export function owedToday(p: Progress, today: string): boolean {
+  return p.last_seen_on === today && p.stage === 0 && p.forms_right.length === 0 && p.wrong_count + p.dontknow_count > 0;
+}
+
+/** How many of them a session opens with: a quarter of it at most. The rest wait for the one after, or tomorrow. */
+export function owedFirstFor(questions: number): number {
+  return Math.round(questions / 4);
+}
 
 /** The next thing to ask. */
 export function pickNext(ctx: PickContext): Pick | null {
@@ -226,13 +266,6 @@ export function pickNext(ctx: PickContext): Pick | null {
   const asked = new Set(ctx.asked);
   const remaining = total - position + 1;
   const fresh = (it: Item) => !asked.has(it.id);
-
-  // 1. A miss from earlier in this session, once a few other questions have gone by
-  //    (or sooner if the session is about to run out).
-  const waiting = [...ctx.requeue].sort((a, b) => a.at - b.at);
-  const ripe = waiting.find((r) => position - r.at > REQUEUE_GAP);
-  if (ripe) return { item: ripe.item, why: "requeue" };
-  if (waiting.length > 0 && waiting.length >= remaining) return { item: waiting[0].item, why: "requeue" };
 
   const isDue = (it: Item) => {
     const p = progress.get(it.id);
@@ -248,6 +281,16 @@ export function pickNext(ctx: PickContext): Pick | null {
     const p = progress.get(it.id);
     return !!p && p.fast && p.stage >= 3;
   };
+
+  // 1. What was missed in an earlier session today, before anything else: the
+  //    session opens with it, a few at most, so a bad run doesn't fill the
+  //    next session with itself. (Nothing already asked in this session is
+  //    ever in the running, here or below.)
+  if (position <= owedFirstFor(total)) {
+    const owed = [...words, ...parts].filter((it) => fresh(it) && !!progress.get(it.id) && owedToday(progress.get(it.id)!, today)).sort(byUrgency);
+    if (owed[0]) return { item: owed[0].id, why: "due" };
+  }
+
   const dueWords = words.filter((it) => fresh(it) && isDue(it)).sort(byUrgency);
   const dueParts = parts.filter((it) => fresh(it) && isDue(it)).sort(byUrgency);
   const due = [...dueWords, ...dueParts].sort(byUrgency);
@@ -262,7 +305,7 @@ export function pickNext(ctx: PickContext): Pick | null {
   }).length;
   const mayAddWords = newWordsAllowed(today, ctx.testDate);
   const nextNewWord = mayAddWords ? words.find((it) => !progress.has(it.id)) : undefined;
-  const withinBudget = newUnknownHere < SESSION_NEW_UNKNOWN;
+  const withinBudget = newUnknownHere < newUnknownFor(total);
 
   // 2. Every few questions, a word part: one that's due, or a new one.
   if (position % PART_EVERY === 2) {
@@ -291,14 +334,15 @@ export function pickNext(ctx: PickContext): Pick | null {
   if (early[0]) return { item: early[0].id, why: "early" };
 
   // 5. Still nothing (the first days, before there's anything to review): go
-  //    on to more new words, then anything not yet asked this session.
+  //    on to more new words, then anything not yet asked this session, the
+  //    words known all along last. With none of those either the session ends
+  //    short: a word isn't asked twice to fill it.
   if (nextNewWord) return { item: nextNewWord.id, why: "new" };
   if (nextNewPart) return { item: nextNewPart.id, why: "new" };
-  if (waiting[0]) return { item: waiting[0].item, why: "requeue" };
-  const anything = [...words, ...parts].filter((it) => fresh(it) && progress.has(it.id) && !retired(it)).sort(byUrgency);
-  if (anything[0]) return { item: anything[0].id, why: "extra" };
-  const again = [...words, ...parts].find((it) => progress.has(it.id) && !retired(it)) ?? [...words, ...parts].find((it) => progress.has(it.id));
-  return again ? { item: again.id, why: "extra" } : null;
+  const met = [...words, ...parts].filter((it) => fresh(it) && progress.has(it.id));
+  const anything = met.filter((it) => !retired(it)).sort(byUrgency)[0];
+  if (anything) return { item: anything.id, why: "extra" };
+  return met[0] ? { item: met[0].id, why: "known" } : null;
 }
 
 /** A day's practice: ten minutes of answering, over as many sessions as that takes. */
@@ -338,10 +382,10 @@ export function troubleScore(p: Progress): number {
 export const RULES = {
   testDate: TEST_DATE,
   newWordsStopDays: NEW_WORDS_STOP_DAYS,
-  sessionNewUnknown: SESSION_NEW_UNKNOWN,
+  sessionNewUnknown: newUnknownFor(SESSION_QUESTIONS),
   dailyNewParts: DAILY_NEW_PARTS,
   partEvery: PART_EVERY,
-  requeueGap: REQUEUE_GAP,
+  requeueGap: REQUEUE_GAP_BEFORE,
   gapByStage: GAP_BY_STAGE,
   masteredGapMax: MASTERED_GAP_MAX,
   retiredGap: RETIRED_GAP,
@@ -351,7 +395,10 @@ export const RULES = {
 };
 export type Rules = typeof RULES;
 
-/** The numbers for a level: the same for everyone but the day of the test. */
-export function rulesFor(level: Level): Rules {
-  return { ...RULES, testDate: testDateFor(level) };
+/**
+ * The numbers for a level, and for sessions of `questions`: the same for
+ * everyone but the day of the test and how many new words a session takes.
+ */
+export function rulesFor(level: Level, questions: number): Rules {
+  return { ...RULES, testDate: testDateFor(level), sessionNewUnknown: newUnknownFor(questions) };
 }

@@ -785,7 +785,7 @@ final class HouseStore {
             gems += e.gems
             saved.pending.append(.pay(key: e.key, coins: e.coins, gems: e.gems, from: "vocab", day: day))
         }
-        // The ten minutes done with every chest of the day gold: a golden day.
+        // The ten minutes done with the day's chests gold (one silver allowed): a golden day.
         if done, VocabPay.golden(vocab.prizes.filter { $0.day == today }.map(\.chest)),
            saved.state.pay(key: VocabPay.goldenKey(today), coins: VocabPay.goldenCoins, gems: 1, from: "vocab", day: day) {
             coins += VocabPay.goldenCoins

@@ -13,7 +13,7 @@
 import { resolve } from "node:path";
 import { buildOverview } from "@/lib/words/overview";
 import { packItem } from "@/lib/words/pack";
-import { addDays, applyAnswer, isTestDaySession, pickForm, pickNext, pickWrong, RULES } from "@/lib/words/schedule";
+import { addDays, applyAnswer, isTestDaySession, pickForm, pickNext, pickWrong, rulesFor, sessionLimitMs } from "@/lib/words/schedule";
 import type { Form, Item, PartItem, Progress, Result, WordItem } from "@/lib/words/types";
 
 /** Where it's kept, from the top of the repo (where npm runs scripts). */
@@ -104,13 +104,12 @@ function play(st: Student) {
     if (st.skips.includes(d)) continue;
     for (let round = 0; round < st.perDay; round++) {
       const asked: string[] = [];
-      let requeue: { item: string; at: number }[] = [];
       const steps = [];
       const tally = { correct: 0, wrong: 0, dontknow: 0, newItems: 0, masteredGained: 0, elapsedMs: 0 };
       // The last session of the run is left part way through, to check one that's still open.
-      const stopAt = d === st.days - 1 && round === st.perDay - 1 ? 9 : st.total;
+      const stopAt = d === st.days - 1 && round === st.perDay - 1 ? 5 : st.total;
       for (let position = 1; position <= stopAt; position++) {
-        const pick = pickNext({ words: WORDS, parts: PARTS, progress, today, position, total: st.total, asked, requeue });
+        const pick = pickNext({ words: WORDS, parts: PARTS, progress, today, position, total: st.total, asked });
         if (!pick) break;
         const item = ITEMS.get(pick.item)!;
         const before = progress.get(item.id) ?? null;
@@ -125,15 +124,12 @@ function play(st: Student) {
         shown.set(item.id, times + 1);
         const after = applyAnswer(before, item.id, formKey, result, today, `${today}T20:00:00.000Z`);
         progress.set(item.id, after);
-        const requeued = pick.why === "requeue";
-        requeue = requeue.filter((r) => r.item !== item.id);
-        if (result !== "correct" && !requeued) requeue.push({ item: item.id, at: position });
         asked.push(item.id);
         tally[result] += 1;
         tally.newItems += before ? 0 : 1;
         tally.masteredGained += before && after.stage >= 3 && before.stage < 3 ? 1 : 0;
         tally.elapsedMs += ms;
-        steps.push({ item: item.id, form: formKey, choices, isNew: !before, requeued, result, ms });
+        steps.push({ item: item.id, form: formKey, choices, isNew: !before, result, ms });
       }
       sessions.push({
         day: today,
@@ -142,7 +138,6 @@ function play(st: Student) {
         finished: steps.length >= st.total,
         steps,
         ...tally,
-        requeue,
       });
     }
   }
@@ -163,7 +158,7 @@ function play(st: Student) {
         answered: s.steps.length,
         correct: s.correct,
         elapsed_ms: s.elapsedMs,
-        limit_ms: 600_000,
+        limit_ms: sessionLimitMs(st.total),
         finished_at: s.finished ? `${s.day}T20:00:00.000Z` : null,
       }))
       .reverse(),
@@ -175,15 +170,15 @@ function play(st: Student) {
 export function parity(): string {
   const students: Student[] = [
     // The ordinary weeks: several sessions a day, about half the words known going in.
-    { name: "several-a-day", start: "2026-11-23", days: 7, perDay: 3, total: 25, knows: 0.5, learns: 0.3, skips: [], seed: 11 },
+    { name: "several-a-day", start: "2026-11-23", days: 7, perDay: 6, total: 12, knows: 0.5, learns: 0.3, skips: [], seed: 11 },
     // Runs out of new words, misses days, and goes through the last week (no new words, test-day sessions) and past the test.
-    { name: "to-the-test", start: "2026-12-27", days: 18, perDay: 2, total: 25, knows: 0.75, learns: 0.4, skips: [3, 4, 9], seed: 29 },
+    { name: "to-the-test", start: "2026-12-27", days: 18, perDay: 4, total: 12, knows: 0.75, learns: 0.4, skips: [3, 4, 9], seed: 29 },
     // Knows very little: the reviews pile up and crowd the new words out.
-    { name: "knows-little", start: "2026-12-01", days: 8, perDay: 2, total: 18, knows: 0.05, learns: 0.2, skips: [5], seed: 5 },
+    { name: "knows-little", start: "2026-12-01", days: 8, perDay: 3, total: 12, knows: 0.05, learns: 0.2, skips: [5], seed: 5 },
   ];
   return (
     JSON.stringify({
-      rules: RULES,
+      rules: rulesFor("lower", 12),
       words: WORDS.map(packItem),
       parts: PARTS.map(packItem),
       runs: students.map(play),

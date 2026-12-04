@@ -74,14 +74,8 @@ final class VocabLocal {
         /// The chests won, oldest first (VocabChest.swift). Kept only here.
         var prizes: [VocabPrize]?
         /// For a session being played: the answers its chest leaves out. A
-        /// brand-new word not known isn't held against them, and nor does
-        /// getting it right count when it comes round again, just after
-        /// they've been shown it.
+        /// brand-new word not known isn't held against them.
         var unknown: [String: Int]?
-        /// The brand-new words a session being played has had missed.
-        var fresh: [String: [String]]?
-        /// Of the answers left out, the right ones.
-        var spared: [String: Int]?
         /// How many times each stage's boss has had something to say before
         /// a session ("3"), and while waiting for their round ("3w"); and
         /// whether they've said their last line ("3z").
@@ -275,11 +269,11 @@ final class VocabLocal {
     /// An ordinary session's chest, once it's over: what it's made of, and
     /// so the coins in it, goes by how they did.
     private func award(_ session: VocabLocalSession) {
-        let unknown = mine.unknown?[session.id] ?? 0, spared = mine.spared?[session.id] ?? 0
+        let unknown = mine.unknown?[session.id] ?? 0
         forget(session.id)
         guard session.boss == nil, session.isFinished, session.answered >= min(session.total, VocabChest.fewest),
               !prizes.contains(where: { $0.session == session.id }) else { return }
-        let right = session.correct - spared, counted = session.answered - unknown
+        let right = session.correct, counted = session.answered - unknown
         let chest = VocabChest.earned(right: right, counted: counted)
         // (The last few hundred are plenty: they're only looked up by a session still on the phone.)
         let perfect = counted > 0 && right >= counted
@@ -296,8 +290,6 @@ final class VocabLocal {
     /// Drops what was being kept for a session's chest.
     private func forget(_ session: String) {
         mine.unknown?[session] = nil
-        mine.fresh?[session] = nil
-        mine.spared?[session] = nil
     }
 
     /// A stage's boss round, from its first question. Nil when the stage has no words for one.
@@ -350,19 +342,12 @@ final class VocabLocal {
     /// what's next. Nil when that isn't the question this phone is on: begin again.
     func answer(session id: String, position: Int, choice: Int?, ms: Int, now: Date = Date()) -> VocabState? {
         guard var session = mine.sessions.first(where: { $0.id == id }), position == session.answered + 1 else { return nil }
-        let new = session.current?.isNew == true, item = session.current?.item
+        let new = session.current?.isNew == true
         guard let answered = VocabEngine.record(&session, progress: &progress, choice: choice, ms: ms, now: now, rules: rules) else { return nil }
         mine.outbox.append(answered)
-        if session.boss == nil, let item {
-            if new, answered.result != "correct" {
-                // A brand-new word they didn't know isn't held against the session's chest.
-                mine.unknown = (mine.unknown ?? [:]).merging([id: 1], uniquingKeysWith: +)
-                mine.fresh = (mine.fresh ?? [:]).merging([id: [item]], uniquingKeysWith: +)
-            } else if !new, answered.result == "correct", mine.fresh?[id]?.contains(item) == true {
-                // And getting it right when it comes round again, just shown, isn't one for it either.
-                mine.unknown = (mine.unknown ?? [:]).merging([id: 1], uniquingKeysWith: +)
-                mine.spared = (mine.spared ?? [:]).merging([id: 1], uniquingKeysWith: +)
-            }
+        if session.boss == nil, new, answered.result != "correct" {
+            // A brand-new word they didn't know isn't held against the session's chest.
+            mine.unknown = (mine.unknown ?? [:]).merging([id: 1], uniquingKeysWith: +)
         }
         // A boss round that can't be won any more ends there.
         if session.answered >= session.total || VocabEngine.bossLost(session) {
@@ -480,7 +465,7 @@ final class VocabLocal {
         }
         // What was being kept for the chest of a session that's gone, or left on a day that's over.
         let open = Set(mine.sessions.filter { !$0.isFinished && $0.day == day }.map(\.id))
-        for id in Set((mine.unknown ?? [:]).keys).union((mine.fresh ?? [:]).keys).union((mine.spared ?? [:]).keys) where !open.contains(id) { forget(id) }
+        for id in (mine.unknown ?? [:]).keys where !open.contains(id) { forget(id) }
         saveMine()
         rebuild()
     }

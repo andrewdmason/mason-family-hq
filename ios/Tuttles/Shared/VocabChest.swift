@@ -14,8 +14,8 @@ enum VocabChest: String, Codable, CaseIterable, Comparable {
     case wood, silver, gold
 
     /// A session cut short (nothing left to review with a boss in the way)
-    /// has to have got this far to earn a chest.
-    static let fewest = 10
+    /// has to have got this far to earn a chest: half of its twelve.
+    static let fewest = 6
 
     private var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
     static func < (a: Self, b: Self) -> Bool { a.rank < b.rank }
@@ -66,9 +66,12 @@ enum VocabChest: String, Codable, CaseIterable, Comparable {
     /// The chest a session earns: gold for nine in ten right, silver for
     /// three in four. `counted` leaves out the brand-new words they didn't
     /// know, which can't be held against them; a new word they did know is
-    /// one more right.
+    /// one more right. In a session of twelve that comes to one miss at most
+    /// for gold, and one miss is gold however few of the twelve count (nine
+    /// in ten of nine would be every one of them).
     static func earned(right: Int, counted: Int) -> VocabChest {
         guard counted > 0 else { return .wood }
+        if counted >= fewest, counted - right <= 1 { return .gold }
         return allCases.last { right * 20 >= $0.bar * counted } ?? .wood
     }
 }
@@ -189,11 +192,11 @@ struct VocabChestOpening: View {
     /// A Vocab session's chest. `waiting`: the day's ten minutes aren't done, so the coins wait for them.
     init(chest: VocabChest, coins: Int, waiting: Bool, opening: @escaping () -> Void = {}, done: @escaping () -> Void) {
         let hint = if chest != .gold {
-            "9 in 10 right is a gold chest: \(VocabPay.bonus(.gold)) coins."
+            "One miss at most is a gold chest: \(VocabPay.bonus(.gold)) coins."
         } else if coins >= VocabPay.perfectCoins {
-            "Every one right: a perfect chest. Gold all day, with the ten minutes done, is a gem."
+            "Every one right: a perfect chest. \(VocabPay.goldenHint)"
         } else {
-            "Every one right is \(VocabPay.perfectCoins) coins. Gold all day, with the ten minutes done, is a gem."
+            "Every one right is \(VocabPay.perfectCoins) coins. \(VocabPay.goldenHint)"
         }
         self.init(look: chest.look, coins: coins,
                   note: waiting ? "They go in when today's ten minutes are done." : "They're yours to spend.",

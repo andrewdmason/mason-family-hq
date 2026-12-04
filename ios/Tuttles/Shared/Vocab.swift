@@ -5,8 +5,8 @@ import SwiftUI
 
 // Vocab: the website's ISEE Verbal Reasoning practice (src/lib/words, /words),
 // played natively. A day is ten minutes of answering, over as many sessions
-// as that takes: 25 questions each, reviews and new words mixed, against a
-// ten-minute clock they finish far inside.
+// as that takes: twelve questions each, reviews and new words mixed and no
+// word asked twice, against a five-minute clock they finish far inside.
 //
 // A session is played on the phone, with or without a connection: the words,
 // the schedule's numbers and the kid's progress are kept here

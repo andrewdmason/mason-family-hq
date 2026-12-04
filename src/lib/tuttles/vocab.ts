@@ -2,6 +2,7 @@ import "server-only";
 
 import { NextResponse } from "next/server";
 import { tuttlesCaller } from "@/lib/tuttles/context";
+import { SESSION_QUESTIONS_BEFORE } from "@/lib/words/schedule";
 import { getProfile, setProfile, type Profile } from "@/lib/words/session";
 
 /**
@@ -14,8 +15,17 @@ export const PARENT_LEVEL = "adult" as const;
  * then: Sebastian's (Middle). That app can't read a level it's never heard of.
  */
 const PARENT_LEVEL_BEFORE = "middle" as const;
-/** An app that knows the parents' bank says so with every request (ChatStore.authorize). */
+/**
+ * What an app knows of Vocab, said with every request (ChatStore.authorize):
+ * the parents' bank ("adult"), and sessions of twelve questions ("short").
+ */
 const KNOWS_HEADER = "x-tuttles-vocab";
+/**
+ * An app that says this pays its chests for a session of twelve. One that
+ * doesn't pays for 25, so 25 is what it goes on being handed until it's
+ * updated: twelve would pay it double.
+ */
+const KNOWS_SHORT = "short";
 
 // Vocab in the Tuttles app: the ISEE vocabulary practice of /words
 // (src/lib/words), played natively. The routes under /tuttles/api/vocab are
@@ -40,16 +50,17 @@ export async function vocabCaller(request: Request): Promise<VocabCaller | { err
   const { student } = caller;
   if (student.preview) return { parentView: true, userId: student.ownerId };
   let profile = await getProfile(student.ownerId);
+  const knows = (request.headers.get(KNOWS_HEADER) ?? "").split(",").map((l) => l.trim());
   if (student.parentSelf) {
     // A parent as themselves has a profile of their own, so their answers,
     // sessions, runs and house are kept apart from the kids', and plays the
     // parents' words. What's been done at a level is kept under that level, so
     // moving between them (an older app on another device, or a kid's page on
     // /words) loses nothing.
-    const knows = (request.headers.get(KNOWS_HEADER) ?? "").split(",").some((l) => l.trim() === PARENT_LEVEL);
-    const level = knows ? PARENT_LEVEL : !profile || profile.level === PARENT_LEVEL ? PARENT_LEVEL_BEFORE : profile.level;
+    const level = knows.includes(PARENT_LEVEL) ? PARENT_LEVEL : !profile || profile.level === PARENT_LEVEL ? PARENT_LEVEL_BEFORE : profile.level;
     if (profile?.level !== level) profile = await setProfile(student.ownerId, level);
   }
+  if (profile && !knows.includes(KNOWS_SHORT)) profile = { ...profile, questions: SESSION_QUESTIONS_BEFORE };
   return { parentView: false, userId: student.ownerId, name: student.name, profile, parentSelf: student.parentSelf === true };
 }
 
