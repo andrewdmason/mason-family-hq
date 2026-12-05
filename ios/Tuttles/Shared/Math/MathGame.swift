@@ -433,11 +433,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
             safe = 1.3
             shake = 0.5
             audio.play("shield-break")
-            if let thing {
-                thing.live = false
-                thing.node.runAction(.sequence([.group([.moveBy(x: CGFloat(Float(thing.lane - 1) * 4 + 2), y: 5, z: -8, duration: 0.5),
-                                                        .rotateBy(x: 4, y: 2, z: 3, duration: 0.5)]), .removeFromParentNode()]))
-            }
+            if let thing { knock(thing) }
             return
         }
         phase = .caught
@@ -449,6 +445,26 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
         runner.play("die", loop: false, fade: 0.08)
         teacher.play("sprint", speed: 1.6)
         jetNode.isHidden = true
+    }
+
+    /// Sends something in the way flying off the track. Everything in a lane
+    /// is solid: when the runner can't be caught they knock it away rather
+    /// than going through it, so nothing ever looks like scenery.
+    private func knock(_ thing: Thing) {
+        thing.live = false
+        thing.node.runAction(.sequence([.group([.moveBy(x: CGFloat(Float(thing.lane - 1) * 4 + 2), y: 5, z: -8, duration: 0.5),
+                                                .rotateBy(x: 4, y: 2, z: 3, duration: 0.5)]), .removeFromParentNode()]))
+    }
+
+    /// The jetpack's run out and they're coming down: take away what's
+    /// underneath for as long as they can't be caught, so they never land
+    /// inside a vending machine.
+    private func clearLanding() {
+        let clearTo = d + speed * max(safe, 1.2) + 2
+        for thing in things where thing.live && thing.d < clearTo && thing.d > d - 1 {
+            thing.live = false
+            thing.node.runAction(.sequence([.scale(to: 0.01, duration: 0.25), .removeFromParentNode()]))
+        }
     }
 
     private func free() {
@@ -603,7 +619,12 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
             if now <= 0 {
                 powers[kind] = nil
                 if kind == .board { boardNode.isHidden = true }
-                if kind == .jetpack { jetNode.isHidden = true; safe = max(safe, 1.2); runner.play("fall", loop: false) }
+                if kind == .jetpack {
+                    jetNode.isHidden = true
+                    safe = max(safe, 1.2)
+                    runner.play("fall", loop: false)
+                    clearLanding()
+                }
             } else {
                 powers[kind] = now
             }
@@ -637,7 +658,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
     }
 
     private func collide() {
-        guard safe <= 0, powers[.jetpack] == nil else { return }
+        guard powers[.jetpack] == nil else { return }
         let low = roll > 0
         for thing in things where thing.live {
             let dz = thing.d - d
@@ -650,7 +671,12 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
             case .low: hit = y < 0.72
             case .high: hit = !(low && y < 0.5)
             }
-            if hit {
+            if hit, safe > 0 {
+                // Can't be caught just now: it goes flying instead.
+                knock(thing)
+                shake = max(shake, 0.25)
+                audio.play("crash", volume: 0.5)
+            } else if hit {
                 crash(into: thing)
                 return
             }

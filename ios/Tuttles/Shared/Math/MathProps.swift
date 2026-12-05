@@ -372,11 +372,18 @@ enum MathProps {
         // Piled high, so nobody thinks of jumping it.
         let tray = MathMat.color("d35400")
         for i in 0..<5 { n.add(MathShape.box(0.9, 0.05, 0.6, tray), rng.range(-0.1, 0.1), 0.9 + Float(i) * 0.07, rng.range(-0.2, 0.2), ry: rng.range(-0.3, 0.3)) }
-        if let food = kit(rng.pick(["food/burger", "food/pizza", "food/cake", "food/donut-sprinkles", "food/turkey"]), height: 0.5) {
-            n.add(food, 0, 1.25, 0)
+        // Lunch at the front, where the runner sees it coming.
+        if let food = kit(rng.pick(["food/burger", "food/pizza", "food/cake", "food/donut-sprinkles", "food/turkey"]), height: 0.45) {
+            n.add(food, 0, 1.22, 0.42)
         }
-        for i in 0..<6 { n.add(MathShape.box(0.5, 0.5, 0.5, MathMat.color(["3498db", "ecf0f1"][i % 2]), round: 0.03), rng.range(-0.3, 0.3), 1.55 + Float(i) * 0.02, rng.range(-0.4, 0.4)).opacity = i == 0 ? 1 : 0 }
-        n.add(MathShape.box(0.5, 0.62, 0.5, MathMat.sign("MILK", ink: "3498db", paper: "ffffff", width: 64, height: 64)), 0.35, 1.55, -0.35, ry: 0.4)
+        // Milk crates stacked behind, up to about 2.3 m: as tall as it's
+        // solid, so it can't look like a jump that clears it.
+        let crate = { (i: Int) in MathShape.box(0.5, 0.5, 0.5, MathMat.color(["3498db", "ecf0f1"][i % 2]), round: 0.03) }
+        for (i, x) in [Float(-0.26), 0.26].enumerated() {
+            n.add(crate(i), x + rng.range(-0.03, 0.03), 1.45, -0.2 + rng.range(-0.04, 0.04), ry: rng.range(-0.08, 0.08))
+        }
+        n.add(crate(1), -0.2 + rng.range(-0.04, 0.04), 1.95, -0.2, ry: rng.range(-0.15, 0.15))
+        n.add(MathShape.box(0.4, 0.62, 0.4, MathMat.sign("MILK", ink: "3498db", paper: "ffffff", width: 64, height: 64)), 0.3, 2.01, -0.2, ry: 0.4)
         return n
     }
 
