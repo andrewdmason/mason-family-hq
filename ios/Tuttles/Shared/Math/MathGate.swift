@@ -3,7 +3,8 @@ import SwiftUI
 // Math waits for Vocab: the run opens once today's ten minutes of Vocab are
 // done, the same ten minutes Vocab's own day counts (time spent answering,
 // over every session today, VocabOverview.Goal). It locks again the next day.
-// Whoever isn't set up for Vocab isn't held back by it.
+// Whoever isn't set up for Vocab isn't held back by it, and nor is a parent
+// playing as themselves.
 
 /// Whether today's Math run is open yet.
 enum MathGate: Equatable {
@@ -37,6 +38,8 @@ extension ChatStore {
     func mathGate() async -> MathGate {
         // For the simulator: straight to a run, today's Vocab or not.
         if isDemo, CommandLine.arguments.contains("--math-open") { return .open }
+        // A parent at their own Math isn't held to Vocab first: that's for the kids.
+        if playingAsSelf { return .open }
         if let local = vocabOpenLocal() { return .from(local.home().overview) }
         if vocab == nil { await refreshVocab() }
         if let local = vocabOpenLocal() { return .from(local.home().overview) }
