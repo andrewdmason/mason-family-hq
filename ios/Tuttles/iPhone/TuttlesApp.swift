@@ -64,6 +64,10 @@ struct ChatsView: View {
     @State private var path: [Route] = ChatsView.launch.path
     @State private var menu = SideMenuState(isOpen: ChatsView.launch.menuOpen)
     @State private var showingMemory = false
+    /// Tuttle Town picked from the menu: slid up over what's open, with an X,
+    /// as from Vocab or Math, so a drag steers whoever's walking rather than
+    /// pulling the menu out.
+    @State private var town: Route?
     @GestureState private var dragX: CGFloat = 0
 
     /// A new chat, or with `--demo --open <n>`, the nth canned one; `--list` opens the menu.
@@ -123,6 +127,11 @@ struct ChatsView: View {
         .ignoresSafeArea(.container)
         }
         .background(Color(.secondarySystemBackground).ignoresSafeArea())
+        .cover(isPresented: Binding(get: { town != nil }, set: { if !$0 { town = nil } }),
+               // Back to whoever's place is underneath (a parent's own Math, or the dashboard).
+               onDismiss: { store.play(own: root.isMine) }) {
+            HouseHomeView(close: { town = nil })
+        }
         .environment(menu)
         .sheet(isPresented: $showingMemory) {
             MemorySheet(memory: store.classes?.memory, name: store.classes?.student.name ?? "")
@@ -205,6 +214,13 @@ struct ChatsView: View {
 
     /// Swap what's open for something picked in the menu, and close it.
     private func open(_ route: Route, closingMenu: Bool = true) {
+        if route == .house || route == .myHouse {
+            // Whose town it is, before it opens; what's underneath stays as it was.
+            store.play(own: route.isMine)
+            town = route
+            if closingMenu { setMenu(false) }
+            return
+        }
         if route != root || !path.isEmpty {
             var noAnimation = Transaction()
             noAnimation.disablesAnimations = true
