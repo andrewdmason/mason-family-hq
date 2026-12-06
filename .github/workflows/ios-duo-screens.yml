@@ -28,6 +28,16 @@ jobs:
       - run: brew install xcodegen artemnovichkov/tap/hinge
       - run: xcodegen generate
       - run: scripts/duo-screens.sh "$RUNNER_TEMP/duo-screens"
+      # Small copies in the log too, for whoever can read the log but not
+      # download the artifact (a cloud agent): base64 JPEGs between markers.
+      - name: Screenshots in the log
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/duo-screens"
+          for f in *.png; do
+            sips -Z 1000 -s format jpeg -s formatOptions 60 "$f" --out "/tmp/${f%.png}.jpg" >/dev/null
+            echo "=== BEGIN $f"; base64 -i "/tmp/${f%.png}.jpg" | fold -w 4000; echo "=== END $f"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
