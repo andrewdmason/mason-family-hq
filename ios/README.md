@@ -1120,24 +1120,43 @@ Then add its redirect URL in Supabase and its record in App Store Connect
 - The app's record in App Store Connect (bundle id `io.mason.<app>`) before its
   first TestFlight upload.
 
+## iPhone Duo
+
+Andrew's phone is an iPhone Duo: a 5.4" outer display and a 7.6" inner one
+that unfolds. The apps are built with Xcode 27.1 or later, the first SDK that
+lays them out across the whole of either display. What keeps them right there:
+
+- Lay out by size class, never by orientation, idiom or `UIScreen.main`. The
+  outer display is compact wide; the inner one is regular both ways.
+- The apps are portrait only, which the outer display honors. The inner one
+  turns with the phone regardless, so every screen has to work in landscape
+  there, and in Split View beside another app.
+- The status bar, Dynamic Island and camera run down the side, so safe area
+  insets are often leading or trailing, and not the same on both sides. Full-
+  bleed views that pad themselves (Tuttles' side menu, the house's aspect)
+  count all four edges.
+- The camera turns its preview and pictures with `RotationCoordinator`
+  (Tuttles' `CameraView`), not by assuming portrait.
+
 ## Build & test
 
 ```sh
 cd ios
 xcodegen generate                      # project is generated, not committed
 xcodebuild -project MasonApps.xcodeproj -scheme Practice \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath build/dd test
+  -destination 'platform=iOS Simulator,name=iPhone Duo' -derivedDataPath build/dd test
 ```
 
-CI runs the same for each app a change touches, and for every app when the
-change is to something they share, like `project.yml` or MasonKit
+CI runs the same, with Xcode 27.1 on the iPhone Duo simulator, for each app
+a change touches, and for every app when the change is to something they share, like `project.yml` or MasonKit
 (`.github/workflows/ios.yml`). Jobs GitHub cancels for want of a Mac runner
 are run again (`ios-retry.yml`).
 
 ## Install
 
 - `scripts/install-on-phone.sh [App]`: builds, signs (team S4AV4J8F99,
-  automatic) and installs on Andrew's iPhone over the cable or Wi-Fi.
+  automatic) and installs on Andrew's iPhone over the cable or Wi-Fi: the one
+  iPhone paired with the Mac, or `PHONE=<id>`. Needs Xcode 27.1 or later.
 - `scripts/release.sh [App]`: uploads a build to TestFlight.
 - `scripts/release-mac.sh [Tuttles|Calendar]`: publishes a Mac app to
   family.mason.io/install/<app> (see Tuttles (Mac) and Calendar (Mac)).

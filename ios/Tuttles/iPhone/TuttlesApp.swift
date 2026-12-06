@@ -99,6 +99,8 @@ struct ChatsView: View {
                 SideMenu(current: root, showingMemory: $showingMemory) { open($0) }
                     .padding(.top, screen.safeAreaInsets.top)
                     .padding(.bottom, screen.safeAreaInsets.bottom)
+                    // An iPhone Duo puts the status bar and camera down the side.
+                    .padding(.leading, screen.safeAreaInsets.leading)
                     .frame(width: width)
                     .offset(x: (x - width) / 4)
                     .accessibilityHidden(!menu.isOpen)
@@ -123,7 +125,8 @@ struct ChatsView: View {
             .simultaneousGesture(drag(width: width), including: canDrag ? .all : .subviews)
         }
         // The chat runs the full height of the screen, as a card when the menu's
-        // out; the menu keeps clear of the status bar and home indicator.
+        // out; the menu keeps clear of the status bar, camera and home indicator,
+        // wherever they are.
         .ignoresSafeArea(.container)
         }
         .background(Color(.secondarySystemBackground).ignoresSafeArea())
