@@ -21,7 +21,7 @@ struct CameraView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if camera.available {
-                CameraPreview(session: camera.session)
+                CameraPreview(camera: camera)
                     .ignoresSafeArea()
                     .gesture(MagnifyGesture()
                         .onChanged { pinch in
@@ -187,6 +187,13 @@ final class Camera: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable
     @MainActor private(set) var zoomStops: [CGFloat] = []
     @MainActor private var zoomRange: ClosedRange<CGFloat> = 1...1
     @MainActor private var device: AVCaptureDevice?
+    /// Keeps the preview and the pictures upright however the phone is held. The
+    /// app is portrait only, but an iPhone Duo's inner display turns with the
+    /// phone regardless, and opening or folding it moves the picture between
+    /// displays.
+    @ObservationIgnored @MainActor private var rotation: AVCaptureDevice.RotationCoordinator?
+    @ObservationIgnored @MainActor private var rotationWatch: NSKeyValueObservation?
+    @ObservationIgnored @MainActor private weak var previewLayer: AVCaptureVideoPreviewLayer?
     private var pending: [Int64: CheckedContinuation<UIImage?, Never>] = [:]
 
     @MainActor
@@ -230,6 +237,7 @@ final class Camera: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable
         available = ok
         guard ok else { return }
         self.device = device
+        coordinateRotation()
         zoomRange = device.minAvailableVideoZoomFactor * scale...min(device.maxAvailableVideoZoomFactor * scale, 10)
         let lenses = [device.minAvailableVideoZoomFactor] + device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
         zoomStops = Set(lenses.map { $0 * scale } + [1, 2]).filter(zoomRange.contains).sorted()
@@ -252,9 +260,37 @@ final class Camera: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable
         queue.async { [session] in session.stopRunning() }
     }
 
+    /// The preview's layer, once it's on screen.
+    @MainActor
+    func attach(_ layer: AVCaptureVideoPreviewLayer) {
+        previewLayer = layer
+        coordinateRotation()
+    }
+
+    /// Once there's both a lens and a preview, turns the preview to match the phone, now and as it turns.
+    @MainActor
+    private func coordinateRotation() {
+        guard rotation == nil, let device, let previewLayer else { return }
+        let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: previewLayer)
+        rotation = coordinator
+        rotationWatch = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak previewLayer] coordinator, _ in
+            let angle = coordinator.videoRotationAngleForHorizonLevelPreview
+            DispatchQueue.main.async {
+                guard let connection = previewLayer?.connection, connection.isVideoRotationAngleSupported(angle) else { return }
+                connection.videoRotationAngle = angle
+            }
+        }
+    }
+
+    @MainActor
     func capture() async -> UIImage? {
-        await withCheckedContinuation { done in
+        // Upright the way the phone is held as the shutter's pressed.
+        let angle = rotation?.videoRotationAngleForHorizonLevelCapture
+        return await withCheckedContinuation { done in
             queue.async { [self] in
+                if let angle, let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
+                    connection.videoRotationAngle = angle
+                }
                 let settings = AVCapturePhotoSettings()
                 settings.photoQualityPrioritization = .balanced
                 pending[settings.uniqueID] = done
@@ -272,7 +308,7 @@ final class Camera: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable
 }
 
 private struct CameraPreview: UIViewRepresentable {
-    let session: AVCaptureSession
+    let camera: Camera
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
@@ -281,8 +317,9 @@ private struct CameraPreview: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
-        view.preview.session = session
+        view.preview.session = camera.session
         view.preview.videoGravity = .resizeAspectFill
+        camera.attach(view.preview)
         return view
     }
 

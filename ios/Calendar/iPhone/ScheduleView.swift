@@ -1,3 +1,4 @@
+import MasonKit
 import SwiftUI
 
 /// The Schedule view: the calendar as one continuous list, day after day.
@@ -49,6 +50,8 @@ struct ScheduleView: View {
             }
             .scrollTargetLayout()
             .padding(.bottom, 24)
+            // A list, not a grid: on a wide screen it stays a list's width.
+            .readableWidth(720)
         }
         // The bars float over the list; these keep it starting and ending
         // clear of them, and a day scrolled to lands just under the top bar.

@@ -1,3 +1,4 @@
+import MasonKit
 import SwiftUI
 
 /// Progress: how often you've trained lately, then personal records — each
@@ -48,6 +49,7 @@ struct RecordsView: View {
                 .padding(.bottom, WorkoutStyle.scrollEnd)
             }
             .scrollIndicators(.hidden)
+            .readableMargins(680)
             .background { WorkoutBackground() }
             .navigationTitle("Personal Records")
             .toolbarTitleDisplayMode(.inlineLarge)

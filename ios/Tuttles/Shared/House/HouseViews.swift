@@ -437,7 +437,11 @@ struct HouseHomeView: View {
                 HouseSceneView(stage: stage) { tapped($0) }
                     .ignoresSafeArea()
                     .onChange(of: geo.size, initial: true) { _, size in
-                        if size.height > 0 { stage.setAspect(Float(size.width / (size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom))) }
+                        // The scene runs under every edge, so its shape counts all four insets: on an
+                        // iPhone Duo the status bar and camera sit at the side, not the top.
+                        let insets = geo.safeAreaInsets
+                        let high = size.height + insets.top + insets.bottom
+                        if high > 0 { stage.setAspect(Float((size.width + insets.leading + insets.trailing) / high)) }
                     }
                 overlay
             }

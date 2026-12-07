@@ -11,21 +11,37 @@ struct DayPager: View {
     /// the page crossed halfway) and came back to the pager as a scroll of its
     /// own, which cut the paging off and left it stuck between two days.
     @State private var page: Day?
+    /// How wide the pager is: room for more than a phone's width (an iPhone
+    /// Duo open) shows the days after this one beside it.
+    @State private var width: CGFloat = 0
+
+    /// Days side by side: one a phone's width or so apiece.
+    private var across: Int { max(1, min(3, Int(width / 420))) }
 
     var body: some View {
         let shown = Binding<Day?>(get: { page ?? nav.day }, set: { page = $0 })
+        let across = across
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 ForEach(CalendarNav.days, id: \.self) { day in
                     DayPage(day: day, me: me, scroll: nav.gridScroll)
-                        .containerRelativeFrame(.horizontal)
+                        .containerRelativeFrame(.horizontal, count: across, span: 1, spacing: 0)
+                        .overlay(alignment: .trailing) {
+                            // Between days side by side.
+                            if across > 1 { Rectangle().fill(.separator).frame(width: 1) }
+                        }
                         .id(day)
                 }
             }
             .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.paging)
+        // A day at a time, whether one shows or several.
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
         .scrollIndicators(.hidden)
+        // The days stop at the edge of the safe area: with the status bar
+        // down the side (an iPhone Duo), the next day would show beside it.
+        .clipped()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .scrollPosition(id: shown)
         .onScrollPhaseChange { _, phase in
             if phase == .idle, let page, page != nav.day { nav.scrolled(to: page) }

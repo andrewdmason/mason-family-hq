@@ -1,3 +1,4 @@
+import MasonKit
 import SwiftUI
 
 /// One chat: the conversation, and the message being written with the camera
@@ -63,6 +64,8 @@ struct ChatView: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
             }
+            // Opened out (an iPhone Duo), the chat stays a chat's width.
+            .readableMargins(720)
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.messages.last?.content) {
@@ -77,9 +80,9 @@ struct ChatView: View {
         }
         .environment(chat.quiz)
         .sheet(item: $quizAgain) { QuizStartSheet(set: $0) }
-        .overlay { if chat.messages.isEmpty { emptyState } }
+        .overlay { if chat.messages.isEmpty { emptyState.readableWidth(720) } }
         .blur(radius: showingVoice ? 24 : 0)
-        .safeAreaInset(edge: .bottom) { composer }
+        .safeAreaInset(edge: .bottom) { composer.readableWidth(720) }
         .overlay {
             if showingVoice {
                 VoiceView(call: call, space: callSpace)

@@ -42,5 +42,6 @@ public struct SignInView: View {
             }
         }
         .padding(32)
+        .readableWidth(460)
     }
 }

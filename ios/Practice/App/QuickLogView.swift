@@ -100,6 +100,8 @@ struct QuickLogView: View {
             .animation(.smooth, value: store.timer.running?.taskID)
         }
         .scrollIndicators(.hidden)
+        // Opened out (an iPhone Duo), the cards stay a phone's width or so.
+        .readableMargins(680)
         .overlay {
             if !store.loaded { ProgressView().controlSize(.large) }
         }
@@ -111,6 +113,7 @@ struct QuickLogView: View {
                     todaySeconds: store.todayTotal(at: now)
                 ) { store.stopRunning() }
                 .padding(.horizontal, 16)
+                .readableWidth(680)
                 .padding(.bottom, 4)
                 .transition(.move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.9)))
             }

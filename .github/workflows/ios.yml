@@ -48,10 +48,15 @@ jobs:
             --jq '.files[].filename' > changed.txt || : > changed.txt
           python3 .github/scripts/ios-affected.py < changed.txt | tee -a "$GITHUB_OUTPUT"
 
+  # Built with Xcode 27.1 (the iOS 27.1 SDK), the first that lays an app out
+  # across the whole of an iPhone Duo's screens; built with an older Xcode, the
+  # apps run there in a smaller frame beside the status bar and camera. Tested
+  # on the iPhone Duo simulator, so the phone the family now carries is the one
+  # that's tried.
   test:
     needs: changes
     if: needs.changes.outputs.test != '[]'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     strategy:
       matrix:
@@ -61,12 +66,19 @@ jobs:
         working-directory: ios
     steps:
       - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_27.1.app
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Build and test
         run: |
           set -o pipefail
-          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          # The iPhone Duo on iOS 27.1 (this Xcode's own simulator), else any iPhone.
+          SIM=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          phones = [(k, x) for k, v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]
+          duos = [x['udid'] for k, x in phones if x['name'] == 'iPhone Duo' and k.endswith('iOS-27-1')]
+          print(duos[0] if duos else phones[0][1]['udid'])")
           xcodebuild -project MasonApps.xcodeproj -scheme "${{ matrix.app }}" \
             -destination "id=$SIM" -derivedDataPath build/dd \
             CODE_SIGNING_ALLOWED=NO test

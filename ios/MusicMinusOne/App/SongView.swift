@@ -18,6 +18,7 @@ struct SongView: View {
     @State private var visibleMarkers: Set<UUID> = []
     /// The bar under the markers: 0 count-in and marker, 1 track switches.
     @State private var barPage = 0
+    @Environment(\.horizontalSizeClass) private var widthClass
 
     init(songID: UUID) {
         _currentID = State(initialValue: songID)
@@ -30,17 +31,22 @@ struct SongView: View {
             if let song {
                 header(song)
                 if !player.missing.isEmpty { downloadingNote }
-                markerList(song)
-                buttonBar(song)
-                speedAndVolume(song)
-                timeRow
-                MiniWaveform(
-                    peaks: Waveforms.shared.combined(song, library: library),
-                    markers: song.markers, duration: player.duration, position: player.position,
-                    onSeek: { player.seek(to: $0) }
-                )
-                .frame(height: 76)
-                transport(song)
+                if widthClass == .regular {
+                    // Opened out (an iPhone Duo): the markers down the left, the
+                    // player beside them with the room to spread its waveform.
+                    HStack(spacing: 0) {
+                        markerList(song)
+                            .frame(maxWidth: 400)
+                        Divider()
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            controls(song)
+                        }
+                    }
+                } else {
+                    markerList(song)
+                    controls(song)
+                }
             } else {
                 ContentUnavailableView("Song not found", systemImage: "music.note")
                 Button("Close") { dismiss() }
@@ -84,6 +90,22 @@ struct SongView: View {
             MarkerEditor(songID: currentID, marker: marker, playhead: player.position)
                 .presentationDetents([.medium])
         }
+    }
+
+    /// Everything under the markers: the buttons, speed and volume, the
+    /// times, the waveform and the transport.
+    @ViewBuilder
+    private func controls(_ song: Song) -> some View {
+        buttonBar(song)
+        speedAndVolume(song)
+        timeRow
+        MiniWaveform(
+            peaks: Waveforms.shared.combined(song, library: library),
+            markers: song.markers, duration: player.duration, position: player.position,
+            onSeek: { player.seek(to: $0) }
+        )
+        .frame(height: 76)
+        transport(song)
     }
 
     // MARK: Header

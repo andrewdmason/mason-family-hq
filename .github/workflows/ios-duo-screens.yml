@@ -1,0 +1,45 @@
+name: iPhone Duo screenshots
+
+# Screenshots of every family app on the iPhone Duo simulator, closed and open,
+# kept as the run's artifact (ios/scripts/duo-screens.sh). Hosted Mac runners
+# are scarce, so it runs only when asked: by hand, or on a pull request
+# labelled duo-screens.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, labeled]
+    paths: ["ios/**", ".github/workflows/ios-duo-screens.yml"]
+
+concurrency:
+  group: duo-screens-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'duo-screens')
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s /Applications/Xcode_27.1.app
+      - run: brew install xcodegen artemnovichkov/tap/hinge
+      - run: xcodegen generate
+      - run: scripts/duo-screens.sh "$RUNNER_TEMP/duo-screens"
+      # Small copies in the log too, for whoever can read the log but not
+      # download the artifact (a cloud agent): base64 JPEGs between markers.
+      - name: Screenshots in the log
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/duo-screens"
+          for f in *.png; do
+            sips -Z 1000 -s format jpeg -s formatOptions 60 "$f" --out "/tmp/${f%.png}.jpg" >/dev/null
+            echo "=== BEGIN $f"; base64 -i "/tmp/${f%.png}.jpg" | fold -w 4000; echo "=== END $f"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: duo-screens
+          path: ${{ runner.temp }}/duo-screens
