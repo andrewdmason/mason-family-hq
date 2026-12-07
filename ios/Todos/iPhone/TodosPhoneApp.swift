@@ -124,10 +124,28 @@ struct TodosPhoneApp: App {
 
 struct PhoneRoot: View {
     @Bindable var model: PhoneModel
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         if model.store.todos.isEmpty, model.sync?.status == .signedOut {
             SignInView(appName: "Todos", symbol: "checkmark.circle")
+        } else if width == .regular {
+            // Room for both (an iPhone Duo open): the lists down the side, the
+            // one picked beside them, the way the Mac app has it.
+            NavigationSplitView {
+                PhoneHome(model: model, sidebar: true)
+                    .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
+            } detail: {
+                NavigationStack {
+                    let destination = model.path.last ?? .view(.today)
+                    TodoListScreen(store: model.store, destination: destination)
+                        .id(destination)
+                }
+            }
+            .onAppear {
+                // Folded on Home: open beside it what Home would open.
+                if model.path.isEmpty { model.open(.view(.today)) }
+            }
         } else {
             NavigationStack(path: $model.path) {
                 PhoneHome(model: model)
@@ -143,6 +161,9 @@ struct PhoneRoot: View {
 
 struct PhoneHome: View {
     let model: PhoneModel
+    /// Down the side of the open list, which has its own add button: the list
+    /// that's open is marked, and Home's add button stays away.
+    var sidebar = false
     @State private var isAdding = false
 
     private var store: TodoStore { model.store }
@@ -181,11 +202,16 @@ struct PhoneHome: View {
         .background(PhoneLook.paper)
         .navigationTitle("Todos")
         .overlay(alignment: .bottomTrailing) {
-            AddButton { isAdding = true }
+            if !sidebar { AddButton { isAdding = true } }
         }
         .sheet(isPresented: $isAdding) {
             CaptureSheet(placeholder: "Add to Inbox") { store.addToInbox($0) }
         }
+    }
+
+    /// The open list's row, in the sidebar.
+    private func marked(_ destination: Destination) -> Color? {
+        sidebar && model.path.last == destination ? PhoneLook.accent.opacity(0.14) : nil
     }
 
     private func listRow(_ view: TodoView) -> some View {
@@ -206,6 +232,7 @@ struct PhoneHome: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowBackground(marked(.view(view)))
     }
 
     /// The group's name folds it; collapsed, it says how many projects are inside.
@@ -244,6 +271,7 @@ struct PhoneHome: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowBackground(marked(.project(project.id)))
     }
 
     @ViewBuilder private var statusRow: some View {

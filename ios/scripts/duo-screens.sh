@@ -46,6 +46,10 @@ for APP in "${APPS[@]}"; do
     -destination "id=$UDID" -derivedDataPath build/dd \
     CODE_SIGNING_ALLOWED=NO -quiet build || { echo "build failed: $APP"; continue; }
   xcrun simctl install "$UDID" "build/dd/Build/Products/Debug-iphonesimulator/$APP.app"
+  # Asked for up front, so no permission alert sits over the screenshots.
+  for service in reminders contacts photos camera microphone; do
+    xcrun simctl privacy "$UDID" grant "$service" "$(bundle "$APP")" 2>/dev/null || true
+  done
 done
 
 pose portrait close

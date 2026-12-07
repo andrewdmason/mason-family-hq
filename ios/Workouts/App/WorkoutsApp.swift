@@ -139,6 +139,7 @@ struct SessionScreen: View {
                 .padding(.bottom, WorkoutStyle.scrollEnd)
         }
         .scrollIndicators(.hidden)
+        .readableMargins(680)
         .scrollDismissesKeyboard(.interactively)
         .background { WorkoutBackground(mood: store.details[id]?.completed == true ? .done : .work) }
         .navigationBarTitleDisplayMode(.inline)

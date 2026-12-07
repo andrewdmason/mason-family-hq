@@ -52,6 +52,8 @@ struct LibraryView: View {
                 }
             }
             .refreshable { await library.syncNow() }
+            // Opened out (an iPhone Duo), the songs stay a list's width.
+            .readableMargins(680)
             .navigationTitle("Music Minus One")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { AccountMenu(sync: library.sync) }

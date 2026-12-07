@@ -1,3 +1,4 @@
+import MasonKit
 import SwiftUI
 
 /// Where the app opens: today's workout and what's coming, soonest first,
@@ -38,6 +39,8 @@ struct UpcomingView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // Opened out (an iPhone Duo), the rows stay a phone's width or so.
+            .readableMargins(680)
             .contentMargins(.bottom, WorkoutStyle.scrollEnd, for: .scrollContent)
             .animation(.default, value: rows.map(\.id))
             .scrollIndicators(.hidden)
@@ -233,6 +236,7 @@ struct HistoryView: View {
                 .padding(.bottom, WorkoutStyle.scrollEnd)
             }
             .scrollIndicators(.hidden)
+            .readableMargins(680)
             .background { WorkoutBackground() }
             .navigationTitle("History")
             .toolbarTitleDisplayMode(.inlineLarge)
