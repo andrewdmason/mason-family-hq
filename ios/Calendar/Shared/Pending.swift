@@ -18,16 +18,31 @@ struct PendingConflict: Identifiable, Hashable, Sendable {
 extension Board {
     /// Google invites to `me` they haven't answered, however far ahead, then
     /// the kids' TeamSnap events with no RSVP in the next `teamsnapDays`
-    /// days: earliest first. Nothing already over, and nothing hidden.
+    /// days: earliest first. Nothing already over, and nothing hidden. A
+    /// repeating invite is there once, as its next occurrence waiting: it's
+    /// answered for the whole series (`isSeriesInvite`).
     func awaitingAnswer(me: String, now: Date = Date(), teamsnapDays: Int = 14) -> [EventItem] {
         let horizon = now.addingTimeInterval(TimeInterval(teamsnapDays) * 86_400)
-        return items.filter { item in
-            let e = item.event
-            guard !item.hidden, !e.isDrive, (e.end ?? e.start) > now else { return false }
-            if CalendarRules.awaitsAnswer(from: me, e) { return true }
-            return hasRsvp(e) && member(e.memberEmail)?.role == .kid
-                && (e.teamsnapRsvp ?? .noReply) == .noReply && e.start < horizon
-        }
+        var series = Set<String>()
+        return items
+            .filter { item in
+                let e = item.event
+                guard !item.hidden, !e.isDrive, (e.end ?? e.start) > now else { return false }
+                if CalendarRules.awaitsAnswer(from: me, e) { return true }
+                return hasRsvp(e) && member(e.memberEmail)?.role == .kid
+                    && (e.teamsnapRsvp ?? .noReply) == .noReply && e.start < horizon
+            }
+            .sorted { ($0.event.start, $0.id.uuidString) < ($1.event.start, $1.id.uuidString) }
+            .filter { item in
+                guard Self.isSeriesInvite(item.event, me: me), let id = item.event.recurringEventID else { return true }
+                return series.insert(id).inserted
+            }
+    }
+
+    /// Whether answering `event` answers its whole series: a Google invite to
+    /// `me` that repeats.
+    static func isSeriesInvite(_ event: CalEvent, me: String) -> Bool {
+        CalendarRules.repeats(event) && CalendarRules.awaitsAnswer(from: me, event)
     }
 
     /// The clashes on `me`'s calendar and the kids', that haven't ended and
