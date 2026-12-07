@@ -17,6 +17,13 @@ private func when(_ item: EventItem) -> String {
 
 private func pendingAnchor(_ item: EventItem) -> String { "pending.\(item.id.uuidString)" }
 
+/// "Weekly on Tue · 10:30 AM – 11:30 AM": how a repeating invite repeats,
+/// for its one row; "Repeats from Tue, Dec 15 · …" when the rule isn't known.
+private func repeating(_ item: EventItem) -> String {
+    let how = item.event.rrule.map(CalendarRules.repeatText) ?? "Repeats from \(MacStyle.shortDate(item.day))"
+    return item.event.allDay ? how : "\(how) · \(CalendarRules.timeRange(item.event, in: item.calendar()))"
+}
+
 struct SidebarAwaiting: View {
     @Environment(AppModel.self) private var model
     @Environment(CalendarStore.self) private var store
@@ -156,6 +163,8 @@ private struct AwaitingRow: View {
     var body: some View {
         let e = item.event
         let teamsnap = store.board.hasRsvp(e)
+        // A repeating invite is one row, answered for the whole series.
+        let series = !teamsnap && Board.isSeriesInvite(e, me: me)
         // An invite shows who sent it; a TeamSnap event, whose it is.
         let face = teamsnap ? e.memberEmail : (e.organizerEmail ?? e.memberEmail)
         let window = model.window
@@ -167,7 +176,13 @@ private struct AwaitingRow: View {
                 Avatar(member: store.board.member(face), size: 22).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(2)
-                    Text(when(item)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    if series {
+                        Label(repeating(item), systemImage: "repeat")
+                            .labelStyle(RepeatLabel())
+                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    } else {
+                        Text(when(item)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
                     Text(from(teamsnap: teamsnap)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -187,11 +202,12 @@ private struct AwaitingRow: View {
                     answer("Maybe") { store.rsvp(item, .maybe, report: model.window.report) }
                     answer("Not Going") { store.rsvp(item, .notGoing, report: model.window.report) }
                 } else {
-                    answer("Accept", prominent: true) { store.answer(item, .accepted, report: model.window.report) }
-                    answer("Maybe") { store.answer(item, .tentative, report: model.window.report) }
-                    answer("Decline") { store.answer(item, .declined, report: model.window.report) }
+                    answer("Accept", prominent: true) { store.answer(item, .accepted, series: series, report: model.window.report) }
+                    answer("Maybe") { store.answer(item, .tentative, series: series, report: model.window.report) }
+                    answer("Decline") { store.answer(item, .declined, series: series, report: model.window.report) }
                 }
             }
+            .help(series ? "Answers every occurrence" : "")
             .padding(.leading, 30)
         }
         .padding(.horizontal, 8)
@@ -417,6 +433,16 @@ private struct FlaggedRow: View {
             window.reveal = CalendarRules.minutes(item.event.start, in: item.calendar()) / 60
         }
         window.open(item, anchor: anchor, in: store)
+    }
+}
+
+/// A small ↻ before the words, close to them.
+private struct RepeatLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.font(.system(size: 9, weight: .semibold))
+            configuration.title
+        }
     }
 }
 

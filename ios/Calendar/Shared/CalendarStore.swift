@@ -1122,11 +1122,19 @@ final class CalendarStore {
     // Each answer shows at once and is put back if it doesn't go through.
 
     /// The member's answer to a Google invite, sent to Google by the website
-    /// (which tells the organizer).
-    func answer(_ item: EventItem, _ answer: InviteAnswer, report: @escaping (String) -> Void) {
+    /// (which tells the organizer). `series` answers every occurrence of a
+    /// repeating one that's still waiting; one already answered keeps its
+    /// answer, as on Google.
+    func answer(_ item: EventItem, _ answer: InviteAnswer, series: Bool = false, report: @escaping (String) -> Void) {
         guard let me else { return }
         let target = CalendarRules.hideTarget(item.event)
-        let copies = snapshot.events.filter { CalendarRules.hideTarget($0) == target }
+        let seriesID = series && CalendarRules.repeats(item.event) ? item.event.recurringEventID : nil
+        let copies = snapshot.events.filter { e in
+            if let seriesID, e.recurringEventID == seriesID {
+                return CalendarRules.hideTarget(e) == target || CalendarRules.guestAnswer(me, in: e) == "needsAction"
+            }
+            return CalendarRules.hideTarget(e) == target
+        }
         func set(_ status: (CalEvent) -> String?) {
             batch {
                 for copy in copies {
@@ -1142,7 +1150,9 @@ final class CalendarStore {
         send(item.event, "Your answer to “\(item.event.title)” wasn't sent", report, revert: {
             set { CalendarRules.guestAnswer(me, in: $0) }
         }) { sid in
-            try await CalendarAPI.post("respond", ["id": sid, "status": answer.rawValue])
+            var body: [String: Any] = ["id": sid, "status": answer.rawValue]
+            if seriesID != nil { body["scope"] = "series" }
+            return try await CalendarAPI.post("respond", body)
         }
     }
 
