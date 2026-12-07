@@ -242,6 +242,12 @@ struct ReadingScreen: View {
         ReadingWebView(path: "/reader/\(id.uuidString.lowercased())/read", onShelf: onShelf)
             .background(Theme.paper)
             .toolbar(.hidden, for: .navigationBar)
+            // No status bar while reading, as in Books. It shows only the clock
+            // and battery, and on the Duo's inner screen it's a tall band (or a
+            // strip down the side) of otherwise empty paper above the book's own
+            // toolbar. The web view still keeps clear of the camera and Dynamic
+            // Island, which stay in the safe area with the status bar gone.
+            .statusBarHidden()
             .overlay(alignment: .topLeading) {
                 // An error page has no website back control.
                 if ReadingWeb.shared.failed {

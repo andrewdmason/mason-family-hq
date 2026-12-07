@@ -74,7 +74,14 @@ export function ReaderMarginControls({
   }, [onOpenList]);
 
   return (
-    <div className="fixed top-3 right-3 z-40 flex items-center gap-0.5">
+    // Right edge level with the text block's on a page, where the reader sets
+    // --reader-text-end (book-reader.tsx); the glyph lands on the last letter's
+    // edge, the 8px being the button's padding around it. Unset (scrolling,
+    // articles) it falls back to 12px in from the window, where it always sat.
+    <div
+      className="fixed top-3 z-40 flex -translate-x-full items-center gap-0.5"
+      style={{ left: "calc(var(--reader-text-end, calc(100% - 20px)) + 8px)" }}
+    >
       {/* One meaning, always: a new conversation about where you are. It used to
           reopen the page's existing chat and go solid to say so, which made a
           button that sometimes created and sometimes navigated — and left no way
