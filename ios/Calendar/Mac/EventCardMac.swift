@@ -495,7 +495,7 @@ struct EventCardMac: View {
         if CalendarRules.repeats(event) {
             return "This is a repeating event. Deleting all of them takes the whole series off Google Calendar, past ones too."
         }
-        return event.sourceType == .google ? "It comes off Google Calendar too." : "This can't be undone."
+        return event.sourceType == .google ? "It comes off Google Calendar too." : "Edit ▸ Undo puts it back."
     }
 
     // MARK: Rows

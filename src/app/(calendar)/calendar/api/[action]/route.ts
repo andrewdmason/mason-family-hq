@@ -48,7 +48,7 @@ export const maxDuration = 60;
  *   school-save   { school, retire? }            → { ok, id }
  *   school-day    { schoolId, day, change }      → { ok }
  *   rsvp          { id, status }                 → { ok }
- *   respond       { id, status }                 → { ok, warning? }
+ *   respond       { id, status, scope? }         → { ok, warning? }
  *   guests        { id, add?, remove?, scope? }  → { ok, warning? }
  *   convert       { id }                         → { ok }
  *   places        { query, session? }            → { suggestions }
@@ -60,7 +60,8 @@ export const maxDuration = 60;
  * event's series on the same weekday (null stops it); `duty` with null on a
  * day that has a weekly choice puts that day back to following it.
  * `event.rrule` makes a Google event repeat (null stops it), and
- * `scope: "series"` makes an edit to every occurrence of a repeating one.
+ * `scope: "series"` makes an edit to every occurrence of a repeating one,
+ * and on `respond` answers the whole series of a repeating invite.
  * `guests` invites people from outside the family (`add`: [{ email, name? }])
  * and takes them off (`remove`: [email]); Google emails them. A
  * change the rules refuse answers 400 with { error }, in words fit to show.
@@ -178,7 +179,8 @@ export async function POST(
         // Your own answer to a Google invite: accepted, tentative or declined.
         const id = uuid(body.id);
         if (!id || !isInviteAnswer(body.status)) return bad("Which invite, and what answer?");
-        return answer(await answerInvite(id, me.email as string, body.status));
+        const scope = body.scope === "series" ? "series" : "this";
+        return answer(await answerInvite(id, me.email as string, body.status, scope));
       }
       case "guests": {
         // People from outside the family, invited by email or taken off.

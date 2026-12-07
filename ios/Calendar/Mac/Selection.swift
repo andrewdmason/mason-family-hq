@@ -96,6 +96,9 @@ extension AppModel {
             let day = event.allDay ? CalendarRules.day(of: event) : Day(event.start, in: item.calendar())
             store.addCopy(store.cardDraft(for: item), on: day, at: nil) { window.report($0) }
         }
+        if let item = items.first {
+            store.nameUndo(items.count == 1 ? "Duplicate “\(item.title)”" : "Duplicate \(items.count) Events")
+        }
     }
 
     /// Star them all, or with every one starred already, unstar them all.
@@ -108,14 +111,17 @@ extension AppModel {
                 store.toggleStar(item) { window.report($0) }
             }
         }
+        if items.count > 1 { store.nameUndo("\(star ? "Star" : "Unstar") \(items.count) Events") }
     }
 
     /// Hide the ones that can be hidden from the member's own view.
     func hideSelection() {
         let window = window
-        for item in selectedItems where store.board.canHide(item) {
+        let hiding = selectedItems.filter { store.board.canHide($0) }
+        for item in hiding {
             store.hide(item.event, series: false) { window.report($0) }
         }
+        if hiding.count > 1 { store.nameUndo("Hide \(hiding.count) Events") }
         window.selection = []
     }
 
@@ -140,12 +146,14 @@ extension AppModel {
     func deleteSelection(series: Bool) {
         let window = window
         var seriesGone = Set<String>()
-        for item in deletableSelection {
+        let deleting = deletableSelection
+        for item in deleting {
             let event = item.event
             let whole = series && CalendarRules.repeats(event)
             if whole, let id = event.recurringEventID, !seriesGone.insert(id).inserted { continue }
             store.delete(event, series: whole) { window.report($0) }
         }
+        if deleting.count > 1 { store.nameUndo("Delete \(deleting.count) Events") }
         window.selection = []
     }
 
@@ -173,6 +181,7 @@ extension AppModel {
         } else {
             let window = window
             for save in saves { store.save(save) { window.report($0) } }
+            if saves.count > 1 { store.nameUndo("Move \(saves.count) Events") }
         }
     }
 }
@@ -254,7 +263,7 @@ private struct ConfirmSelectionDelete: ViewModifier {
         } else if items.contains(where: { $0.event.sourceType == .google }) {
             lines.append(items.count == 1 ? "It comes off Google Calendar too." : "They come off Google Calendar too.")
         } else {
-            lines.append("This can't be undone.")
+            lines.append("Edit ▸ Undo puts \(items.count == 1 ? "it" : "them") back.")
         }
         if skipped > 0 {
             lines.append("\(skipped) picked out can't be deleted here (TeamSnap's, a school's or a feed's) and stay\(skipped == 1 ? "s" : "").")

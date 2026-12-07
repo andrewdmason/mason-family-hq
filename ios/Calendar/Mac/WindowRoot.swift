@@ -158,6 +158,7 @@ struct CalendarWindow: View {
             save.series = series && save.event.map(CalendarRules.repeats) == true
             store.save(save) { window.report($0) }
         }
+        if pending.saves.count > 1 { store.nameUndo("Move \(pending.saves.count) Events") }
     }
 
     private var pendingTitle: String {

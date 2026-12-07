@@ -70,6 +70,24 @@ private func board(_ events: [CalEvent], keeps: [ConflictKeep] = []) -> Board {
         #expect(b.awaitingAnswer(me: jenny, now: now).isEmpty)
     }
 
+    @Test func aRepeatingInviteIsOneRow() {
+        // Jenny's weekly invite: its next waiting occurrence stands for it.
+        func weekly(_ n: Int, in weeks: Int, answer: String = "needsAction") -> CalEvent {
+            var e = invite(n, on: today.adding(days: 7 * weeks, in: pacific), answer: answer)
+            e.googleEventID = "weekly_\(n)"
+            e.recurringEventID = "weekly"
+            e.rrule = "FREQ=WEEKLY;BYDAY=TU"
+            return e
+        }
+        let b = board([
+            weekly(1, in: 3), weekly(2, in: 1, answer: "accepted"), weekly(3, in: 2), weekly(4, in: -1),
+            invite(5, on: today.adding(days: 30, in: pacific)),
+        ])
+        #expect(b.awaitingAnswer(me: andrew, now: now).map(\.id) == [id(3), id(5)])
+        #expect(Board.isSeriesInvite(weekly(3, in: 2), me: andrew))
+        #expect(!Board.isSeriesInvite(invite(5), me: andrew))
+    }
+
     @Test func kidsTeamsnapWithinTwoWeeks() {
         func game(_ n: Int, in days: Int, _ rsvp: TeamsnapRsvp?) -> CalEvent {
             event(n, oscar, on: today.adding(days: days, in: pacific), 17 * 60, 18 * 60) {

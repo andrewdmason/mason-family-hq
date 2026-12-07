@@ -146,11 +146,21 @@ final class AppletController: NSObject, NSWindowDelegate {
 
     /// The keys that move the day, taken before the line sees them: ← and →
     /// while nothing's typed (after that they're the line's), ⌘[ and ⌘] at
-    /// any time, ⌘T for today. With a card open they're all the card's.
+    /// any time, ⌘T for today. With a card open they're all the card's,
+    /// but ⌘Z and ⇧⌘Z, which are the app's (the main menu may not see them
+    /// in a panel that doesn't make the app active).
     private func key(_ event: NSEvent) -> Bool {
         let state = model.applet
-        guard model.ready, state.card == nil else { return false }
         let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if model.ready, event.charactersIgnoringModifiers?.lowercased() == "z" {
+            switch held {
+            case .command: model.undoChange()
+            case [.command, .shift]: model.redoChange()
+            default: return false
+            }
+            return true
+        }
+        guard model.ready, state.card == nil else { return false }
         switch (event.keyCode, event.charactersIgnoringModifiers?.lowercased(), held) {
         case (123, _, []), (124, _, []):
             // Not while the line is empty only because its words are still being composed.
