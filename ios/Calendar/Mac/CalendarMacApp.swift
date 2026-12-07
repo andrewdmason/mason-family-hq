@@ -231,6 +231,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func duplicateSelection() { model.duplicateSelection() }
+    @objc private func undoChange() { model.undoChange() }
+    @objc private func redoChange() { model.redoChange() }
     @objc private func deleteSelection() { model.askToDeleteSelection() }
 
     @objc private func previous() { step(-1) }
@@ -293,13 +295,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.activate()
     }
 
-    /// Duplicate and Delete want events picked out, in the window, with no card open.
+    /// Undo and Redo say what they'd take back. Duplicate and Delete want
+    /// events picked out, in the window, with no card open.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(undoChange):
+            let undo = model.undoInFront(redo: false)
+            item.title = undo?.undoMenuItemTitle ?? "Undo"
+            return undo != nil
+        case #selector(redoChange):
+            let undo = model.undoInFront(redo: true)
+            item.title = undo?.redoMenuItemTitle ?? "Redo"
+            return undo != nil
         case #selector(duplicateSelection), #selector(deleteSelection):
-            model.ready && !model.window.selection.isEmpty && model.window.card == nil && window?.isKeyWindow == true
+            return model.ready && !model.window.selection.isEmpty && model.window.card == nil && window?.isKeyWindow == true
                 && !(window?.firstResponder is NSText)
-        default: true
+        default:
+            return true
         }
     }
 
@@ -360,8 +372,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
             ]),
             menu("Edit", [
-                item("Undo", Selector(("undo:")), "z"),
-                item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+                // The typing while something's being typed, else the calendar's last change.
+                item("Undo", #selector(undoChange), "z", target: self),
+                item("Redo", #selector(redoChange), "z", [.command, .shift], target: self),
                 .separator(),
                 item("Cut", #selector(NSText.cut(_:)), "x"),
                 item("Copy", #selector(NSText.copy(_:)), "c"),
@@ -446,5 +459,29 @@ final class Hotkey {
     deinit {
         if let ref { UnregisterEventHotKey(ref) }
         if let handler { RemoveEventHandler(handler) }
+    }
+}
+
+// MARK: Undo
+
+extension AppModel {
+    /// What ⌘Z (or with `redo`, ⇧⌘Z) takes back: the typing in what's
+    /// being typed in (a card's title, the applet's line) while it has some
+    /// to take back, else the calendar's last change, from the window, a
+    /// card or the applet alike. Nil when there's nothing.
+    func undoInFront(redo: Bool) -> UndoManager? {
+        func has(_ undo: UndoManager?) -> Bool { redo ? undo?.canRedo == true : undo?.canUndo == true }
+        if let text = NSApp.keyWindow?.firstResponder as? NSTextView, has(text.undoManager) { return text.undoManager }
+        return ready && has(store.undo) ? store.undo : nil
+    }
+
+    func undoChange() {
+        guard let undo = undoInFront(redo: false) else { return NSSound.beep() }
+        withAnimation(.snappy) { undo.undo() }
+    }
+
+    func redoChange() {
+        guard let undo = undoInFront(redo: true) else { return NSSound.beep() }
+        withAnimation(.snappy) { undo.redo() }
     }
 }
