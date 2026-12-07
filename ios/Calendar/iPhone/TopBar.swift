@@ -231,6 +231,9 @@ private struct WeekStrip: View {
             }
             .scrollTargetBehavior(.paging)
             .scrollIndicators(.hidden)
+            // The weeks stop at the safe area's edge, not beside a status bar
+            // down the side (an iPhone Duo).
+            .clipped()
             .scrollPosition(id: shown)
             .onScrollPhaseChange { _, phase in
                 // Swiping a week keeps the weekday: Wednesday stays Wednesday.

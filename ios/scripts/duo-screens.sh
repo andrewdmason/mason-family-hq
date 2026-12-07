@@ -36,7 +36,8 @@ pose() { hinge -d "$UDID" orient "$1"; hinge -d "$UDID" "$2"; sleep 6; }
 shot() {
   local app=$1 name=$2 display=$3 id; id=$(bundle "$app")
   xcrun simctl terminate "$UDID" "$id" 2>/dev/null || true
-  xcrun simctl launch "$UDID" "$id" --demo >/dev/null
+  # --demo: made-up data, no sign-in; --local: Todos on what's on the phone, unsynced.
+  xcrun simctl launch "$UDID" "$id" --demo --local >/dev/null
   sleep 8
   xcrun simctl io "$UDID" screenshot --display="$display" "$OUT/$app-$name.png" || echo "no $app-$name"
 }
