@@ -10,7 +10,7 @@ import {
 } from "@/lib/reading/paged-geometry";
 import type { ReaderSettings } from "@/lib/reading/reader-settings";
 import { cn } from "@/lib/utils";
-import { BOOK_PROSE, BOOK_PROSE_PAGED, typographyStyle } from "./reader-prose";
+import { BOOK_PARAGRAPHS, BOOK_PROSE, BOOK_PROSE_PAGED, typographyStyle } from "./reader-prose";
 
 /**
  * The book as pages: a fixed window onto a multi-column flow that runs off to
@@ -261,7 +261,7 @@ export function PagedView({
         >
           <div
             ref={flowRef}
-            className={cn("font-serif text-foreground", BOOK_PROSE, BOOK_PROSE_PAGED)}
+            className={cn("font-serif text-foreground", BOOK_PROSE, BOOK_PARAGRAPHS, BOOK_PROSE_PAGED)}
             // The measure is set here; how many columns of it the box holds is
             // set by usePagination, which is the only thing that knows how long
             // the book turned out to be (see fitFlowToStrip). The width below is

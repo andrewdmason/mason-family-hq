@@ -4,7 +4,7 @@ import { useEffect, type ReactNode } from "react";
 import type { ReaderSettings } from "@/lib/reading/reader-settings";
 import { cn } from "@/lib/utils";
 import { PageTurnZone } from "./paged-view";
-import { BOOK_PROSE, PARALLEL_PROSE, typographyStyle } from "./reader-prose";
+import { BLOCK_PARAGRAPHS, BOOK_PROSE, PARALLEL_PROSE, typographyStyle } from "./reader-prose";
 import type { ParallelGeometry } from "./use-parallel-pagination";
 
 /**
@@ -179,7 +179,7 @@ export function ParallelView({
         >
           <div
             ref={flowRef}
-            className={cn("reader-parallel relative font-serif text-foreground", BOOK_PROSE, PARALLEL_PROSE)}
+            className={cn("reader-parallel relative font-serif text-foreground", BOOK_PROSE, BLOCK_PARAGRAPHS, PARALLEL_PROSE)}
             style={{
               display: "grid",
               gridTemplateColumns: `${geometry.colW}px ${geometry.colW}px`,

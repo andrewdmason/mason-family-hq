@@ -91,6 +91,8 @@ import { bookmarkLabel, bookmarkPlace } from "@/lib/reading/bookmarks";
 import { ReaderPerfOverlay } from "./reader-perf-overlay";
 import {
   ARTICLE_PROSE,
+  BLOCK_PARAGRAPHS,
+  BOOK_PARAGRAPHS,
   BOOK_PROSE,
   BOOK_PROSE_SCROLL,
   typographyStyle,
@@ -1294,9 +1296,16 @@ export function BookReader({
   // printed book. Paged mode knows its column bounds exactly; scrolling mode
   // re-uses the article's measure (the +48 adds back its border-box px-6, so
   // both come out at the same text edges).
+  //
+  // Side by side has geometry of its own; the single-flow one is stale there.
+  const textBounds = !paged
+    ? null
+    : sideBySide
+      ? parallel.geometry && { left: parallel.geometry.offsetX, width: parallel.geometry.width }
+      : pagedGeometry && { left: pagedGeometry.offsetX, width: pagedGeometry.viewW };
   const chromeBounds: React.CSSProperties =
-    paged && pagedGeometry
-      ? { left: pagedGeometry.offsetX, width: pagedGeometry.viewW }
+    textBounds
+      ? textBounds
       : {
           left: 0,
           right: 0,
@@ -1485,7 +1494,22 @@ export function BookReader({
   );
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div
+      className="flex flex-1 flex-col"
+      // The text block's edges, for the controls that sit level with them: the
+      // way back here, and the chat pair in annotations-button.tsx, which lives
+      // in its own fixed container further down and inherits these. Pages only:
+      // scrolling has no fixed text edges to keep to, so there they fall back to
+      // the window's.
+      style={
+        textBounds
+          ? ({
+              "--reader-text-start": `${textBounds.left}px`,
+              "--reader-text-end": `${textBounds.left + textBounds.width}px`,
+            } as React.CSSProperties)
+          : undefined
+      }
+    >
       <div
         className={cn("fixed inset-x-0 top-0 z-40 h-14", paged && "pointer-events-none")}
         onMouseEnter={paged ? undefined : () => setHoverTop(true)}
@@ -1505,17 +1529,24 @@ export function BookReader({
           {/* Two different things, so two different rules.
 
               The way out of the book is a navigation control, not part of the
-              page — it belongs to the app. So it sits in the margin, hard
-              against the window edge, opposite the two chat controls that float
-              there already (annotations-button.tsx). Margins are where a book
-              puts its furniture.
+              page — it belongs to the app. So it sits at the far left, opposite
+              the two chat controls (annotations-button.tsx). On a page all three
+              keep to the text block's edges, like the footer below: the arrow's
+              glyph starts where the lines start (the 8px is the button's own
+              padding around it), so the furniture squares up with the page
+              instead of floating out at the window's edge. Scrolling, with no
+              fixed text edges, keeps them at the window's.
 
               An arrow rather than a panel glyph: it goes back to the shelf, and
               nothing here opens a panel on the left. */}
           <Link
             href={backHref}
             aria-label="Back to my books"
-            className="absolute top-1/2 left-2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:left-3"
+            className={cn(
+              "absolute top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+              !textBounds && "left-2 sm:left-3"
+            )}
+            style={textBounds ? { left: Math.max(8, textBounds.left - 8) } : undefined}
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
@@ -1531,14 +1562,21 @@ export function BookReader({
               outgrew a dropdown and has its own dialog now (contents-dialog).
               Both belong to the book, so both sit with its name rather than out
               in the margin, which is where the reading's own furniture lives. */}
+          {/* Three columns so the name is centred on its own, over the middle
+              of the text, with the contents and bookmark hanging off its right.
+              Centring the three as one group pulled the name off-centre by half
+              the width of the icons. The side columns are equal and never
+              narrower than the icons, so a long name truncates before it pushes
+              them out. */}
           <div
-            className="absolute inset-y-0 flex items-center justify-center gap-0.5 px-12"
+            className="absolute inset-y-0 grid grid-cols-[minmax(4.5rem,1fr)_minmax(0,auto)_minmax(4.5rem,1fr)] items-center px-12"
             style={chromeBounds}
           >
+            <span aria-hidden />
             <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger
                 aria-label="This book"
-                className="inline-flex min-w-0 items-center rounded-md px-2 py-1 transition-colors hover:bg-muted"
+                className="inline-flex min-w-0 items-center justify-self-center rounded-md px-2 py-1 transition-colors hover:bg-muted"
               >
                 <div className="min-w-0 text-center">
                   <p
@@ -1635,46 +1673,48 @@ export function BookReader({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* A sibling of the title's menu rather than something inside it: a
-                button cannot be nested in a button, and the two open different
-                things anyway. Articles have no chapters to list. A book whose
-                conversion found no headings has nothing of the AUTHOR's to
-                show — but it can still hold the reader's own bookmarks, and a
-                bookmark you can save and never reach would be a trap. */}
-            {!isArticle && (toc.length > 0 || bookmarks.length > 0) && (
-              <button
-                type="button"
-                onClick={() => setContentsOpen(true)}
-                aria-label="Contents"
-                title="Contents"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <List className="h-4 w-4" />
-              </button>
-            )}
+            <div className="flex items-center gap-0.5 justify-self-start">
+              {/* A sibling of the title's menu rather than something inside it: a
+                  button cannot be nested in a button, and the two open different
+                  things anyway. Articles have no chapters to list. A book whose
+                  conversion found no headings has nothing of the AUTHOR's to
+                  show — but it can still hold the reader's own bookmarks, and a
+                  bookmark you can save and never reach would be a trap. */}
+              {!isArticle && (toc.length > 0 || bookmarks.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => setContentsOpen(true)}
+                  aria-label="Contents"
+                  title="Contents"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <List className="h-4 w-4" />
+                </button>
+              )}
 
-            {/* Saving the place, beside the way back to it.
+              {/* Saving the place, beside the way back to it.
 
-                Solid when a bookmark is on the screen you're looking at, hollow
-                otherwise — which also says what the tap will do, because tapping
-                a solid one removes it. A ribbon rather than a star: the star is
-                spoken for by marks, and one glyph meaning two different kinds of
-                "kept this" would undo the distinction the feature is built on. */}
-            {!isArticle && loaded && (
-              <button
-                type="button"
-                onClick={toggleBookmark}
-                aria-label={activeBookmark ? "Remove bookmark" : "Add a bookmark"}
-                aria-pressed={activeBookmark != null}
-                title={activeBookmark ? "Remove bookmark (B)" : "Bookmark this page (B)"}
-                className={cn(
-                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground",
-                  activeBookmark ? "text-foreground" : "text-muted-foreground/70"
-                )}
-              >
-                <Bookmark className={cn("h-4 w-4", activeBookmark && "fill-current")} />
-              </button>
-            )}
+                  Solid when a bookmark is on the screen you're looking at, hollow
+                  otherwise — which also says what the tap will do, because tapping
+                  a solid one removes it. A ribbon rather than a star: the star is
+                  spoken for by marks, and one glyph meaning two different kinds of
+                  "kept this" would undo the distinction the feature is built on. */}
+              {!isArticle && loaded && (
+                <button
+                  type="button"
+                  onClick={toggleBookmark}
+                  aria-label={activeBookmark ? "Remove bookmark" : "Add a bookmark"}
+                  aria-pressed={activeBookmark != null}
+                  title={activeBookmark ? "Remove bookmark (B)" : "Bookmark this page (B)"}
+                  className={cn(
+                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground",
+                    activeBookmark ? "text-foreground" : "text-muted-foreground/70"
+                  )}
+                >
+                  <Bookmark className={cn("h-4 w-4", activeBookmark && "fill-current")} />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Slim completion bar along the header's bottom edge. */}
@@ -1816,6 +1856,7 @@ export function BookReader({
               ref={scrollContentRef}
               className={cn(
                 BOOK_PROSE,
+                isArticle ? BLOCK_PARAGRAPHS : BOOK_PARAGRAPHS,
                 BOOK_PROSE_SCROLL,
                 isArticle && "article-content",
                 isArticle && ARTICLE_PROSE

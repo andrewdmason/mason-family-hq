@@ -122,7 +122,6 @@ export const PARALLEL_PROSE = [
  * stylesheet for a book.
  */
 export const BOOK_PROSE = [
-  "[&_p]:mb-5",
   "[&_blockquote]:my-4 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_blockquote]:italic",
   "[&_.page-anchor]:block [&_.page-anchor]:h-0",
   "[&_.reader-heading]:scroll-mt-28 [&_.reader-heading]:text-center [&_.reader-heading]:font-serif [&_.reader-heading]:text-balance",
@@ -133,6 +132,32 @@ export const BOOK_PROSE = [
   ...CHAPTER_TAP_PROSE,
   ...PLAIN_PROSE,
 ].join(" ");
+
+/**
+ * How one paragraph is set off from the next in a book: a first-line indent
+ * and no gap, the way a printed novel does it. With a gap under every
+ * paragraph, a page of dialogue came apart into a stack of one-line strips and
+ * lost the back-and-forth of the scene.
+ *
+ * No indent where nothing comes before: the first paragraph of the text, and
+ * one straight after a heading, a quote or a mark set into the page (a chat,
+ * summary or Plain English mark) — with or without a page anchor in between,
+ * because anchors are zero-height spans that sit between paragraphs and would
+ * otherwise hide what a paragraph follows. Print leaves these flush too.
+ */
+export const BOOK_PARAGRAPHS = [
+  "[&_p]:[text-indent:1.25em]",
+  "[&_p:first-child]:[text-indent:0]",
+  "[&_:is(.reader-heading,.reader-chat-mark,blockquote)+p]:[text-indent:0]",
+  "[&_:is(.reader-heading,.reader-chat-mark,blockquote)+.page-anchor+p]:[text-indent:0]",
+].join(" ");
+
+/**
+ * Paragraphs set off by a gap instead: saved web articles, which are written
+ * for it, and the side-by-side spread, whose rows need the air to pair a
+ * paragraph with its translation.
+ */
+export const BLOCK_PARAGRAPHS = "[&_p]:mb-5";
 
 /**
  * Scrolling only: headings need air above them when nothing else separates one
@@ -199,5 +224,20 @@ export function typographyStyle(settings: ReaderSettings): CSSProperties {
     // Justified text without hyphenation opens rivers of white space, which is
     // exactly what makes it look bad in a narrow column.
     hyphens: justified ? "auto" : "manual",
+    ...(justified ? HYPHENATION_LIMITS : {}),
   };
 }
+
+/**
+ * Where a justified line may break a word: only words of six letters or more,
+ * leaving at least three letters on each side, and never more than two
+ * hyphenated lines in a row. Unlimited, it left "earli-" at the end of one line
+ * and "er." alone on the next. The -webkit- forms are Safari's, so the Reader
+ * app's web view; the standard one is Chrome's.
+ */
+const HYPHENATION_LIMITS = {
+  hyphenateLimitChars: "6 3 3",
+  WebkitHyphenateLimitBefore: 3,
+  WebkitHyphenateLimitAfter: 3,
+  WebkitHyphenateLimitLines: 2,
+} as CSSProperties;
