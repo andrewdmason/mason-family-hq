@@ -22,6 +22,7 @@ APPS = {
     "Tuttles": {"test": ["Tuttles"], "mac": ["TuttlesMac"]},
     "Workouts": {"test": ["Workouts"]},
     "Calendar": {"test": ["Calendar"], "mac": ["CalendarMac"]},
+    "Reader": {"test": ["Reader"]},
 }
 
 # Under ios/, but in none of the builds above: Todos isn't built here, and the
