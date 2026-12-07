@@ -65,10 +65,12 @@ final class CalendarStore {
 
     init() {
         isDemo = false
+        watchSteps()
     }
 
     init(demo: CalendarSnapshot) {
         isDemo = true
+        watchSteps()
         me = DemoCalendar.me
         snapshot = demo
         board = Board.build(demo, me: DemoCalendar.me)
@@ -81,6 +83,96 @@ final class CalendarStore {
     }
 
     var lastUpdated: Date? { snapshot.fetchedAt }
+
+    // MARK: Undo
+
+    // ⌘Z and ⇧⌘Z. Every change made here records the change that takes it
+    // back, and taking it back is a change like any other: shown at once,
+    // sent to the website, put back if it's refused. Taking it back records
+    // the change back again, which is the redo. What was done in one click
+    // (a drag of five events, a delete of three) is one step.
+    //
+    // Not here: an answer to a Google invite (Google has no "not answered"),
+    // a TeamSnap RSVP made from no reply, School's settings and its days, and
+    // swapping an event Google made for a copy.
+
+    @ObservationIgnored let undo: UndoManager = {
+        let undo = UndoManager()
+        undo.levelsOfUndo = 100
+        return undo
+    }()
+    /// An event's id when a change to it was recorded → its id now: a new
+    /// event's made-up id → the website's, and a deleted event's → the event
+    /// an undo made again in its place.
+    @ObservationIgnored private var renamed: [UUID: UUID] = [:]
+    /// The name of the step being undone or redone, which the step recorded
+    /// in its place keeps: "Undo Delete “Dentist”", then "Redo Delete “Dentist”".
+    @ObservationIgnored private var replaying: String?
+    /// The names of the changes recorded in the step being made now, so
+    /// naming the step names each of them (`nameUndo`).
+    @ObservationIgnored private var stepNames: [StepName] = []
+    @ObservationIgnored private var stepWatch: NSObjectProtocol?
+
+    private final class StepName {
+        var name: String
+        init(_ name: String) { self.name = name }
+    }
+
+    /// A new step (a click, an undo, a redo) starts its names afresh.
+    private func watchSteps() {
+        stepWatch = NotificationCenter.default.addObserver(
+            forName: .NSUndoManagerDidOpenUndoGroup, object: undo, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stepNames = [] }
+        }
+    }
+
+    /// Record how to take back a change just made, under the name the Edit
+    /// menu shows ("Move “Dentist”").
+    private func record(_ name: String, _ back: @escaping (CalendarStore) -> Void) {
+        let step = StepName(replaying ?? name)
+        stepNames.append(step)
+        undo.registerUndo(withTarget: self) { store in
+            MainActor.assumeIsolated {
+                let outer = store.replaying
+                store.replaying = step.name
+                back(store)
+                store.replaying = outer
+            }
+        }
+        undo.setActionName(step.name)
+    }
+
+    /// Name what one click did, when it was many changes: "Delete 3 Events".
+    func nameUndo(_ name: String) {
+        guard replaying == nil, !undo.isUndoing, !undo.isRedoing, !stepNames.isEmpty else { return }
+        for step in stepNames { step.name = name }
+        undo.setActionName(name)
+    }
+
+    /// The event as it is now, by its id when the change was recorded.
+    private func resolve(_ id: UUID) -> CalEvent? {
+        // Latest name first: a new event is under its made-up id until the
+        // read after the website made it.
+        var names = [id]
+        while let next = renamed[names[names.count - 1]], !names.contains(next) { names.append(next) }
+        for name in names.reversed() {
+            if let event = snapshot.events.first(where: { $0.id == name }) { return event }
+        }
+        return nil
+    }
+
+    /// An event the change was to is gone (deleted since, here or by someone else).
+    private func cantUndo(_ title: String, _ report: (String) -> Void) {
+        report("“\(title)” isn't on the calendar any more, so that can't be undone.")
+    }
+
+    /// "“Dentist”", shortened to fit the Edit menu.
+    private static func quoted(_ title: String) -> String {
+        let words = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let short = words.count > 32 ? words.prefix(31) + "…" : Substring(words)
+        return "“\(short.isEmpty ? "Untitled" : short)”"
+    }
 
     // MARK: The board
 
@@ -214,6 +306,8 @@ final class CalendarStore {
         provisional = [:]
         serverIDs = [:]
         creating = [:]
+        renamed = [:]
+        undo.removeAllActions()
         publish(CalendarSnapshot(), board: Board())
         photos = [:]
         loaded = false
@@ -621,6 +715,7 @@ final class CalendarStore {
             self.creating[local] = nil
             if let id = reply?.id {
                 self.serverIDs[local] = id
+                self.renamed[local] = id
                 self.refreshSoon()
                 return id
             }
@@ -666,7 +761,8 @@ final class CalendarStore {
         }
     }
 
-    private func saveNew(_ draft: CardDraft, report: @escaping (String) -> Void) {
+    @discardableResult
+    private func saveNew(_ draft: CardDraft, report: @escaping (String) -> Void) -> CalEvent {
         let rule = draft.repeats.flatMap { CalendarRules.rrule($0, allDay: draft.event.allDay) }
         let shown = hold()
         let event = create(draft.event, rule: rule, report: report)
@@ -676,8 +772,14 @@ final class CalendarStore {
         if !draft.guests.isEmpty { mutate(local) { $0.guests = draft.guests } }
         if draft.starred { star(event, report: report) }
         release(shown)
+        // Taken back by deleting it, the whole series if it repeats.
+        let repeats = event.rrule != nil
+        record("Add \(Self.quoted(event.title))") { store in
+            guard let now = store.resolve(local) else { return store.cantUndo(event.title, report) }
+            store.delete(now, series: repeats, report: report)
+        }
         guard !isDemo, let making = creating[local], !(draft.going.isEmpty && draft.duties.isEmpty && draft.guests.isEmpty)
-        else { return }
+        else { return event }
         sending += 1
         Task { [weak self] in
             guard let self else { return }
@@ -716,6 +818,7 @@ final class CalendarStore {
             }
             self.refreshSoon()
         }
+        return event
     }
 
     private func saveChanges(to event: CalEvent, _ save: CardSave, report: @escaping (String) -> Void) {
@@ -727,6 +830,7 @@ final class CalendarStore {
         }
         let row = snapshot.events.first { $0.id == id } ?? event
         let title = now.event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        recordEdit(save, report: report)
 
         // What changed. Whose calendar it's on is its own part: the fields
         // are compared, and sent, as if it hadn't moved.
@@ -967,6 +1071,41 @@ final class CalendarStore {
         }
     }
 
+    /// Record the card's ✓ (or a drag) as the save from what it is now
+    /// back to what it was: undone, the event is as it was before, and that
+    /// save is recorded the other way, as the redo.
+    private func recordEdit(_ save: CardSave, report: @escaping (String) -> Void) {
+        guard let event = save.event, save.before != save.after else { return }
+        let id = event.id
+        var back = CardSave(event: nil, before: save.after, after: save.before, series: save.series)
+        // TeamSnap takes no "no reply": an RSVP made stays made.
+        if back.after.rsvp == .noReply { back.after.rsvp = back.before.rsvp }
+        let title = save.after.event.title
+        record(Self.editName(save)) { store in
+            guard let now = store.resolve(id) else { return store.cantUndo(title, report) }
+            back.event = now
+            store.save(back, report: report)
+        }
+    }
+
+    /// "Move “Dentist”" for a drag, "Rename “Dentist”", else "Edit “Dentist”".
+    static func editName(_ save: CardSave) -> String {
+        let (was, now) = (save.before, save.after)
+        let title = quoted(now.event.title.isEmpty ? was.event.title : now.event.title)
+        var timed = was
+        timed.event.start = now.event.start
+        timed.event.end = now.event.end
+        if timed == now {
+            let length = { (d: CardDraft) in d.event.end.timeIntervalSince(d.event.start) }
+            return length(was) == length(now) ? "Move \(title)" : "Change the Time of \(title)"
+        }
+        var titled = was
+        titled.event.title = now.event.title
+        if titled == now { return "Rename \(quoted(was.event.title))" }
+        if was.event.memberEmail != now.event.memberEmail { return "Move \(title) to Another Calendar" }
+        return "Edit \(title)"
+    }
+
     private static func guestsBody(_ guests: [GoogleGuest]) -> [[String: Any]] {
         guests.map { ["email": $0.email, "name": $0.displayName as Any? ?? NSNull()] }
     }
@@ -1029,6 +1168,28 @@ final class CalendarStore {
         }
     }
 
+    /// Whether a deleted event can be made again, as the family's own: one
+    /// that can be edited here, organized in the family. An invite from
+    /// someone else made again would be ours, not theirs.
+    private func canRemake(_ event: CalEvent) -> Bool {
+        guard board.isEditable(event), !event.isSchool else { return false }
+        guard let organizer = event.organizerEmail?.lowercased() else { return true }
+        return organizer == event.memberEmail.lowercased() || snapshot.members.contains { $0.email.lowercased() == organizer }
+    }
+
+    /// A deleted event as the card would make it: its fields, who's going
+    /// and driving, its guests, its star, and how it repeats (`repeating`:
+    /// the whole series is going, so it's made again as one).
+    private func remakeDraft(_ event: CalEvent, repeating: Bool) -> CardDraft {
+        var again = CardDraft(
+            event: draft(for: event), going: snapshot.going[event.id] ?? [], duties: snapshot.duties[event.id] ?? [:]
+        )
+        again.guests = board.outsideGuests(event)
+        again.starred = isStarred(event)
+        if repeating { again.repeats = event.rrule.map { CalendarRules.repeats(from: $0) } }
+        return again
+    }
+
     /// In the demo, the made-up flight stands in for an event Google made.
     private static func isDemoGoogleMade(_ event: CalEvent) -> Bool {
         event.externalID?.hasPrefix("gmail:") == true
@@ -1037,7 +1198,19 @@ final class CalendarStore {
     /// Delete an event, or with `series` every occurrence of the repeating
     /// event it's one of, past and to come.
     func delete(_ event: CalEvent, series: Bool = false, report: @escaping (String) -> Void) {
-        let gone = Set((series ? CalendarRules.series(of: event, in: snapshot.events) : [event]).map(\.id))
+        let taken = series ? CalendarRules.series(of: event, in: snapshot.events) : [event]
+        let gone = Set(taken.map(\.id))
+        if canRemake(event) {
+            // Taken back by making it again, from its first occurrence here
+            // when it's the whole series.
+            let first = taken.min { $0.start < $1.start } ?? event
+            let again = remakeDraft(first, repeating: series || !CalendarRules.repeats(event))
+            let name = series && taken.count > 1 ? "Delete \(Self.quoted(event.title)) and Its Series" : "Delete \(Self.quoted(event.title))"
+            record(name) { store in
+                let made = store.saveNew(again, report: report)
+                for id in gone { store.renamed[id] = made.id }
+            }
+        }
         let isGone: (CalEvent) -> Bool = { gone.contains($0.id) || $0.driveSourceEventID.map(gone.contains) == true }
         let removed = snapshot.events.filter(isGone)
         snapshot.events.removeAll(where: isGone)
@@ -1091,13 +1264,26 @@ final class CalendarStore {
             start: whole ? nil : event.allDay ? CalendarRules.day(of: event).at(minutes: 12 * 60) : event.start,
             rrule: whole ? event.rrule : nil
         )
-        snapshot.hides.append(hide)
-        write(revert: { self.snapshot.hides.removeAll { $0.id == hide.id } }, failed: {
-            report("“\(event.title)” wasn't hidden: \($0)")
-        }) {
-            try await self.db.from("calendar_event_hides").insert(hide).execute()
-        }
+        rehide([hide], report: report)
         return hide
+    }
+
+    /// Hides put (back) in place: a hide just made, or ones shown again
+    /// and hidden once more by an undo.
+    private func rehide(_ hides: [EventHide], report: @escaping (String) -> Void) {
+        let ids = Set(snapshot.hides.map(\.id))
+        let hides = hides.filter { !ids.contains($0.id) }
+        guard let first = hides.first else { return }
+        snapshot.hides += hides
+        let gone = Set(hides.map(\.id))
+        record(hides.count == 1 ? "Hide \(Self.quoted(first.title))" : "Hide \(hides.count) Events") { store in
+            store.unhide(hides, report: report)
+        }
+        write(revert: { self.snapshot.hides.removeAll { gone.contains($0.id) } }, failed: {
+            report("“\(first.title)” wasn't hidden: \($0)")
+        }) {
+            try await self.db.from("calendar_event_hides").insert(hides).execute()
+        }
     }
 
     /// Show again what a hide took away.
@@ -1106,6 +1292,9 @@ final class CalendarStore {
         let removed = snapshot.hides.filter { ids.contains($0.id) }
         guard !removed.isEmpty else { return }
         snapshot.hides.removeAll { ids.contains($0.id) }
+        record(removed.count == 1 ? "Show \(Self.quoted(removed[0].title))" : "Show \(removed.count) Events") { store in
+            store.rehide(removed, report: report)
+        }
         write(revert: { self.snapshot.hides += removed }, failed: {
             report("“\(removed[0].title)” is still hidden: \($0)")
         }) {
@@ -1148,7 +1337,17 @@ final class CalendarStore {
 
     /// A kid's TeamSnap RSVP. A no is the kid not going, as the website has it.
     func rsvp(_ item: EventItem, _ answer: TeamsnapRsvp, report: @escaping (String) -> Void) {
-        let row = item.event
+        rsvp(item.event, answer, report: report)
+    }
+
+    private func rsvp(_ row: CalEvent, _ answer: TeamsnapRsvp, report: @escaping (String) -> Void) {
+        // TeamSnap takes no "no reply": only an answer changed can be taken back.
+        if let was = row.teamsnapRsvp, was != .noReply, was != answer {
+            record("RSVP to \(Self.quoted(row.title))") { store in
+                guard let now = store.resolve(row.id) else { return store.cantUndo(row.title, report) }
+                store.rsvp(now, was, report: report)
+            }
+        }
         let isKids = board.member(row.memberEmail)?.role == .kid
         mutate(row.id) {
             $0.teamsnapRsvp = answer
@@ -1177,11 +1376,30 @@ final class CalendarStore {
         )
         board.conflictPairs.removeAll { $0 == pair }
         board.travelPlan.tight.removeAll { $0.pair == pair }
+        rekeep(keep, names: "“\(x.title)” and “\(y.title)”", report: report)
+    }
+
+    /// A pair kept (again): "Keep Both".
+    private func rekeep(_ keep: ConflictKeep, names: String, report: @escaping (String) -> Void) {
+        guard !snapshot.keeps.contains(where: { $0.id == keep.id }) else { return }
         snapshot.keeps.append(keep)
+        record("Keep Both") { $0.unkeep(keep, names: names, report: report) }
         write(revert: { self.snapshot.keeps.removeAll { $0.id == keep.id } }, failed: {
-            report("“\(x.title)” and “\(y.title)” will still warn: \($0)")
+            report("\(names) will still warn: \($0)")
         }) {
             try await self.db.from("calendar_conflict_keeps").insert(keep).execute()
+        }
+    }
+
+    /// "Keep Both" taken back: the pair warns again.
+    private func unkeep(_ keep: ConflictKeep, names: String, report: @escaping (String) -> Void) {
+        guard snapshot.keeps.contains(where: { $0.id == keep.id }) else { return }
+        snapshot.keeps.removeAll { $0.id == keep.id }
+        record("Keep Both") { $0.rekeep(keep, names: names, report: report) }
+        write(revert: { self.snapshot.keeps.append(keep) }, failed: {
+            report("\(names) are still kept: \($0)")
+        }) {
+            try await self.db.from("calendar_conflict_keeps").delete().eq("id", value: keep.id.uuidString.lowercased()).execute()
         }
     }
 
@@ -1239,7 +1457,16 @@ final class CalendarStore {
     func toggleStar(_ item: EventItem, report: @escaping (String) -> Void) {
         let event = board.opened(item).event
         guard !event.isDrive else { return }
-        if isStarred(event) { unstar(event, report: report) } else { star(event, report: report) }
+        setStarred(event, !isStarred(event), report: report)
+    }
+
+    private func setStarred(_ event: CalEvent, _ on: Bool, report: @escaping (String) -> Void) {
+        guard isStarred(event) != on else { return }
+        if on { star(event, report: report) } else { unstar(event, report: report) }
+        record("\(on ? "Star" : "Unstar") \(Self.quoted(event.title))") { store in
+            guard let now = store.resolve(event.id) else { return store.cantUndo(event.title, report) }
+            store.setStarred(now, !on, report: report)
+        }
     }
 
     /// One occurrence only, of a repeating event: its own Google id. A new
@@ -1287,6 +1514,11 @@ final class CalendarStore {
     /// Star a trip, or unstar it, for this member: it sticks, whoever's going.
     func setStar(_ trip: Trip, _ on: Bool, report: @escaping (String) -> Void) {
         let before = snapshot.stars
+        defer {
+            if snapshot.stars != before {
+                record("\(on ? "Star" : "Unstar") \(Self.quoted(trip.name))") { $0.setStar(trip, !on, report: report) }
+            }
+        }
         let failed: (String) -> Void = { report("“\(trip.name)” \(on ? "wasn't starred" : "is still starred"): \($0)") }
         if let at = snapshot.stars.firstIndex(where: { $0.tripID == trip.id }) {
             guard snapshot.stars[at].starred != on else { return }
@@ -1366,7 +1598,16 @@ final class CalendarStore {
     func toggleFlag(_ item: EventItem, report: @escaping (String) -> Void) {
         let event = board.opened(item).event
         guard !event.isDrive else { return }
-        if isFlagged(event) { unflag(event, report: report) } else { flag(event, report: report) }
+        setFlagged(event, !isFlagged(event), report: report)
+    }
+
+    private func setFlagged(_ event: CalEvent, _ on: Bool, report: @escaping (String) -> Void) {
+        guard isFlagged(event) != on else { return }
+        if on { flag(event, report: report) } else { unflag(event, report: report) }
+        record("\(on ? "Flag" : "Unflag") \(Self.quoted(event.title))") { store in
+            guard let now = store.resolve(event.id) else { return store.cantUndo(event.title, report) }
+            store.setFlagged(now, !on, report: report)
+        }
     }
 
     /// The flags as they are now, on the board at once.
@@ -1437,10 +1678,8 @@ final class CalendarStore {
     /// The id picked for an event (a drive's own event, for a drive), nil
     /// for its guess.
     func pickedIcon(_ item: EventItem) -> String? {
-        let event = board.opened(item).event
-        if let stored = Icons.stored(for: event, in: snapshot.eventIcons) { return stored }
-        // Made here a moment ago: its icon is under the website's id for it.
-        return serverIDs[event.id].flatMap { snapshot.eventIcons[$0.uuidString.lowercased()] }
+        // Made here a moment ago, its icon is under the website's id for it.
+        pickedIcon(board.opened(item).event)
     }
 
     /// An event's icon: the one picked, else the guess from its title.
@@ -1451,8 +1690,10 @@ final class CalendarStore {
     /// Pick a trip's icon, or (nil) go back to the guess.
     func setIcon(_ icon: String?, of trip: Trip, report: @escaping (String) -> Void) {
         let before = snapshot.trips
-        guard before.first(where: { $0.id == trip.id })?.icon != icon else { return }
+        guard let current = before.first(where: { $0.id == trip.id }), current.icon != icon else { return }
+        let was = current.icon
         mutateTrip(trip.id) { $0.icon = icon }
+        record("Change the Icon of \(Self.quoted(trip.name))") { $0.setIcon(was, of: trip, report: report) }
         write(revert: { self.snapshot.trips = before }, failed: { report("“\(trip.name)” kept its icon: \($0)") }) {
             if let icon {
                 try await self.db.from("calendar_trips")
@@ -1579,6 +1820,10 @@ final class CalendarStore {
         let (duties, weekly) = (snapshot.duties, snapshot.weekly)
         let old = weeklyDuties(for: event)[duty]
         guard old != state else { return }
+        record("Change the \(duty.label) Every \(WeeklyDuties.name(WeeklyDuties.weekday(of: event.start)))") { store in
+            guard let now = store.resolve(event.id) else { return store.cantUndo(event.title, report) }
+            store.setWeekly(duty, to: old, on: now, report: report)
+        }
         batch {
             snapshot.duties = WeeklyDuties.following(
                 duties, events: snapshot.events, from: event, duty: duty, old: old, made: state != nil
@@ -1602,8 +1847,21 @@ final class CalendarStore {
     /// only, of a repeating event, as its star is. A new event's icon waits
     /// for the website's id for it.
     func setIcon(_ icon: String?, of item: EventItem, report: @escaping (String) -> Void) {
-        let event = board.opened(item).event
-        guard !event.isDrive, pickedIcon(item) != icon else { return }
+        setIcon(icon, of: board.opened(item).event, report: report)
+    }
+
+    private func pickedIcon(_ event: CalEvent) -> String? {
+        if let stored = Icons.stored(for: event, in: snapshot.eventIcons) { return stored }
+        return serverIDs[event.id].flatMap { snapshot.eventIcons[$0.uuidString.lowercased()] }
+    }
+
+    private func setIcon(_ icon: String?, of event: CalEvent, report: @escaping (String) -> Void) {
+        let was = pickedIcon(event)
+        guard !event.isDrive, was != icon else { return }
+        record("Change the Icon of \(Self.quoted(event.title))") { store in
+            guard let now = store.resolve(event.id) else { return store.cantUndo(event.title, report) }
+            store.setIcon(was, of: now, report: report)
+        }
         let before = snapshot.eventIcons
         var names = Set(Stars.names(event))
         if let real = serverIDs[event.id] { names.insert(real.uuidString.lowercased()) }
@@ -1690,6 +1948,7 @@ final class CalendarStore {
     func setShowTravel(_ on: Bool, report: @escaping (String) -> Void) {
         guard snapshot.showTravel != on else { return }
         snapshot.showTravel = on
+        record("Turn Travel Time \(on ? "On" : "Off")") { $0.setShowTravel(!on, report: report) }
         write(revert: { self.snapshot.showTravel = !on }, failed: { report("Travel time is still \(on ? "off" : "on"): \($0)") }) {
             try await self.db.from("calendar_member_settings")
                 .upsert(MemberSettingsRow(show_travel: on, updated_at: Instant.string(Date())), onConflict: "user_id")
@@ -1720,18 +1979,18 @@ final class CalendarStore {
     /// what's worked out; which way it goes stays. A repeating event's is
     /// every occurrence's.
     func setTravel(_ minutes: Int?, for item: EventItem, report: @escaping (String) -> Void) {
-        setTravel(minutes: minutes, oneWay: travelTime(item).oneWay, for: item, report: report)
+        setTravel(minutes: minutes, oneWay: travelTime(item).oneWay, for: board.opened(item).event, report: report)
     }
 
     /// Make an event's travel only the drive there (or there and back again),
     /// whatever its time.
     func setTravelOneWay(_ oneWay: Bool, for item: EventItem, report: @escaping (String) -> Void) {
-        setTravel(minutes: travelTime(item).set, oneWay: oneWay, for: item, report: report)
+        setTravel(minutes: travelTime(item).set, oneWay: oneWay, for: board.opened(item).event, report: report)
     }
 
-    private func setTravel(minutes: Int?, oneWay: Bool, for item: EventItem, report: @escaping (String) -> Void) {
-        let event = board.opened(item).event
+    private func setTravel(minutes: Int?, oneWay: Bool, for event: CalEvent, report: @escaping (String) -> Void) {
         guard Travel.applies(event) else { return }
+        let was = Travel.override(for: event, in: snapshot.travel)
         let (scope, target) = Travel.scope(for: event)
         let before = snapshot.travel
         var after = before.filter { !($0.scope == scope && $0.target == target) }
@@ -1742,6 +2001,10 @@ final class CalendarStore {
         if keeps { after.append(TravelOverride(scope: scope, target: target, minutes: minutes, oneWay: oneWay)) }
         guard after != before else { return }
         snapshot.travel = after
+        record("Change the Travel Time of \(Self.quoted(event.title))") { store in
+            guard let now = store.resolve(event.id) else { return store.cantUndo(event.title, report) }
+            store.setTravel(minutes: was?.minutes, oneWay: was?.oneWay ?? false, for: now, report: report)
+        }
         let own = CalendarRules.hideTarget(event)
         let by = me
         write(revert: { self.snapshot.travel = before }, failed: { report("“\(event.title)” kept its travel time: \($0)") }) {
@@ -1862,7 +2125,9 @@ final class CalendarStore {
         let before = snapshot.trips
         var trip = trip
         trip.createdBy = trip.createdBy ?? me
+        guard !before.contains(where: { $0.id == trip.id }) else { return }
         snapshot.trips.append(trip)
+        record("Add \(Self.quoted(trip.name))") { $0.deleteTrip(trip.id, report: report) }
         let row = TripRows.TripRow(trip)
         let pieces = trip.pieces.map(TripRows.PieceRow.init)
         let items = trip.items.map(TripRows.ItemRow.init)
@@ -1876,6 +2141,9 @@ final class CalendarStore {
     /// The trip's own fields: name, dates, travelers, notes.
     func updateTrip(_ trip: Trip, report: @escaping (String) -> Void) {
         let before = snapshot.trips
+        if let was = before.first(where: { $0.id == trip.id }) {
+            record("Edit \(Self.quoted(was.name))") { $0.updateTrip(was, report: report) }
+        }
         mutateTrip(trip.id) { t in
             t.name = trip.name
             t.start = trip.start
@@ -1898,6 +2166,8 @@ final class CalendarStore {
         let before = snapshot.trips
         guard let trip = before.first(where: { $0.id == id }) else { return }
         snapshot.trips.removeAll { $0.id == id }
+        // Made again whole, under its own id, with its pieces and its list.
+        record("Delete \(Self.quoted(trip.name))") { $0.createTrip(trip, report: report) }
         write(revert: { self.snapshot.trips = before }, failed: { report("“\(trip.name)” wasn't deleted: \($0)") }) {
             try await self.db.from("calendar_trips").delete().eq("id", value: id.uuidString.lowercased()).execute()
         }
@@ -1906,6 +2176,11 @@ final class CalendarStore {
     /// Add a piece, or change one already there.
     func savePiece(_ piece: TripPiece, report: @escaping (String) -> Void) {
         let before = snapshot.trips
+        let was = before.first { $0.id == piece.tripID }?.pieces.first { $0.id == piece.id }
+        guard was != piece else { return }
+        record(was == nil ? "Add \(Self.quoted(piece.displayTitle))" : "Edit \(Self.quoted(piece.displayTitle))") { store in
+            if let was { store.savePiece(was, report: report) } else { store.deletePiece(piece, report: report) }
+        }
         mutateTrip(piece.tripID) { t in
             if let at = t.pieces.firstIndex(where: { $0.id == piece.id }) { t.pieces[at] = piece } else { t.pieces.append(piece) }
             t.pieces.sort { ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture) }
@@ -1922,6 +2197,8 @@ final class CalendarStore {
 
     func deletePiece(_ piece: TripPiece, report: @escaping (String) -> Void) {
         let before = snapshot.trips
+        guard let was = before.first(where: { $0.id == piece.tripID })?.pieces.first(where: { $0.id == piece.id }) else { return }
+        record("Remove \(Self.quoted(was.displayTitle))") { $0.savePiece(was, report: report) }
         mutateTrip(piece.tripID) { $0.pieces.removeAll { $0.id == piece.id } }
         write(revert: { self.snapshot.trips = before }, failed: { report("“\(piece.displayTitle)” wasn't removed: \($0)") }) {
             try await self.db.from("calendar_trip_pieces").delete().eq("id", value: piece.id.uuidString.lowercased()).execute()
@@ -1930,6 +2207,11 @@ final class CalendarStore {
 
     func saveItem(_ item: TripItem, report: @escaping (String) -> Void) {
         let before = snapshot.trips
+        let was = before.first { $0.id == item.tripID }?.items.first { $0.id == item.id }
+        guard was != item else { return }
+        record(was == nil ? "Add \(Self.quoted(item.title))" : "Edit \(Self.quoted(item.title))") { store in
+            if let was { store.saveItem(was, report: report) } else { store.deleteItem(item, report: report) }
+        }
         mutateTrip(item.tripID) { t in
             if let at = t.items.firstIndex(where: { $0.id == item.id }) { t.items[at] = item } else { t.items.append(item) }
         }
@@ -1941,6 +2223,8 @@ final class CalendarStore {
 
     func deleteItem(_ item: TripItem, report: @escaping (String) -> Void) {
         let before = snapshot.trips
+        guard let was = before.first(where: { $0.id == item.tripID })?.items.first(where: { $0.id == item.id }) else { return }
+        record("Remove \(Self.quoted(was.title))") { $0.saveItem(was, report: report) }
         mutateTrip(item.tripID) { $0.items.removeAll { $0.id == item.id } }
         write(revert: { self.snapshot.trips = before }, failed: { report("“\(item.title)” wasn't removed: \($0)") }) {
             try await self.db.from("calendar_trip_items").delete().eq("id", value: item.id.uuidString.lowercased()).execute()
@@ -1951,14 +2235,32 @@ final class CalendarStore {
     /// A no to a suggestion: to everything it was suggested from, so none
     /// of it comes back as a suggestion of its own.
     func dismiss(_ suggestion: TripSuggestion, report: @escaping (String) -> Void) {
-        let keys = (suggestion.keys.isEmpty ? [suggestion.key] : suggestion.keys).filter { !snapshot.tripDismissals.contains($0) }
+        dismiss(suggestion.keys.isEmpty ? [suggestion.key] : suggestion.keys, name: suggestion.name, report: report)
+    }
+
+    private func dismiss(_ keys: [String], name: String, report: @escaping (String) -> Void) {
+        let keys = keys.filter { !snapshot.tripDismissals.contains($0) }
         guard !keys.isEmpty else { return }
         snapshot.tripDismissals.append(contentsOf: keys)
+        record("Not a Trip") { $0.undismiss(keys, name: name, report: report) }
         let rows = keys.map { TripRows.DismissalRow(key: $0) }
         write(revert: { self.snapshot.tripDismissals.removeAll { keys.contains($0) } }, failed: {
-            report("“\(suggestion.name)” will be suggested again: \($0)")
+            report("“\(name)” will be suggested again: \($0)")
         }) {
             try await self.db.from("calendar_trip_dismissals").insert(rows).execute()
+        }
+    }
+
+    /// A "Not a Trip" taken back: it's suggested again.
+    private func undismiss(_ keys: [String], name: String, report: @escaping (String) -> Void) {
+        let keys = keys.filter { snapshot.tripDismissals.contains($0) }
+        guard !keys.isEmpty else { return }
+        snapshot.tripDismissals.removeAll { keys.contains($0) }
+        record("Not a Trip") { $0.dismiss(keys, name: name, report: report) }
+        write(revert: { self.snapshot.tripDismissals.append(contentsOf: keys) }, failed: {
+            report("“\(name)” is still not a trip: \($0)")
+        }) {
+            try await self.db.from("calendar_trip_dismissals").delete().in("key", values: keys).execute()
         }
     }
 

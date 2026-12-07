@@ -57,7 +57,9 @@ extension CalendarStore {
     @discardableResult
     func addCopies(_ copied: [CardDraft], on day: Day, at minutes: Int?, report: @escaping (String) -> Void) -> Day {
         let places = EventCopy.placements(copied.map(\.event), on: day, at: minutes, in: board.calendar(on: day))
-        return zip(copied, places).map { draft, place in addCopy(draft, on: place.day, at: place.minutes, report: report) }.min() ?? day
+        let landed = zip(copied, places).map { draft, place in addCopy(draft, on: place.day, at: place.minutes, report: report) }
+        nameUndo(copied.count == 1 ? "Paste “\(copied[0].event.title)”" : "Paste \(copied.count) Events")
+        return landed.min() ?? day
     }
 }
 
