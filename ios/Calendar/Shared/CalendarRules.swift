@@ -187,8 +187,10 @@ enum CalendarRules {
     /// Collapse rows that are the same underlying event (a shared Google event
     /// read from several members' calendars, or our materialized event and its
     /// guest copies) into one, owned by one member with the others attending.
-    /// Anyone marked going attends too. `memberOrder` settles ownership when
-    /// nothing else does.
+    /// Anyone marked going attends too. A member's copy they've declined
+    /// (an invite they said no to, which Google keeps on their calendar)
+    /// doesn't have them going. `memberOrder` settles ownership when nothing
+    /// else does.
     static func logical(_ events: [CalEvent], going: [UUID: [String]], memberOrder: [String]) -> LogicalEvents {
         var order: [String] = []
         var groups: [String: [CalEvent]] = [:]
@@ -209,7 +211,8 @@ enum CalendarRules {
                     return ra == rb ? a.offset < b.offset : ra < rb
                 }!.element
             var along: [String] = []
-            for r in rows where r.memberEmail != owner.memberEmail && !along.contains(r.memberEmail) {
+            for r in rows where r.memberEmail != owner.memberEmail && !along.contains(r.memberEmail)
+                && guestAnswer(r.memberEmail, in: r) != "declined" {
                 along.append(r.memberEmail)
             }
             for m in going[owner.id] ?? [] where m != owner.memberEmail && !along.contains(m) {

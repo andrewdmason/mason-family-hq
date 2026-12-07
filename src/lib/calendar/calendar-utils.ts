@@ -43,6 +43,17 @@ export function isHiddenEvent(event: CalendarEvent): boolean {
   );
 }
 
+// The row's member said no to it: their own answer on their copy is declined.
+function declinedOwnCopy(row: CalendarEvent): boolean {
+  const me = row.member_email?.toLowerCase();
+  return (
+    !!me &&
+    (row.google_attendees ?? []).some(
+      (a) => a.email.toLowerCase() === me && a.responseStatus === "declined",
+    )
+  );
+}
+
 export interface LogicalEventResult {
   events: CalendarEvent[]; // one "owner" row per logical event
   attendeesById: Map<string, string[]>; // owner event id -> attendee member emails
@@ -52,7 +63,8 @@ export interface LogicalEventResult {
 // with an attendee list. Duplicates arise two ways: a shared Google event read
 // from several members' calendars (same google id), and our materialized event
 // plus the guest copies it created. Attendees also include anyone toggled
-// "going". `memberOrder` ranks members so ownership is deterministic when no
+// "going". A member's copy they've declined (an invite they said no to, which
+// Google keeps on their calendar) doesn't have them going. `memberOrder` ranks members so ownership is deterministic when no
 // materialized row pins it. The owner row is what renders (in the owner's
 // column); the attendees show as avatars + ghost blocks elsewhere.
 export function toLogicalEvents(
@@ -98,7 +110,7 @@ export function toLogicalEvents(
 
     const attendees = new Set<string>();
     for (const r of rows) {
-      if (r.member_email && r.member_email !== owner.member_email) {
+      if (r.member_email && r.member_email !== owner.member_email && !declinedOwnCopy(r)) {
         attendees.add(r.member_email);
       }
     }

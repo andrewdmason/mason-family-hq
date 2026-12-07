@@ -231,6 +231,28 @@ private func event(
         #expect(logical.events.map(\.id) == [id(2)])
     }
 
+    /// An invite Andrew said no to stays on his Google calendar, declined:
+    /// his copy doesn't have him going.
+    @Test func aDeclinedCopyIsntGoing() {
+        func row(_ n: Int, _ member: String, andrew answer: String) -> CalEvent {
+            event(n, member) {
+                $0.externalID = "google:abc"
+                $0.organizerEmail = "matt@else.io"
+                $0.guests = [
+                    GoogleGuest(email: "matt@else.io", responseStatus: "accepted"),
+                    GoogleGuest(email: "jenny@x.io", responseStatus: "accepted"),
+                    GoogleGuest(email: "andrew@x.io", responseStatus: answer),
+                ]
+            }
+        }
+        let order = ["jenny@x.io", "andrew@x.io"]
+        let going = CalendarRules.logical([row(1, "jenny@x.io", andrew: "accepted"), row(2, "andrew@x.io", andrew: "accepted")], going: [:], memberOrder: order)
+        #expect(going.attendees[id(1)] == ["andrew@x.io"])
+        let declined = CalendarRules.logical([row(1, "jenny@x.io", andrew: "declined"), row(2, "andrew@x.io", andrew: "declined")], going: [:], memberOrder: order)
+        #expect(declined.events.map(\.id) == [id(1)])
+        #expect(declined.attendees[id(1)] == [])
+    }
+
     @Test func goingAddsAttendeesButNotTheOwner() {
         let e = event(1, "seb@x.io")
         let logical = CalendarRules.logical([e], going: [id(1): ["seb@x.io", "jenny@x.io"]], memberOrder: [])
