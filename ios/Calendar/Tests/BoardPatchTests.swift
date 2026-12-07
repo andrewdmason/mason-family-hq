@@ -105,6 +105,45 @@ private func untilBuilt(_ store: CalendarStore) async {
         #expect(!store.snapshot.events.contains { e in copies.contains { $0.id == e.id } })
     }
 
+    /// Jenny's copy of an invite from outside the family, with Andrew's own
+    /// copy on his calendar. Taking Andrew off "Who's going" is his no to the
+    /// invite: shown at once on both copies, so his copy stops having him
+    /// going and the card reads him as off it.
+    @Test func takingYourselfOffSomeoneElsesInviteSticks() async {
+        var snapshot = DemoCalendar.make()
+        let start = Day.today().at(minutes: 9 * 60)
+        func copy(_ member: String) -> CalEvent {
+            CalEvent(
+                memberEmail: member, title: "Generator repair", start: start, end: start.addingTimeInterval(7 * 3600),
+                sourceType: .google, externalID: "google:repair", organizerEmail: "matt@else.io",
+                guests: [
+                    GoogleGuest(email: "matt@else.io", responseStatus: "accepted"),
+                    GoogleGuest(email: DemoCalendar.jenny, responseStatus: "accepted"),
+                    GoogleGuest(email: DemoCalendar.andrew, responseStatus: "accepted"),
+                ]
+            )
+        }
+        let jennys = copy(DemoCalendar.jenny)
+        let andrews = copy(DemoCalendar.andrew)
+        snapshot.events += [jennys, andrews]
+        let store = CalendarStore(demo: snapshot)
+        let item = store.board.items.first { $0.event.title == "Generator repair" }!
+        #expect(item.attendees.contains(DemoCalendar.andrew))
+
+        let before = store.cardDraft(for: item)
+        var after = before
+        after.going.removeAll { $0 == DemoCalendar.andrew }
+        store.save(CardSave(event: item.event, before: before, after: after)) { Issue.record("reported \($0)") }
+
+        #expect(store.snapshot.events.filter { $0.externalID == "google:repair" }.allSatisfy {
+            CalendarRules.guestAnswer(DemoCalendar.andrew, in: $0) == "declined"
+        })
+        await untilBuilt(store)
+        let shown = store.board.items.first { $0.event.title == "Generator repair" }!
+        #expect(!shown.attendees.contains(DemoCalendar.andrew))
+        #expect(!store.cardDraft(for: shown).going.contains(DemoCalendar.andrew))
+    }
+
     @Test func aDeleteGoesAtOnce() async {
         let store = demoStore()
         let item = plainEvent(store)

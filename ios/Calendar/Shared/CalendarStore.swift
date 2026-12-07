@@ -933,6 +933,29 @@ final class CalendarStore {
         }
         let goingBefore = snapshot.going[id]
         if moved || !goingChanges.isEmpty { snapshot.going[id] = now.going }
+        // On an invite from outside the family, going or not is the member's
+        // own answer to it, as the website sends it: shown now on every copy,
+        // or their copy would keep them going.
+        let answering = moved ? [] : goingChanges.filter { isOutsideInviteGuest($0, of: row) }
+        let answersBefore = answering.isEmpty ? [:] : Dictionary(
+            snapshot.events.filter { CalendarRules.hideTarget($0) == CalendarRules.hideTarget(row) }.map { ($0.id, $0.guests) },
+            uniquingKeysWith: { a, _ in a }
+        )
+        for member in answering {
+            setGuestAnswer(member, now.going.contains(member) ? .accepted : .declined, on: row)
+        }
+        let putInviteAnswerBack: (String) -> Void = { member in
+            self.batch {
+                for (rid, guests) in answersBefore {
+                    let was = guests?.first { $0.email.caseInsensitiveCompare(member) == .orderedSame }?.responseStatus
+                    self.mutate(rid) { e in
+                        guard let at = e.guests?.firstIndex(where: { $0.email.caseInsensitiveCompare(member) == .orderedSame }),
+                              let was else { return }
+                        e.guests?[at].responseStatus = was
+                    }
+                }
+            }
+        }
         let isKids = board.member(now.event.memberEmail)?.role == .kid
         if rsvpChanged {
             // A TeamSnap "no" is the kid not going, as the website has it.
@@ -1024,6 +1047,7 @@ final class CalendarStore {
                 let reply = await self.part(sent, "Couldn't change who's going to “\(title)”", report) {
                     self.snapshot.going[id]?.removeAll { $0 == member }
                     if !going { self.snapshot.going[id, default: []].append(member) }
+                    if answering.contains(member) { putInviteAnswerBack(member) }
                 } _: {
                     try await CalendarAPI.post("going", ["id": sid, "memberEmail": member, "going": going])
                 }
@@ -1068,6 +1092,32 @@ final class CalendarStore {
             }
             self.save()
             self.refreshSoon()
+        }
+    }
+
+    /// Whether `member` is a guest on an invite someone outside the family
+    /// sent: its guest list is the organizer's, so the family can't change
+    /// it, and going or not is the member's own answer to it.
+    private func isOutsideInviteGuest(_ member: String, of event: CalEvent) -> Bool {
+        guard CalendarRules.outsideOrganizer(event, family: board.family) != nil else { return false }
+        let target = CalendarRules.hideTarget(event)
+        return snapshot.events.contains { copy in
+            CalendarRules.hideTarget(copy) == target
+                && (copy.memberEmail == member || CalendarRules.guestAnswer(member, in: copy) != nil)
+        }
+    }
+
+    /// `member`'s answer to the invite, on every copy of it here.
+    private func setGuestAnswer(_ member: String, _ answer: InviteAnswer, on event: CalEvent) {
+        let target = CalendarRules.hideTarget(event)
+        batch {
+            for copy in snapshot.events where CalendarRules.hideTarget(copy) == target {
+                mutate(copy.id) { e in
+                    guard let at = e.guests?.firstIndex(where: { $0.email.caseInsensitiveCompare(member) == .orderedSame })
+                    else { return }
+                    e.guests?[at].responseStatus = answer.rawValue
+                }
+            }
         }
     }
 

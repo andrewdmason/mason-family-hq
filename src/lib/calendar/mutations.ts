@@ -43,6 +43,8 @@ import {
 } from "@/lib/calendar/drive-events";
 import { allDayInstant, isHomeLocation } from "@/lib/calendar/calendar-utils";
 import { normalizeCaregiver } from "@/lib/calendar/caregivers";
+import { answerInvite } from "@/lib/calendar/invites";
+import type { GoogleAttendee } from "@/lib/calendar/types";
 import {
   fillDutyDefaults,
   inFillWindow,
@@ -1164,16 +1166,69 @@ export async function convertGoogleMadeEvent(
   return { ok: true };
 }
 
+/** Whether `memberEmail` is a guest on an invite someone outside the family
+ * sent (event `eventId` is any row of it). Its guest list is the organizer's,
+ * so the family can't change it: going or not is the member's own answer. */
+async function isOutsideInviteGuest(
+  admin: ReturnType<typeof createAdminClient>,
+  eventId: string,
+  memberEmail: string,
+): Promise<boolean> {
+  const { data: ev } = await admin
+    .from("calendar_events")
+    .select("organizer_email, google_event_id, external_id")
+    .eq("id", eventId)
+    .maybeSingle();
+  const organizer = (ev?.organizer_email as string | null)?.toLowerCase();
+  const gid =
+    (ev?.google_event_id as string | null) ??
+    ((ev?.external_id as string | null)?.startsWith("google:")
+      ? (ev?.external_id as string).slice("google:".length)
+      : null);
+  if (!organizer || !gid) return false;
+  if (organizer.endsWith("resource.calendar.google.com") || organizer.endsWith("group.calendar.google.com")) {
+    return false;
+  }
+  const { data: family } = await admin
+    .from("family_members")
+    .select("email")
+    .eq("email", organizer)
+    .maybeSingle();
+  if (family) return false;
+
+  const me = memberEmail.toLowerCase();
+  const { data: rows } = await admin
+    .from("calendar_events")
+    .select("member_email, google_attendees")
+    .or(`google_event_id.eq.${gid},external_id.eq.google:${gid}`);
+  return (rows ?? []).some(
+    (r) =>
+      (r.member_email as string | null)?.toLowerCase() === me ||
+      ((r.google_attendees ?? []) as GoogleAttendee[]).some((a) => a.email.toLowerCase() === me),
+  );
+}
+
 /** Toggle whether a family member is "going" to an event. Stored in
  * event_attendees (the durable source of truth, survives re-sync) and reconciled
  * to the event's real Google guest list when it's a materialized event. Binary —
- * distinct from TeamSnap's player RSVP. */
+ * distinct from TeamSnap's player RSVP. On an invite someone outside the family
+ * sent, where the member is a guest, it's their answer to the invite instead
+ * (accepted or declined, on their own calendar): the organizer's guest list
+ * can't be changed, and their copy of it would keep them going. */
 export async function setGoing(
   eventId: string,
   memberEmail: string,
   going: boolean,
 ): Promise<{ ok: true; warning?: string; convertible?: true } | { error: string }> {
   const admin = createAdminClient();
+
+  const answersInvite = importerEnabled() && (await isOutsideInviteGuest(admin, eventId, memberEmail));
+  let warning: string | undefined;
+  if (answersInvite) {
+    const answered = await answerInvite(eventId, memberEmail, going ? "accepted" : "declined");
+    if ("error" in answered) return answered;
+    warning = answered.warning;
+  }
 
   const { error } = await admin
     .from("event_attendees")
@@ -1188,11 +1243,10 @@ export async function setGoing(
   }
   if (error) return { error: error.message };
 
-  let warning: string | undefined;
   // Google made this event itself and won't take guests: the caller can offer
   // to swap it for an ordinary copy (convertGoogleMadeEvent).
   let convertible = false;
-  if (importerEnabled()) {
+  if (importerEnabled() && !answersInvite) {
     try {
       await syncEventGuests(admin, eventId);
     } catch (e) {
