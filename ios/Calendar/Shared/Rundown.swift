@@ -5,7 +5,8 @@ import Foundation
 /// list, which it's built from.)
 ///
 /// - A **stop** takes their time: an event they're at, from when they leave
-///   for it to when they're back if they're driving. An event they only
+///   for it (by its travel time, or their own drive to it) to when they're
+///   back if they're driving. An event they only
 ///   drive for isn't one stop but its drives: the drop-off and the pick-up
 ///   are each a stop, and the event itself is the family's, going on in the
 ///   time between.
@@ -108,8 +109,8 @@ struct Rundown: Sendable {
                 }
                 .sorted { $0.start < $1.start }
             if event.memberEmail == me || row.item.attendees.contains(me) || legs.isEmpty {
-                // They're at it: one stop, door to door.
-                let from = min(start, legs.first?.start ?? start)
+                // They're at it: one stop, door to door, from when they leave for it.
+                let from = min(start, legs.first?.start ?? start, row.travelLeave ?? start)
                 let to = max(end, legs.last?.end ?? end)
                 stops.append(Part(kind: .stop, row: row, start: from, end: to, phase: phase(from, to), id: "stop-\(event.id)"))
             } else {

@@ -766,7 +766,8 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
   when there isn't; where the member is now reads "1h 4m free", counted to
   the minute because the widget's timeline has an entry for each of the next
   120 minutes (the calendar laid out once, each minute read from that), and
-  an event in progress has a bar that fills by itself. With the
+  an event in progress has a bar that fills by itself. An event the member
+  travels to has the applet's "Leave" line above it. With the
   setting off it's the Day view in small: eight hours from an hour before now,
   the phone's own member in the wide column and the family as pin lines.
   Tapping an event opens it in the app (`io.mason.calendar://event/<id>`). Its
@@ -824,8 +825,11 @@ is whoever signs in.
     and ⌘T is today. With a card open those keys are the card's.
   - Then **the day as a list** (`Shared/Agenda.swift`). The left column holds
     only the signed-in member's own times: their events (on their calendar, or
-    they're going or driving) are full rows, with when to leave if they're
-    driving. Everyone else's are one line each in that person's colour, the
+    they're going or driving) are full rows. One they travel to (their own
+    drive to it, or its travel time) has **when to leave** on a line of its
+    own above it, "5:02pm · Leave · 28 min drive": the time in bold where an
+    event's goes, on a dotted bar that runs down into the event's, so the
+    time to act on is the one in the column. Everyone else's are one line each in that person's colour, the
     time in brackets after the words and their faces down the right; the same
     thing at the same time for several people (two kids at one school) is one
     line.
@@ -1032,8 +1036,9 @@ is whoever signs in.
     in `calendar_event_travel` (migration 00242 adds `one_way`), the
     family's. A repeating event's is every occurrence's.
   - **Tight conflicts** in the sidebar's Conflicts (above).
-  - **The applet** says "Leave 3:35pm" on the member's own event with
-    travel time, as it does for a drive.
+  - **The applet** has a "Leave" line above the member's own event with
+    travel time, as it does for a drive (above); the stop starts then, so
+    the gap before it is the time until they leave.
   - **The switch** is Settings › Travel time, on unless switched off. It's
     the member's (`calendar_member_settings`), not this Mac's, so the iPhone
     follows it (above).

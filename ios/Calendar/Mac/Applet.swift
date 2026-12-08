@@ -895,6 +895,18 @@ private struct MineRow: View {
         let item = row.item
         let clock = item.calendar()
         let color = CalendarStyle.muted(item.color)
+        VStack(alignment: .leading, spacing: 0) {
+            if let leave = row.leave {
+                LeaveLine(at: leave, drive: row.leaveDrive, color: color, clock: clock, over: row.over)
+            }
+            event(item, clock: clock, color: color)
+                .padding(.top, row.leave == nil ? 5.5 : 0)
+                .padding(.bottom, 5.5)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func event(_ item: EventItem, clock: Calendar, color: Color) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text(MacStyle.compactClock(item.event.start, in: clock))
                 .font(.system(size: 11.5, weight: .medium, design: .rounded))
@@ -934,19 +946,62 @@ private struct MineRow: View {
             Faces(emails: row.people, size: 18)
                 .padding(.top, 1)
         }
-        .padding(.vertical, 5.5)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// When to leave, when the member's driving or it has travel time; else
-    /// where it is.
+    /// When the member leaves to pick up, when that drive's theirs; else
+    /// where it is. (When to leave for it is a line of its own, above.)
     private var detail: String? {
-        let clock = row.item.calendar()
-        var parts: [String] = []
-        if let leave = row.leaves[.dropoff] ?? row.travelLeave { parts.append("Leave \(MacStyle.compactClock(leave, in: clock))") }
-        if let back = row.leaves[.pickup] { parts.append("Pick up: leave \(MacStyle.compactClock(back, in: clock))") }
-        if parts.isEmpty, let place = CalendarRules.whereLine(row.item.event) { parts.append(place.text) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        if let back = row.leaves[.pickup] { return "Pick up: leave \(MacStyle.compactClock(back, in: row.item.calendar()))" }
+        return CalendarRules.whereLine(row.item.event)?.text
+    }
+}
+
+/// Above an event the member travels to: when to leave, where an event's own
+/// time goes, on a dotted bar that runs down into the event's.
+private struct LeaveLine: View {
+    let at: Date
+    /// "28 min drive".
+    let drive: String?
+    let color: Color
+    let clock: Calendar
+    let over: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(MacStyle.compactClock(at, in: clock))
+                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(over ? .tertiary : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(width: AgendaList.timeColumn - 6, alignment: .trailing)
+                .padding(.top, 2)
+            Spine()
+                .stroke(
+                    over ? AnyShapeStyle(Color.primary.opacity(0.18)) : AnyShapeStyle(color),
+                    style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [0.01, 6])
+                )
+                .frame(width: 4)
+                .padding(.top, 3)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Image(systemName: "car.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text("Leave")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(over ? .secondary : .primary)
+                if let drive {
+                    Text("· \(drive)")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(over ? .tertiary : .secondary)
+                }
+            }
+            .lineLimit(1)
+            .padding(.bottom, 5)
+            Spacer(minLength: 4)
+        }
+        .padding(.top, 5.5)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

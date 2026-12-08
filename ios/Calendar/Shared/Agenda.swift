@@ -24,10 +24,17 @@ struct Agenda: Sendable {
         /// When to leave for it, by its travel time, when the member isn't
         /// driving it as a drop-off.
         var travelLeave: Date?
+        /// How long the drive they leave for is, in minutes, when that's known.
+        var leaveMinutes: Int?
         /// Already finished.
         var over = false
 
         var id: UUID { item.id }
+
+        /// When to leave for it: by their own drive to it, else by its travel time.
+        var leave: Date? { leaves[.dropoff] ?? travelLeave }
+        /// "28 min drive": the drive they leave for.
+        var leaveDrive: String? { leaveMinutes.map { "\(Travel.length($0)) drive" } }
     }
 
     var day: Day
@@ -80,8 +87,11 @@ struct Agenda: Sendable {
                 for drive in board.rows.values where drive.driveSourceEventID == event.id && drive.memberEmail == me {
                     if let duty = drive.driveDuty { row.leaves[duty] = drive.start }
                 }
-                if row.leaves[.dropoff] == nil, let leg = board.travel(me, event.id)?.before {
+                if row.leaves[.dropoff] != nil {
+                    row.leaveMinutes = event.driveMinutes
+                } else if let leg = board.travel(me, event.id)?.before {
                     row.travelLeave = CalendarRules.blockStart(event).addingTimeInterval(-Double(leg.minutes) * 60)
+                    row.leaveMinutes = leg.minutes
                 }
                 rows.append(row)
                 continue

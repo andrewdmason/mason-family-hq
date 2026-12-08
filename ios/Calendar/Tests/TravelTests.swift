@@ -259,3 +259,41 @@ private func board(
         #expect(b.pendingConflicts(me: andrew, now: now).isEmpty)
     }
 }
+
+// When to leave, as the applet's list and the widget say it: a line of its
+// own above the event (Shared/Agenda.swift, Shared/Rundown.swift).
+@Suite struct LeavingForIt {
+    private func day(_ b: Board) -> Rundown {
+        let list = Agenda.build(board: b, me: andrew, shown: b.members, showHidden: false, now: now, in: pacific)
+        return Rundown.build(list, board: b, me: andrew, now: now, in: pacific)
+    }
+
+    @Test func travelTimeSaysWhenToLeaveAndHowLongTheDriveIs() {
+        let row = day(board([event(1, h(17, 30), h(18, 15), at: "Rockridge Music School", drive: 28)])).agenda.rows[0]
+        #expect(row.leave == today.at(minutes: h(17, 2), in: pacific))
+        #expect(row.leaveDrive == "28 min drive")
+    }
+
+    @Test func nothingToLeaveForAtHome() {
+        let row = day(board([event(1, h(17, 30), h(18, 15), at: nil)])).agenda.rows[0]
+        #expect(row.leave == nil && row.leaveDrive == nil)
+    }
+
+    @Test func theirOwnDriveToItIsWhenTheyLeave() {
+        let lesson = event(1, h(15, 30), h(16, 15), at: "Temescal Pool", drive: 8, by: oscar)
+        let dropoff = event(2, h(15, 17), h(15, 30), at: nil) {
+            $0.driveSourceEventID = id(1)
+            $0.driveDuty = .dropoff
+        }
+        let row = day(board([lesson, dropoff], going: [id(1): [andrew]])).agenda.rows[0]
+        #expect(row.leave == today.at(minutes: h(15, 17), in: pacific))
+        #expect(row.leaveDrive == "8 min drive")
+    }
+
+    @Test func theStopStartsWhenTheyLeave() {
+        let parts = day(board([event(1, h(17, 30), h(18, 15), at: "Rockridge Music School", drive: 28)])).parts
+        let stop = parts.first { $0.kind == .stop }
+        #expect(stop?.start == today.at(minutes: h(17, 2), in: pacific))
+        #expect(stop?.end == today.at(minutes: h(18, 15), in: pacific))
+    }
+}

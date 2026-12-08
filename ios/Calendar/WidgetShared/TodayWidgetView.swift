@@ -150,18 +150,25 @@ struct TodayWidgetView: View {
 
         var id: String {
             switch self {
-            case .stop(let part, _), .gap(let part, _, _, _): part.id
+            case .stop(let part, _): part.id
+            // The family's inside a stop is a line of that stop's part: its own id,
+            // or the two are drawn as one.
+            case .gap(let part, _, _, _): part.kind == .stop ? "inside-\(part.id)" : part.id
             case .family(let row, let part): "family-\(part)-\(row.id)"
             }
         }
 
         var height: CGFloat {
             switch self {
-            case .stop(let part, let detail): (detail == nil ? 25 : 38) + (part.phase == .now ? 18 : 0)
+            case .stop(let part, let detail):
+                (detail == nil ? 25 : 38) + (part.phase == .now ? 18 : 0) + (part.leg == nil && part.row?.leave != nil ? Self.leave : 0)
             case .gap(let part, _, _, _): part.phase == .now ? 30 : 22
             case .family: 21
             }
         }
+
+        /// The line above a stop the member travels to: when to leave.
+        static let leave: CGFloat = 17
     }
 
     private static let listTime: CGFloat = 46
@@ -179,11 +186,9 @@ struct TodayWidgetView: View {
             switch part.kind {
             case .stop:
                 guard let row = part.row else { continue }
-                let clock = row.item.calendar()
+                // When to leave for it is a line of its own, above (see `stop`).
                 let detail: String? = if let leg = part.leg {
                     leg.note
-                } else if let leave = row.leaves[.dropoff] {
-                    "Leave \(Self.compact(leave, in: clock))"
                 } else {
                     CalendarRules.whereLine(row.item.event)?.text
                 }
@@ -325,47 +330,78 @@ struct TodayWidgetView: View {
     }
 
     /// One of the member's own: when down the left, a bar of whose it is, the
-    /// words and where (or when to leave), and who else is in it. The one
-    /// they're in now shows how far through it they are, and when it ends.
+    /// words and where, and who else is in it. One they travel to has when to
+    /// leave on a line above, on a dotted bar that runs down into its own. The
+    /// one they're in now shows how far through it they are, and when it ends.
     private func stop(_ part: Rundown.Part, _ row: Agenda.Row, _ detail: String?, _ model: TodayWidgetModel) -> some View {
         let item = row.item
         let clock = item.calendar()
         let isNow = part.phase == .now
+        let leave = part.leg == nil ? row.leave : nil
         return Link(destination: URL(string: "io.mason.calendar://event/\(item.id.uuidString.lowercased())")!) {
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .top, spacing: 7) {
-                    Text(Self.compact(part.leg?.start ?? item.event.start, in: clock))
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .frame(width: Self.listTime, alignment: .trailing)
-                        .padding(.top, 1.5)
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(CalendarStyle.muted(item.color))
-                        .frame(width: 3, height: detail == nil ? 17 : 29)
-                        .widgetAccentable()
-                    VStack(alignment: .leading, spacing: 0.5) {
-                        HStack(spacing: 4) {
-                            if part.leg != nil {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let leave {
+                        HStack(alignment: .top, spacing: 7) {
+                            Text(Self.compact(leave, in: clock))
+                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .frame(width: Self.listTime, alignment: .trailing)
+                                .padding(.top, 1.5)
+                            Path { path in
+                                path.move(to: CGPoint(x: 1.5, y: 3))
+                                path.addLine(to: CGPoint(x: 1.5, y: Line.leave))
+                            }
+                            .stroke(CalendarStyle.muted(item.color), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [0.01, 5]))
+                            .frame(width: 3, height: Line.leave)
+                            .widgetAccentable()
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
                                 Image(systemName: "car.fill").font(.system(size: 9)).foregroundStyle(.secondary)
+                                Text("Leave").font(.system(size: 12.5, weight: .semibold))
+                                if let drive = row.leaveDrive {
+                                    Text("· \(drive)").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                                }
                             }
-                            Text(part.leg?.title ?? item.title)
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .lineLimit(1)
-                            if item.alert {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(CalendarStyle.amber)
-                            }
+                            .lineLimit(1)
+                            Spacer(minLength: 2)
                         }
-                        if let detail {
-                            Text(detail)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                        .frame(height: Line.leave, alignment: .top)
                     }
-                    Spacer(minLength: 2)
-                    faces(row.people, model, size: 16)
+                    HStack(alignment: .top, spacing: 7) {
+                        Text(Self.compact(part.leg?.start ?? item.event.start, in: clock))
+                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(.secondary)
+                            .frame(width: Self.listTime, alignment: .trailing)
+                            .padding(.top, 1.5)
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(CalendarStyle.muted(item.color))
+                            .frame(width: 3, height: detail == nil ? 17 : 29)
+                            .widgetAccentable()
+                        VStack(alignment: .leading, spacing: 0.5) {
+                            HStack(spacing: 4) {
+                                if part.leg != nil {
+                                    Image(systemName: "car.fill").font(.system(size: 9)).foregroundStyle(.secondary)
+                                }
+                                Text(part.leg?.title ?? item.title)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .lineLimit(1)
+                                if item.alert {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 8))
+                                        .foregroundStyle(CalendarStyle.amber)
+                                }
+                            }
+                            if let detail {
+                                Text(detail)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 2)
+                        faces(row.people, model, size: 16)
+                    }
                 }
                 if isNow, let start = part.start, let end = part.end {
                     HStack(spacing: 7) {
