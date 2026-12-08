@@ -162,6 +162,9 @@ final class WindowState {
     /// it's for): the one whose card is open, or several ⌘- or ⇧-clicked,
     /// for the batch menu and keys (Selection.swift).
     var selection: Set<UUID> = []
+    /// The clash last picked from the sidebar's Conflicts: its two events
+    /// stay picked out on its day, and flash as they come into view.
+    var clashFocus: ClashFocus?
     /// The events picked out, being dragged together: how far.
     var groupMove: GroupMove?
     /// The events picked out, their delete being asked about.
