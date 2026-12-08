@@ -915,8 +915,10 @@ is whoever signs in.
   Star, Edit, Add to the Plan, Go to its first day, Copy, Delete Trip…; a suggested
   one's: Show Why, Make a Trip, Not a Trip. A trip's bookings, open slots
   (Sort Out's choices) and list items have theirs too, as do Settings' people
-  and hidden events. Nothing a menu can't undo happens at once: Delete… opens
-  the event's card with its delete question up, and Delete Trip… asks.
+  and hidden events. Nothing a menu can't undo happens at once: Delete goes
+  at once with Undo offered when Undo brings the event back; Delete… (a
+  repeating event, someone else's invite, outside guests) opens the event's
+  card with its delete in the header; and Delete Trip… asks.
   Pasting a TeamSnap or feed event puts the copy on your own calendar; a copy
   doesn't repeat and has no RSVP or drives.
 - **Picking out events** (`Selection.swift`), as in Calendar and the Finder.
@@ -1062,7 +1064,13 @@ is whoever signs in.
 - **The event card** (`EventCardMac.swift`) is the phone's, row for row, in a
   popover off whatever was clicked (or beside the applet): a draft until its ✓
   (⌘Return; Return in a new event's title). Its star (⇧⌘L) stars it at once. What it asks (discard, this one or
-  all, delete) it asks in the card itself, so it's the same in both places.
+  all) it asks in the card itself, so it's the same in both places. Its trash
+  deletes at once when Undo can bring the event back, with "Deleted … Undo"
+  at the foot of the window or applet for a few seconds (⌘Z too). An event
+  that repeats, is someone else's invite or has outside guests asks first:
+  the trash turns into a red Delete (Delete This One / Delete All) in the
+  card's header, and ✕, Escape or a click elsewhere backs out
+  (`CalendarStore.deleteAsks`).
 - A right-click on an event hides it from your own view, as a long-press does
   on the phone; Settings lists what's hidden. Settings are this Mac's: who
   shows and in what order, hidden events, starting at login.

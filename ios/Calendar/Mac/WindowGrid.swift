@@ -217,6 +217,7 @@ struct EventPopover: View {
             report: { window.report($0) }, close: { window.closeCard() },
             added: { day in if model.prefs.view == .day { window.day = day } },
             openTrip: { id in model.showTrip(id) },
+            offerUndo: { window.offerUndo($0) },
             onPutAway: { window.keepCard = $0 }
         )
         .id(request.id)

@@ -12,9 +12,12 @@ import SwiftUI
 /// opened). A new event with no title isn't kept, and an existing one
 /// emptied keeps its old title.
 ///
-/// What it asks (this one or all of them, stop repeating, delete) it asks in
-/// the card itself, so it works the same in a popover and in the menubar
-/// panel. A change to a repeating event's own words or times is the one thing
+/// What it asks (this one or all of them, stop repeating) it asks in the
+/// card itself, so it works the same in a popover and in the menubar panel.
+/// Deleting doesn't ask when Undo brings the event back: it goes, and Undo
+/// is offered where the card was. When it can't simply come back (it
+/// repeats, it's someone else's invite, people outside the family are
+/// invited), the trash button turns into the delete itself, in the header. A change to a repeating event's own words or times is the one thing
 /// that can't be kept without asking, so it waits, and putting the card away
 /// asks first.
 struct EventCardMac: View {
@@ -38,6 +41,9 @@ struct EventCardMac: View {
     /// Opens the trip a booking belongs to: where there's a trip card to open
     /// (the window), its "Part of …" line.
     var openTrip: ((UUID) -> Void)?
+    /// An event deleted without asking: its Undo, for whoever holds the
+    /// card to offer once the card has gone.
+    var offerUndo: (UndoOffer) -> Void = { _ in }
     /// Hands whoever holds the card what to do as they put it away from
     /// outside (a click elsewhere, another event opened, the applet put
     /// away): keep what's still to be kept. A popover dismissed by a click
@@ -85,6 +91,7 @@ struct EventCardMac: View {
         request: CardRequest, me: String?, maxHeight: CGFloat = 620, escapes: Int = 0, leaves: Int = 0,
         report: @escaping (String) -> Void, close: @escaping () -> Void, added: @escaping (Day) -> Void = { _ in },
         asksFirst: @escaping (Bool) -> Void = { _ in }, openTrip: ((UUID) -> Void)? = nil,
+        offerUndo: @escaping (UndoOffer) -> Void = { _ in },
         onPutAway: @escaping (@escaping () -> Void) -> Void = { _ in }
     ) {
         self.request = request
@@ -97,6 +104,7 @@ struct EventCardMac: View {
         self.added = added
         self.asksFirst = asksFirst
         self.openTrip = openTrip
+        self.offerUndo = offerUndo
         self.onPutAway = onPutAway
         _draft = State(initialValue: request.draft)
         _base = State(initialValue: request.draft)
@@ -243,7 +251,19 @@ struct EventCardMac: View {
     private var main: some View {
         VStack(spacing: 0) {
             header
-            if let asking { question(asking) }
+            if asking == .delete {
+                Text(deleteNote)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .multilineTextAlignment(.trailing)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+            } else if let asking {
+                question(asking)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     titleRow
@@ -263,7 +283,7 @@ struct EventCardMac: View {
             }
             .scrollIndicators(.never)
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(contentHeight, max(200, maxHeight - Self.headerHeight - (asking == nil ? 0 : 96))))
+            .frame(height: min(contentHeight, max(200, maxHeight - Self.headerHeight - (asking == nil ? 0 : asking == .delete ? 36 : 96))))
         }
     }
 
@@ -271,18 +291,56 @@ struct EventCardMac: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            GlassCircleButton(symbol: "xmark", label: "Close") { cancel() }
+            GlassCircleButton(symbol: "xmark", label: asking == .delete ? "Don't Delete" : "Close") { cancel() }
             Spacer()
-            if item != nil { flagButton }
-            starButton
-            if let item, editable {
-                GlassCircleButton(symbol: "trash", label: "Delete") { asking = asking == .delete ? nil : .delete }
-                    .foregroundStyle(.red)
-                    .accessibilityHint("Deletes “\(item.event.title)”")
+            if asking == .delete {
+                deleteButtons
+                    .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .trailing)))
+            } else {
+                if item != nil { flagButton }
+                starButton
+                if let item, editable {
+                    GlassCircleButton(symbol: "trash", label: "Delete") { trash(item) }
+                        .foregroundStyle(.red)
+                        .accessibilityHint(store.deleteAsks(item.event) ? "Asks before deleting “\(item.event.title)”" : "Deletes “\(item.event.title)”; Undo brings it back")
+                        .transition(.opacity)
+                }
             }
         }
         .padding(.horizontal, 12)
         .frame(height: Self.headerHeight)
+    }
+
+    /// The trash button: gone at once when Undo can bring it back, else the
+    /// delete waits in the header to be clicked again.
+    private func trash(_ item: EventItem) {
+        if store.deleteAsks(item.event) {
+            asking = .delete
+        } else {
+            delete(series: false)
+        }
+    }
+
+    /// The delete itself, where the trash button was: red, and for a
+    /// repeating event, this one or all of them. ✕, Escape or a click
+    /// elsewhere backs out.
+    @ViewBuilder
+    private var deleteButtons: some View {
+        HStack(spacing: 6) {
+            if item.map({ CalendarRules.repeats($0.event) }) == true {
+                Button("Delete All", role: .destructive) { delete(series: true) }
+                    .buttonStyle(.glass)
+                    .foregroundStyle(.red)
+                Button("Delete This One", role: .destructive) { delete(series: false) }
+                    .buttonStyle(.glassProminent)
+                    .tint(.red)
+            } else {
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(series: false) }
+                    .buttonStyle(.glassProminent)
+                    .tint(.red)
+            }
+        }
+        .controlSize(.large)
     }
 
     /// The star (⇧⌘L): an event that's there is starred or unstarred at
@@ -431,16 +489,24 @@ struct EventCardMac: View {
         }
     }
 
+    /// Delete it (`series`: and every other in its series), offering Undo
+    /// when Undo brings it back as it was: not when people from outside the
+    /// family would be invited all over again (⌘Z still can).
     private func delete(series: Bool) {
         guard let event = item?.event else { return }
-        store.delete(event, series: series, report: report)
+        let quiet = store.board.outsideGuests(event).isEmpty
+        let title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let step = store.delete(event, series: series, report: report)
         leave()
+        if let step, quiet {
+            let name = title.isEmpty ? "Untitled" : title
+            offerUndo(UndoOffer(message: series ? "Deleted “\(name)” and its series" : "Deleted “\(name)”", step: step))
+        }
     }
 
     /// What the card needs answered before it goes on, asked in the card.
     @ViewBuilder
     private func question(_ question: Question) -> some View {
-        let repeating = item.map { CalendarRules.repeats($0.event) } == true
         VStack(alignment: .leading, spacing: 8) {
             switch question {
             case .scope:
@@ -459,17 +525,8 @@ struct EventCardMac: View {
                     Button("Stop Repeating", role: .destructive) { send(series: true) }
                 }
             case .delete:
-                Text("Delete “\(item?.event.title ?? "")”?").font(.callout.weight(.semibold)).lineLimit(2)
-                Text(deleteNote).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                answers {
-                    Button("Cancel") { asking = nil }
-                    if repeating {
-                        Button("All Events", role: .destructive) { delete(series: true) }
-                        Button("This Event Only", role: .destructive) { delete(series: false) }
-                    } else {
-                        Button("Delete", role: .destructive) { delete(series: false) }
-                    }
-                }
+                // Asked in the header (`deleteButtons`).
+                EmptyView()
             }
         }
         .padding(12)
@@ -490,12 +547,18 @@ struct EventCardMac: View {
         .tint(CalendarStyle.olive)
     }
 
+    /// Under the delete in the header: why it asked.
     private var deleteNote: String {
         guard let event = item?.event else { return "" }
+        let google = event.sourceType == .google
         if CalendarRules.repeats(event) {
-            return "This is a repeating event. Deleting all of them takes the whole series off Google Calendar, past ones too."
+            return google ? "It repeats. Delete All takes the whole series off Google Calendar, past ones too." : "It repeats. Delete All takes the whole series, past ones too."
         }
-        return event.sourceType == .google ? "It comes off Google Calendar too." : "Edit ▸ Undo puts it back."
+        let guests = store.board.outsideGuests(event).count
+        if guests > 0 {
+            return "Google tells \(guests == 1 ? "its guest" : "its \(guests) guests") from outside the family that it's off."
+        }
+        return google ? "It comes off Google Calendar, and can't be undone." : "It can't be undone."
     }
 
     // MARK: Rows

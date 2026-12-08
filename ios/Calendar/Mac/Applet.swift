@@ -26,6 +26,7 @@ struct AppletRoot: View {
                         request: card, me: model.me, maxHeight: room, escapes: state.escapes, leaves: state.leaves,
                         report: { state.report($0) }, close: { state.card = nil },
                         added: { show($0) }, asksFirst: { state.cardAsks = $0 },
+                        offerUndo: { state.offerUndo($0) },
                         onPutAway: { state.keepCard = $0 }
                     )
                     .id(card.id)
@@ -244,6 +245,7 @@ struct AppletView: View {
                 state.showCard(CardRequest(itemID: opened.id, draft: store.cardDraft(for: opened), deleting: deleting))
             },
             report: { state.report($0) },
+            offerUndo: { state.offerUndo($0) },
             showTrip: { id in
                 model.showWindow()
                 model.showTrip(id, after: 0.6)
@@ -310,6 +312,13 @@ struct AppletView: View {
             if let conversion = store.conversion, state.card == nil {
                 ConvertBanner(conversion: conversion) { state.report($0) }
             }
+            if let offer = state.undoOffer {
+                UndoBanner(offer: offer) {
+                    state.undoOffer = nil
+                    model.undo(offer) { state.report($0) }
+                }
+                .background(CalendarStyle.card, in: .rect(cornerRadius: 10, style: .continuous))
+            }
             if let problem = state.problem {
                 ProblemBanner(message: problem)
             }
@@ -361,6 +370,7 @@ struct AppletView: View {
         .padding(.top, 8)
         .padding(.bottom, 12)
         .animation(.snappy, value: state.problem)
+        .animation(.snappy, value: state.undoOffer)
     }
 }
 
