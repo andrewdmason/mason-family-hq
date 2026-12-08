@@ -150,75 +150,111 @@ private struct DaySection: View {
 }
 
 /// One event in the Schedule: its times down the left, a bar of whose it is,
-/// its words, and who's in it.
+/// its words, and who's in it. One the member travels to has when to leave on
+/// a line above, where the times go, on a dotted bar that runs down into its
+/// own (as in the Mac's applet and the widget).
 struct ScheduleRow: View {
     let item: EventItem
     let isPast: Bool
+    /// When the member leaves for it and how long the drive is ("28 min
+    /// drive"), when the day's list has worked that out; else it's read from
+    /// their travel time to it.
+    var leaving: (at: Date, drive: String?)?
     @Environment(CalendarStore.self) private var store
     @Environment(CalendarNav.self) private var nav
 
     var body: some View {
+        let leave = isPast ? nil : leaving ?? store.leaveBy(item).map { (at: $0, drive: store.leaveDrive(item)) }
         Button {
             nav.open(item, in: store)
         } label: {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .trailing, spacing: 1) {
-                    if item.event.allDay {
-                        Text("All day")
-                    } else {
-                        Text(CalendarRules.shortClock(item.event.start, in: item.calendar()))
+            VStack(alignment: .leading, spacing: 0) {
+                if let leave {
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(CalendarRules.shortClock(leave.at, in: item.calendar()))
+                            .font(.system(.caption, design: .rounded).weight(.semibold))
                             .foregroundStyle(.primary)
-                        if let end = item.event.end { Text(CalendarRules.shortClock(end, in: item.calendar())) }
-                    }
-                }
-                .font(.system(.caption, design: .rounded).weight(.medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 58, alignment: .trailing)
-                .padding(.top, 2)
-
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(CalendarStyle.muted(item.color))
-                    .frame(width: 4)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text.starred(store.isStarred(item), item.title, size: 10)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .strikethrough(item.hidden && !item.hiddenByMe)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        if item.alert { ConflictMark(label: item.alertLabel) }
-                    }
-                    let place = CalendarRules.whereLine(item.event)
-                    let guests = GuestMark.of(item, in: store.board)
-                    let leave = isPast ? nil : store.leaveBy(item)
-                    if place != nil || guests != nil || leave != nil {
-                        HStack(spacing: 6) {
-                            if let leave {
-                                // When to leave, by its travel time.
-                                Label("Leave \(CalendarRules.shortClock(leave, in: item.calendar()))", systemImage: "car.fill")
-                                    .labelStyle(.titleAndIcon)
-                                    .fixedSize()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .frame(width: 58, alignment: .trailing)
+                            .padding(.top, 2)
+                        DottedSpine()
+                            .stroke(CalendarStyle.muted(item.color), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [0.01, 6]))
+                            .frame(width: 4)
+                            .padding(.top, 4)
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Image(systemName: "car.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                            Text("Leave")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            if let drive = leave.drive {
+                                Text("· \(drive)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
-                            if let place {
-                                Text(place.text).lineLimit(1)
-                            }
-                            if let guests { GuestMark(mark: guests, compact: false) }
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.bottom, 6)
+                        Spacer(minLength: 4)
                     }
-                    if item.duties != nil {
-                        DutyGlyphs(item: item)
-                            .padding(.top, 1)
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 4)
-                HStack(spacing: -6) {
-                    ForEach([item.event.memberEmail] + item.attendees.prefix(3), id: \.self) { email in
-                        Avatar(member: store.board.member(email), size: 22)
-                            .overlay(Circle().strokeBorder(CalendarStyle.ground, lineWidth: 1.5))
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        if item.event.allDay {
+                            Text("All day")
+                        } else {
+                            Text(CalendarRules.shortClock(item.event.start, in: item.calendar()))
+                                // Under a leave line, that's the time that stands out.
+                                .foregroundStyle(leave == nil ? .primary : .secondary)
+                            if let end = item.event.end { Text(CalendarRules.shortClock(end, in: item.calendar())) }
+                        }
+                    }
+                    .font(.system(.caption, design: .rounded).weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 58, alignment: .trailing)
+                    .padding(.top, 2)
+
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(CalendarStyle.muted(item.color))
+                        .frame(width: 4)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text.starred(store.isStarred(item), item.title, size: 10)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .strikethrough(item.hidden && !item.hiddenByMe)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            if item.alert { ConflictMark(label: item.alertLabel) }
+                        }
+                        let place = CalendarRules.whereLine(item.event)
+                        let guests = GuestMark.of(item, in: store.board)
+                        if place != nil || guests != nil {
+                            HStack(spacing: 6) {
+                                if let place {
+                                    Text(place.text).lineLimit(1)
+                                }
+                                if let guests { GuestMark(mark: guests, compact: false) }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                        if item.duties != nil {
+                            DutyGlyphs(item: item)
+                                .padding(.top, 1)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    HStack(spacing: -6) {
+                        ForEach([item.event.memberEmail] + item.attendees.prefix(3), id: \.self) { email in
+                            Avatar(member: store.board.member(email), size: 22)
+                                .overlay(Circle().strokeBorder(CalendarStyle.ground, lineWidth: 1.5))
+                        }
                     }
                 }
             }
@@ -230,5 +266,15 @@ struct ScheduleRow: View {
         .buttonStyle(.plain)
         .opacity(item.hidden ? 0.5 : isPast ? 0.55 : 1)
         .hideMenu(item, cornerRadius: 12)
+    }
+}
+
+/// A line straight down, for a leave line's dotted bar.
+private struct DottedSpine: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        return path
     }
 }

@@ -738,8 +738,9 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
   drives fused onto an event the member's going to, are drawn the same way
   (`iPhone/TravelStyle.swift`, shared with the Mac and the widget), not as
   arrows. An event's card has a car row and its long-press menu Travel Time:
-  Auto, None, 15 to 60 minutes, There and Back or There Only. Schedule says
-  "Leave 3:35 PM" on the member's own away events, and the widget's grid
+  Auto, None, 15 to 60 minutes, There and Back or There Only. Schedule has
+  the applet's "Leave" line above the member's own away events ("3:35 PM ·
+  Leave · 12 min drive", `ScheduleRow`), and the widget's grid
   has the bands too. Settings › *Show travel time* is the member's, shared
   with the Mac. Tight conflicts are in Up Next's Conflicts.
 - Settings are this phone's: who shows and in what order, pins or blocks, the
