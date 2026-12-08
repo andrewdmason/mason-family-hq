@@ -1245,11 +1245,24 @@ final class CalendarStore {
         event.externalID?.hasPrefix("gmail:") == true
     }
 
+    /// Whether deleting `event` asks first, rather than going at once with
+    /// Undo to take it back: it repeats (this one or all of them?), Undo
+    /// can't make it again (someone else's invite), or people from outside
+    /// the family are invited (Google tells them it's off, and making it
+    /// again would invite them all over again).
+    func deleteAsks(_ event: CalEvent) -> Bool {
+        CalendarRules.repeats(event) || !canRemake(event) || !board.outsideGuests(event).isEmpty
+    }
+
     /// Delete an event, or with `series` every occurrence of the repeating
-    /// event it's one of, past and to come.
-    func delete(_ event: CalEvent, series: Bool = false, report: @escaping (String) -> Void) {
+    /// event it's one of, past and to come. Returns the Edit menu's name for
+    /// the step that takes it back ("Delete “Dentist”"), or nil when it
+    /// can't be.
+    @discardableResult
+    func delete(_ event: CalEvent, series: Bool = false, report: @escaping (String) -> Void) -> String? {
         let taken = series ? CalendarRules.series(of: event, in: snapshot.events) : [event]
         let gone = Set(taken.map(\.id))
+        var step: String?
         if canRemake(event) {
             // Taken back by making it again, from its first occurrence here
             // when it's the whole series.
@@ -1260,12 +1273,13 @@ final class CalendarStore {
                 let made = store.saveNew(again, report: report)
                 for id in gone { store.renamed[id] = made.id }
             }
+            step = replaying ?? name
         }
         let isGone: (CalEvent) -> Bool = { gone.contains($0.id) || $0.driveSourceEventID.map(gone.contains) == true }
         let removed = snapshot.events.filter(isGone)
         snapshot.events.removeAll(where: isGone)
         for id in gone { provisional[id] = nil }
-        guard !isDemo else { return }
+        guard !isDemo else { return step }
         sending += 1
         Task { [weak self] in
             guard let self else { return }
@@ -1279,6 +1293,7 @@ final class CalendarStore {
                 report("“\(event.title)” \(series ? "and its series weren't" : "wasn't") deleted: \(error.localizedDescription)")
             }
         }
+        return step
     }
 
     // MARK: Hiding

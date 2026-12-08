@@ -70,8 +70,8 @@ struct CardRequest: Identifiable, Equatable {
     var itemID: UUID?
     /// The event as the card opens on it.
     var draft: CardDraft
-    /// Opened from Delete… in a right-click menu: the card asks whether to
-    /// delete it straight away.
+    /// Opened from Delete… in a right-click menu: the card opens with its
+    /// delete up in the header, to click.
     var deleting = false
 
     static func == (a: CardRequest, b: CardRequest) -> Bool { a.id == b.id }
@@ -137,6 +137,8 @@ final class WindowState {
     var pending: PendingSave?
     var monthOpen = false
     var problem: String?
+    /// An event just deleted, with its Undo at the foot of the window.
+    var undoOffer: UndoOffer?
     /// An hour for the grid to scroll into view: a new event made from the
     /// menu, which may be out of sight.
     var reveal: Int?
@@ -250,6 +252,27 @@ final class WindowState {
             if self.problem == problem { self.problem = nil }
         }
     }
+
+    /// "Deleted “Dentist”  Undo" at the foot of the window, for a few seconds.
+    func offerUndo(_ offer: UndoOffer) {
+        undoOffer = offer
+        Task {
+            try? await Task.sleep(for: UndoOffer.shown)
+            if undoOffer == offer { undoOffer = nil }
+        }
+    }
+}
+
+/// An event just deleted without asking, and the button that brings it
+/// back: "Deleted “Dentist”  Undo". ⌘Z does the same.
+struct UndoOffer: Equatable, Identifiable {
+    let id = UUID()
+    var message: String
+    /// The Edit menu's name for the step, so Undo takes back that one and
+    /// nothing done since.
+    var step: String
+
+    static let shown: Duration = .seconds(6)
 }
 
 /// A trip's card, or a suggested trip's, in a popover off what was clicked:
@@ -307,6 +330,8 @@ final class AppletState {
     /// repeating event changed). Otherwise putting it away keeps its changes.
     var cardAsks = false
     var problem: String?
+    /// An event just deleted, with its Undo at the foot of the applet.
+    var undoOffer: UndoOffer?
     /// Goes up each time the applet opens, so the line takes the cursor.
     var opened = 0
     /// Goes up when Escape is pressed with a card open, for the card to hear.
@@ -350,6 +375,15 @@ final class AppletState {
         Task {
             try? await Task.sleep(for: .seconds(5))
             if self.problem == problem { self.problem = nil }
+        }
+    }
+
+    /// "Deleted “Dentist”  Undo" at the foot of the applet, for a few seconds.
+    func offerUndo(_ offer: UndoOffer) {
+        undoOffer = offer
+        Task {
+            try? await Task.sleep(for: UndoOffer.shown)
+            if undoOffer == offer { undoOffer = nil }
         }
     }
 }

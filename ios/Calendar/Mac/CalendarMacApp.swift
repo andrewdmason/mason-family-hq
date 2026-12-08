@@ -484,4 +484,25 @@ extension AppModel {
         guard let undo = undoInFront(redo: true) else { return NSSound.beep() }
         withAnimation(.snappy) { undo.redo() }
     }
+
+    /// Delete an event that doesn't need asking about (`deleteAsks`) at
+    /// once, offering its Undo.
+    func deleteNow(_ item: EventItem, report: @escaping (String) -> Void, offer: (UndoOffer) -> Void) {
+        let title = item.event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        withAnimation(.snappy) {
+            if let step = store.delete(item.event, report: report) {
+                offer(UndoOffer(message: "Deleted “\(title.isEmpty ? "Untitled" : title)”", step: step))
+            }
+        }
+    }
+
+    /// An Undo button's click: that step taken back, if it's still the last.
+    func undo(_ offer: UndoOffer, report: (String) -> Void) {
+        let undo = store.undo
+        guard undo.canUndo, undo.undoActionName == offer.step else {
+            report("That can't be undone from here any more. Edit ▸ Undo has what can.")
+            return
+        }
+        withAnimation(.snappy) { undo.undo() }
+    }
 }

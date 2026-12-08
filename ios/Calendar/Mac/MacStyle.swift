@@ -118,6 +118,29 @@ struct ProblemBanner: View {
     }
 }
 
+/// An event just deleted, and the button that brings it back.
+struct UndoBanner: View {
+    let offer: UndoOffer
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Label(offer.message, systemImage: "trash")
+                .font(.callout.weight(.medium))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button("Undo", action: undo)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .help("Edit ▸ Undo (⌘Z)")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Google won't let an event it made from an email be changed: the offer to
 /// swap it for a copy that can be.
 struct ConvertBanner: View {

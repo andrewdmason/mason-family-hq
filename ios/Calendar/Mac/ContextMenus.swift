@@ -8,9 +8,10 @@ import SwiftUI
 // trip and a trip's bookings. Each offers what a click or the thing's own
 // card does, plus copying it.
 //
-// What a menu can't undo it doesn't do at once: Delete… opens the event's
-// card with its delete question up (where "this one or all of them" is
-// asked), and Delete Trip… asks first.
+// What a menu can't undo it doesn't do at once: Delete deletes an event
+// that Undo brings back, offering Undo; Delete… opens the card of one that
+// can't simply be (repeating, someone else's invite, outside guests) with
+// its delete question up; and Delete Trip… asks first.
 
 // MARK: Copying an event
 
@@ -120,6 +121,8 @@ struct EventMenuActions {
     /// Open the event's card. `deleting`: with its delete question up.
     var open: (EventItem, _ deleting: Bool) -> Void
     var report: (String) -> Void
+    /// An event deleted at once, its Undo to offer.
+    var offerUndo: (UndoOffer) -> Void = { _ in }
     /// Open a trip's card in the window.
     var showTrip: (UUID) -> Void
     /// In the window's grid, where events are picked out: on one of several
@@ -210,7 +213,13 @@ struct EventMenu: View {
         }
         if editable {
             Divider()
-            Button("Delete…", systemImage: "trash", role: .destructive) { actions.open(item, true) }
+            if store.deleteAsks(event) {
+                Button("Delete…", systemImage: "trash", role: .destructive) { actions.open(item, true) }
+            } else {
+                Button("Delete", systemImage: "trash", role: .destructive) {
+                    model.deleteNow(opened, report: actions.report, offer: actions.offerUndo)
+                }
+            }
         }
     }
 
@@ -312,6 +321,7 @@ extension WindowState {
         EventMenuActions(
             open: { [weak self] item, deleting in self?.open(item, anchor: anchor, in: model.store, deleting: deleting) },
             report: { [weak self] in self?.report($0) },
+            offerUndo: { [weak self] in self?.offerUndo($0) },
             showTrip: { [weak model] in model?.showTrip($0) },
             picks: true
         )
@@ -334,6 +344,7 @@ extension WindowState {
                 }
             },
             report: { [weak self] in self?.report($0) },
+            offerUndo: { [weak self] in self?.offerUndo($0) },
             showTrip: { [weak model] in model?.showTrip($0) }
         )
     }

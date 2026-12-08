@@ -175,6 +175,15 @@ struct CalendarWindow: View {
                     .frame(maxWidth: 420)
                     .paperGlass(16)
             }
+            if let offer = window.undoOffer {
+                UndoBanner(offer: offer) {
+                    window.undoOffer = nil
+                    model.undo(offer) { window.report($0) }
+                }
+                .frame(maxWidth: 420)
+                .paperGlass(12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if let problem = window.problem {
                 ProblemBanner(message: problem)
                     .frame(maxWidth: 520)
@@ -190,6 +199,7 @@ struct CalendarWindow: View {
         }
         .padding(.bottom, 14)
         .animation(.snappy, value: window.problem)
+        .animation(.snappy, value: window.undoOffer)
     }
 }
 
