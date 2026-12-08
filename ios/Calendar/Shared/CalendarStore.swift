@@ -2038,6 +2038,11 @@ final class CalendarStore {
         return CalendarRules.blockStart(item.event).addingTimeInterval(-Double(leg.minutes) * 60)
     }
 
+    /// "28 min drive": how long that drive is.
+    func leaveDrive(_ item: EventItem) -> String? {
+        board.travel(me, item.id)?.before.map { "\(Travel.length($0.minutes)) drive" }
+    }
+
     /// An event's travel time: what's worked out, what's set by hand (0 is
     /// None), and whether it's only the drive there, for its menu and card.
     func travelTime(_ item: EventItem) -> (auto: Int?, set: Int?, atHome: Bool, oneWay: Bool) {

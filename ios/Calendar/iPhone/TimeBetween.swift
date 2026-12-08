@@ -98,7 +98,10 @@ struct RundownRows: View {
                     if part.leg != nil {
                         LegRow(part: part)
                     } else {
-                        ScheduleRow(item: row.item, isPast: part.phase == .over && day == Day(now))
+                        ScheduleRow(
+                            item: row.item, isPast: part.phase == .over && day == Day(now),
+                            leaving: row.leave.map { (at: $0, drive: row.leaveDrive) }
+                        )
                     }
                     if isNow, let start = part.start, let end = part.end {
                         line(icon: nil) {
