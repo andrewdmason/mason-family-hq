@@ -91,3 +91,51 @@ extension Board {
         if cleared { byDay = Board.days(items) }
     }
 }
+
+extension PendingConflict {
+    /// Where the clash is: when the two start to overlap, or (Tight) when
+    /// the first ends and the drive should start.
+    var moment: Date {
+        tight != nil ? (a.event.end ?? a.event.start) : max(a.event.start, b.event.start)
+    }
+
+    /// The day it's on, in the first event's time zone.
+    var day: Day { Day(moment, in: a.calendar()) }
+}
+
+/// A clash picked from the Mac sidebar, shown on the grid: its day in view,
+/// its two events picked out, and both flashing once as they come into view
+/// so narrow, cut-short cards can be found.
+struct ClashFocus: Equatable, Sendable {
+    /// The day the grid goes to.
+    var day: Day
+    /// What's picked out: each side as a click would pick it (a drive, the
+    /// event it's for).
+    var picks: Set<UUID>
+    /// The drawings that flash: each side, and the event it's picked out as.
+    var marked: Set<UUID>
+    /// When it was picked; the flash is only for a moment after.
+    var at: Date
+
+    init(_ clash: PendingConflict, in board: Board, at: Date = Date()) {
+        let sides = [clash.a, clash.b]
+        day = clash.day
+        picks = Set(sides.map { board.opened($0).id })
+        marked = picks.union(sides.map(\.id))
+        self.at = at
+    }
+
+    /// How long after it's picked a drawing coming into view still flashes:
+    /// the grid going to another week draws it anew, which is no reason to.
+    static let fresh: TimeInterval = 1.5
+
+    /// When the clash was picked, for one of its drawings; nil for the rest.
+    func flash(_ item: EventItem) -> Date? {
+        marked.contains(item.id) ? at : nil
+    }
+
+    /// Whether a drawing of it flashes now: only just after it was picked.
+    static func isFresh(_ at: Date, now: Date = Date()) -> Bool {
+        now.timeIntervalSince(at) < fresh
+    }
+}

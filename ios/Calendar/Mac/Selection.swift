@@ -36,6 +36,27 @@ extension WindowState {
         if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
     }
 
+    /// A clash from the sidebar, shown on the grid: its day in view,
+    /// scrolled to where it is, both its events picked out and flashing.
+    /// Again on the same one flashes them again.
+    func show(_ clash: PendingConflict, in store: CalendarStore) {
+        closeCard()
+        closeTripCard()
+        peek = nil
+        let focus = ClashFocus(clash, in: store.board)
+        withAnimation(.snappy) { day = focus.day }
+        selection = focus.picks
+        clashFocus = focus
+        reveal = CalendarRules.minutes(clash.moment, in: clash.a.calendar()) / 60
+    }
+
+    /// Whether the sidebar's row for `clash` is what's shown: it's the last
+    /// picked and its events are still what's picked out.
+    func isShown(_ clash: PendingConflict, in board: Board) -> Bool {
+        guard let focus = clashFocus, !selection.isEmpty else { return false }
+        return selection == focus.picks && focus.picks == Set([clash.a, clash.b].map { board.opened($0).id })
+    }
+
     /// Whether the event drawn is picked out.
     func isSelected(_ item: EventItem, in board: Board) -> Bool {
         !selection.isEmpty && selection.contains(board.opened(item).id)
@@ -269,6 +290,63 @@ private struct ConfirmSelectionDelete: ViewModifier {
             lines.append("\(skipped) picked out can't be deleted here (TeamSnap's, a school's or a feed's) and stay\(skipped == 1 ? "s" : "").")
         }
         return lines.joined(separator: " ")
+    }
+}
+
+extension View {
+    /// One side of a clash just picked from the sidebar: an amber ring that
+    /// pulses three times round the drawing and fades, leaving it picked
+    /// out. With Reduce Motion, the ring holds still for a moment instead.
+    /// `at`: when the clash was picked, or nil when this isn't one of its.
+    func clashFlash(_ at: Date?, cornerRadius: CGFloat = 6, inset: CGFloat = -3) -> some View {
+        modifier(ClashFlash(at: at, cornerRadius: cornerRadius, inset: inset))
+    }
+}
+
+private struct ClashFlash: ViewModifier {
+    let at: Date?
+    let cornerRadius: CGFloat
+    let inset: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var glow: Double = 0
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if glow > 0 {
+                    RoundedRectangle(cornerRadius: cornerRadius - inset, style: .continuous)
+                        .strokeBorder(CalendarStyle.amber, lineWidth: 2.5)
+                        .padding(inset)
+                        .shadow(color: CalendarStyle.amber.opacity(0.7 * glow), radius: 6)
+                        .opacity(glow)
+                        .allowsHitTesting(false)
+                }
+            }
+            .task(id: at) { await flash() }
+    }
+
+    private func flash() async {
+        // Only when it was just picked: the same drawing again, later, is still.
+        guard let at, ClashFocus.isFresh(at) else {
+            glow = 0
+            return
+        }
+        if reduceMotion {
+            glow = 1
+            try? await Task.sleep(for: .seconds(2.5))
+            glow = 0
+            return
+        }
+        // Give a week coming into view a moment to land first.
+        try? await Task.sleep(for: .milliseconds(150))
+        for _ in 0..<3 {
+            guard !Task.isCancelled else { break }
+            withAnimation(.easeOut(duration: 0.22)) { glow = 1 }
+            try? await Task.sleep(for: .milliseconds(320))
+            withAnimation(.easeIn(duration: 0.3)) { glow = 0.3 }
+            try? await Task.sleep(for: .milliseconds(340))
+        }
+        withAnimation(.easeOut(duration: 0.8)) { glow = 0 }
     }
 }
 

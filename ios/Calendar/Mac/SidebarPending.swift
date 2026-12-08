@@ -5,7 +5,8 @@ import SwiftUI
 // calendar suggests), and the clashes on your calendar and the kids'. Each
 // list is gone when there's nothing in it. Answering takes a row away;
 // clicking a row opens the event's card (or the suggestion's) off it. A
-// clash is one click, to its day on the calendar, where it's sorted out.
+// clash is one click, to its day on the calendar with both its events
+// picked out and flashing, where it's sorted out.
 // An event you flagged (Shared/Flags.swift) is in Conflicts too, however
 // far ahead, until you unflag it or it's over.
 
@@ -281,8 +282,9 @@ struct SidebarConflicts: View {
 }
 
 /// One clash, as one thing to click: whose, the two titles, and when. A
-/// click takes the window to that day with the clash in view, to sort out
-/// on the calendar; a right-click can keep both.
+/// click takes the window to that day with the clash in view, its two events
+/// picked out and flashing, to sort out on the calendar; a right-click can
+/// keep both.
 private struct ConflictRow: View {
     let clash: PendingConflict
     @Environment(AppModel.self) private var model
@@ -291,6 +293,7 @@ private struct ConflictRow: View {
 
     var body: some View {
         let (a, b) = (clash.a, clash.b)
+        let shown = model.window.isShown(clash, in: store.board)
         Button(action: go) {
             HStack(alignment: .top, spacing: 8) {
                 Avatar(member: store.board.member(clash.pair.member), size: 22).padding(.top, 1)
@@ -318,7 +321,7 @@ private struct ConflictRow: View {
             .padding(.vertical, 5)
             .background {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(hover ? Color.primary.opacity(0.05) : .clear)
+                    .fill(shown ? CalendarStyle.olive.opacity(0.16) : hover ? Color.primary.opacity(0.05) : .clear)
             }
             .contentShape(.rect)
         }
@@ -354,15 +357,9 @@ private struct ConflictRow: View {
     }
 
     /// To the day, scrolled to where they overlap (a Tight one's: where the
-    /// first ends).
+    /// first ends), with both events picked out and flashing.
     private func go() {
-        let window = model.window
-        window.closeCard()
-        window.closeTripCard()
-        let calendar = clash.a.calendar()
-        let from = clash.tight != nil ? (clash.a.event.end ?? clash.a.event.start) : max(clash.a.event.start, clash.b.event.start)
-        withAnimation(.snappy) { window.day = clash.a.day }
-        window.reveal = CalendarRules.minutes(from, in: calendar) / 60
+        model.window.show(clash, in: store)
     }
 }
 

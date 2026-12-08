@@ -103,8 +103,12 @@ struct CalendarGrid: View {
                     }
                     .onChange(of: days) {
                         // What's picked out is what's in view: nothing off it
-                        // is deleted or moved by a key.
-                        model.window.selection = []
+                        // is deleted or moved by a key. A clash just picked
+                        // from the sidebar brought these days in, its events
+                        // picked out with them: they stay.
+                        let window = model.window
+                        if let focus = window.clashFocus, days.contains(focus.day), window.selection == focus.picks { return }
+                        window.selection = []
                     }
                     .onChange(of: model.window.reveal) { _, hour in
                         // A new event made from the menu may be out of sight:
@@ -406,6 +410,7 @@ private struct BlockCard: View {
         }
         .frame(width: rect.width, height: rect.height, alignment: .topLeading)
         .selectionRing(selected && block.kind != .own, color: item.color)
+        .clashFlash(window.clashFocus?.flash(item))
         .contentShape(.rect)
         .onTapGesture { window.click(item, anchor: anchor, in: store) }
         .gesture(move, isEnabled: movable)
@@ -750,6 +755,7 @@ private struct FamilyLine: View {
             }
         }
         .frame(width: hot ? 5 : 3, height: height)
+        .clashFlash(window.clashFocus?.flash(item), cornerRadius: 2.5)
         .frame(width: MacStyle.lane, height: height)
         // Starred: a tiny star on top of the line, to spot without hovering.
         .overlay(alignment: .top) {
@@ -860,6 +866,7 @@ private struct FamilyPin: View {
             }
         }
         .frame(width: MacStyle.pinColumn, height: height, alignment: .top)
+        .clashFlash(window.clashFocus?.flash(item), cornerRadius: 8, inset: -2)
         .contentShape(.rect)
         .onTapGesture { window.click(item, anchor: anchor, in: store) }
         .popover(item: Binding(
@@ -925,6 +932,7 @@ private struct PinLabels: View {
                         .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
                         .lineLimit(1)
                         .frame(width: width, alignment: .leading)
+                        .clashFlash(window.clashFocus?.flash(item), cornerRadius: 4, inset: -4)
                         .background {
                             if selected {
                                 CalendarStyle.wash(item.color, 0.4)
