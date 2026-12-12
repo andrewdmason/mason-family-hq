@@ -22,6 +22,13 @@ per active piece, tap to start timing it, tap again to stop, tap another piece
 to switch. The rules are ported in `Practice/App/QuickLog.swift`; keep the two
 in step. Everything else about practice is set up on the website.
 
+- Technique and Sight Reading share the first row at half width. Long-press a
+  card for its note and duration. For an active piece they're a standing plan:
+  the entry holding them is left repeating every day (`repeat_interval_days`,
+  the website's repeat), so the nightly rollover brings both back tomorrow. A
+  rotation piece's are the day's (`QuickLog.cadence`). Today's time is set by
+  tapping the time on a tile; a movement's segment has no room for that, so its
+  sheet keeps a Practiced stepper.
 - The timer runs on the phone and writes what the website writes to
   `practice_tasks` (`started_at` on start, `timer_remaining_seconds` and
   `ended_at` on stop). The website doesn't see a timer running on the phone

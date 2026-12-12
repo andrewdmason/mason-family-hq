@@ -20,6 +20,9 @@ enum PracticeWrite: Codable, Equatable {
     /// Today's time set by hand: the practice an entry holds, written as its
     /// remaining, as the website's session edit does.
     case remaining(taskID: UUID, remainingSeconds: Int)
+    /// How often the entry comes back, the website's repeat: 1 for every
+    /// day, which is how a piece's note and duration carry over; nil stops it.
+    case cadence(taskID: UUID, days: Int?)
 }
 
 /// The queue of writes not yet in the log. Kept on disk, so nothing is lost to
@@ -99,6 +102,8 @@ final class PracticeWrites {
                 }
             case let .remaining(taskID, remaining):
                 if let i = tasks.firstIndex(where: { $0.id == taskID }) { tasks[i].timerRemainingSeconds = remaining }
+            case let .cadence(taskID, days):
+                if let i = tasks.firstIndex(where: { $0.id == taskID }) { tasks[i].repeatIntervalDays = days }
             }
         }
         return tasks
@@ -161,6 +166,20 @@ final class PracticeWrites {
         case let .remaining(taskID, remaining):
             try await db.from("practice_tasks")
                 .update(["timer_remaining_seconds": remaining])
+                .eq("id", value: taskID.uuidString.lowercased())
+                .execute()
+        case let .cadence(taskID, days):
+            // Written out as null when there's none, to clear the column.
+            struct Cadence: Encodable {
+                let days: Int?
+                enum CodingKeys: String, CodingKey { case days = "repeat_interval_days" }
+                func encode(to encoder: Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(days, forKey: .days)
+                }
+            }
+            try await db.from("practice_tasks")
+                .update(Cadence(days: days))
                 .eq("id", value: taskID.uuidString.lowercased())
                 .execute()
         }

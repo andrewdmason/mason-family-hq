@@ -92,9 +92,13 @@ struct PracticeTask: Codable, Identifiable, Hashable {
     var sessionNumber: Int
     /// What it says to work on, shown under the piece's name.
     var text: String = ""
+    /// Days between its occurrences on the website's repeat, nil for a
+    /// one-off. 1 is how a note and duration set here come back each day.
+    var repeatIntervalDays: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, completed, text
+        case repeatIntervalDays = "repeat_interval_days"
         case pieceID = "piece_id"
         case timerSeconds = "timer_seconds"
         case timerRemainingSeconds = "timer_remaining_seconds"
@@ -143,6 +147,30 @@ enum QuickLog {
     }
 
     private static let kindOrder = ["technique": 0, "sight_reading": 1, "piece": 2]
+
+    /// The cards that lead the list side by side at half width: Technique
+    /// and Sight Reading, when both are on the stand. One alone keeps its
+    /// full row.
+    static func pairedCards(_ current: [QuickCard]) -> [QuickCard] {
+        let leading = current.prefix { $0.pieces.count == 1 && $0.pieces[0].kind != "piece" }
+        return leading.count >= 2 ? Array(leading) : []
+    }
+
+    /// The repeat an entry is left with when the long-press sheet saves it.
+    /// An active piece's note and duration are its standing plan, so the
+    /// entry holding them repeats every day (the website's own repeat, which
+    /// the nightly rollover copies onto the next day) unless it already has
+    /// a cadence; with neither, there's nothing to bring back. A rotation
+    /// piece isn't on every day, so its plan stays the day's: an entry it
+    /// had while active stops repeating, one set on the website is left
+    /// alone. Nothing comes back for an archived piece.
+    static func cadence(current: Int?, text: String, seconds: Int, from: PieceListing, to: PieceListing) -> Int? {
+        switch to {
+        case .active: text.isEmpty && seconds <= 0 ? nil : current ?? 1
+        case .maintenance: from == .maintenance ? current : nil
+        case .archived: nil
+        }
+    }
 
     /// JavaScript's `localeCompare(b, undefined, { numeric: true })`, near
     /// enough: "No. 2" before "No. 10".
