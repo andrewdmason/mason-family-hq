@@ -154,13 +154,6 @@ final class PracticeStore {
         QuickLog.taskToTime(tasks.filter { $0.pieceID == piece.id })
     }
 
-    /// Whether the piece is one segment of a work's card: a tile with no
-    /// room for its own time button, so its sheet sets today's time instead.
-    func isSegment(_ piece: Piece) -> Bool {
-        let (current, maintenance) = cards
-        return (current + maintenance).contains { $0.pieces.count > 1 && $0.pieces.contains(piece) }
-    }
-
     /// Whether the long-press sheet offers "Track by movement": the card is a
     /// work's whole-work piece, or one of a work's several movements.
     func hasMovements(_ piece: Piece) -> Bool {
