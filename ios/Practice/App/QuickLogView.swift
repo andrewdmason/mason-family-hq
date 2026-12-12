@@ -323,8 +323,6 @@ private struct PieceTile: View {
     let now: Date
     let due: Bool
     let onSettings: (Piece) -> Void
-    /// The time's popover, to set today's practice by hand.
-    @State private var adjusting = false
 
     var body: some View {
         let state = store.state(for: piece, at: now)
@@ -348,7 +346,6 @@ private struct PieceTile: View {
         .accessibilityAddTraits(state.running ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { store.tap(piece) }
         .accessibilityAction(named: "Settings") { onSettings(piece) }
-        .accessibilityAction(named: "Change today's time") { adjusting = true }
     }
 
     private func glass(_ state: PieceState) -> Glass {
@@ -381,27 +378,10 @@ private struct PieceTile: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            timeButton(state)
+            TimeReadout(state: state, today: store.today, size: size)
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 72, alignment: plain ? .leading : .topLeading)
-    }
-
-    /// Today's time on the tile. Tapping it sets the time by hand, so the
-    /// tile around it stays the tap that starts and stops the timer.
-    private func timeButton(_ state: PieceState) -> some View {
-        Button { adjusting = true } label: {
-            TimeReadout(state: state, today: store.today, size: size)
-                .padding(8)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .padding(-8)
-        .accessibilityLabel("Change today's time")
-        .popover(isPresented: $adjusting) {
-            TimeAdjuster(running: state.running, initial: state.elapsedSeconds) { store.setPracticed(piece, seconds: $0) }
-                .presentationCompactAdaptation(.popover)
-        }
     }
 
     /// Half a row: the large tile's parts, with the time under the name.
@@ -413,7 +393,7 @@ private struct PieceTile: View {
                     .font(.headline)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                timeButton(state)
+                TimeReadout(state: state, today: store.today, size: size)
                 if !note.isEmpty {
                     Text(note)
                         .font(.footnote)
@@ -452,7 +432,7 @@ private struct PieceTile: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                timeButton(state)
+                TimeReadout(state: state, today: store.today, size: size)
             }
         }
         .padding(14)
@@ -506,73 +486,6 @@ private struct MovementTile: View {
         if state.running { return QuickLog.clock(state.elapsedSeconds) }
         if state.playedToday { return QuickLog.total(state.elapsedSeconds) }
         return QuickLog.sinceShort(state.lastPracticed, today: store.today)
-    }
-}
-
-// MARK: - Setting the time
-
-/// Today's practice on a piece, set by hand in five-minute steps: for the
-/// session that wasn't timed, or the timer left running.
-private struct TimeAdjuster: View {
-    let running: Bool
-    let initial: Int
-    let onSave: (Int) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var seconds: Int
-
-    init(running: Bool, initial: Int, onSave: @escaping (Int) -> Void) {
-        self.running = running
-        self.initial = initial
-        self.onSave = onSave
-        _seconds = State(initialValue: initial)
-    }
-
-    var body: some View {
-        VStack(spacing: 18) {
-            Text("Practiced today")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-            HStack(spacing: 16) {
-                step(up: false)
-                Text(QuickLog.total(seconds))
-                    .font(.system(size: 44, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(seconds)))
-                    .frame(minWidth: 128)
-                    .accessibilityLabel(QuickLog.total(seconds))
-                step(up: true)
-            }
-            Button {
-                onSave(seconds)
-                dismiss()
-            } label: {
-                Text(running ? "Save and stop the timer" : "Save")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .disabled(seconds == initial)
-        }
-        .padding(20)
-        .frame(width: 300)
-        .sensoryFeedback(.selection, trigger: seconds)
-    }
-
-    private func step(up: Bool) -> some View {
-        Button {
-            withAnimation(.snappy) { seconds = QuickLog.stepFive(seconds, up: up) }
-        } label: {
-            Image(systemName: up ? "plus" : "minus")
-                .font(.title2.weight(.bold))
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .buttonRepeatBehavior(.enabled)
-        .disabled(!up && seconds == 0)
-        .accessibilityLabel(up ? "Five minutes more" : "Five minutes less")
     }
 }
 
@@ -630,8 +543,8 @@ private struct NowPlayingBar: View {
 /// The long-press sheet: move the piece between active, the maintenance
 /// rotation, and the archive, and set its note and how long it's for. For an
 /// active piece both are kept from day to day; a rotation piece's are the
-/// day's. Today's time is set on the tile itself, so it's only here for a
-/// movement's segment, which has no room for that.
+/// day's. Today's time is set by hand here too, at the top: a tile is all
+/// one tap, the one that starts and stops its timer.
 private struct PieceSettingsView: View {
     let piece: Piece
     let store: PracticeStore
@@ -643,12 +556,11 @@ private struct PieceSettingsView: View {
     @State private var minutes: Int
     /// The duration as it was, kept exact when the picker isn't touched.
     private let originalSeconds: Int
-    /// Today's practice on it, set by hand in five-minute steps: only for a
-    /// movement's segment, whose tile has no time button of its own.
+    /// Today's practice on it, set by hand in five-minute steps: for the
+    /// session that wasn't timed, or the timer left running.
     @State private var practiced: Int
     private let originalPracticed: Int
     private let running: Bool
-    private let setsPracticed: Bool
     @State private var saving = false
     @State private var error: String?
 
@@ -667,7 +579,6 @@ private struct PieceSettingsView: View {
         originalPracticed = state.elapsedSeconds
         _practiced = State(initialValue: state.elapsedSeconds)
         running = state.running
-        setsPracticed = store.isSegment(piece)
     }
 
     var body: some View {
@@ -685,6 +596,30 @@ private struct PieceSettingsView: View {
                     }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 8, trailing: 4))
+                }
+                if !switching {
+                    Section {
+                        Stepper {
+                            HStack {
+                                Label("Practiced", systemImage: "clock")
+                                Spacer()
+                                Text(QuickLog.total(practiced))
+                                    .monospacedDigit()
+                                    .foregroundStyle(practiced == originalPracticed ? .secondary : .primary)
+                                    .contentTransition(.numericText(value: Double(practiced)))
+                            }
+                        } onIncrement: {
+                            withAnimation(.snappy) { practiced = QuickLog.stepFive(practiced, up: true) }
+                        } onDecrement: {
+                            withAnimation(.snappy) { practiced = QuickLog.stepFive(practiced, up: false) }
+                        }
+                    } header: {
+                        Text("Today")
+                    } footer: {
+                        if running && practiced != originalPracticed {
+                            Text("Saving stops the timer.")
+                        }
+                    }
                 }
                 Section("On the stand") {
                     Picker("Status", selection: $listing) {
@@ -725,30 +660,6 @@ private struct PieceSettingsView: View {
                         case .active: Text("Kept from day to day until you change it.")
                         case .maintenance: Text("For today only: a rotation piece isn't on every day.")
                         case .archived: EmptyView()
-                        }
-                    }
-                    if setsPracticed {
-                        Section {
-                            Stepper {
-                                HStack {
-                                    Label("Practiced", systemImage: "clock")
-                                    Spacer()
-                                    Text(QuickLog.total(practiced))
-                                        .monospacedDigit()
-                                        .foregroundStyle(practiced == originalPracticed ? .secondary : .primary)
-                                        .contentTransition(.numericText(value: Double(practiced)))
-                                }
-                            } onIncrement: {
-                                withAnimation(.snappy) { practiced = QuickLog.stepFive(practiced, up: true) }
-                            } onDecrement: {
-                                withAnimation(.snappy) { practiced = QuickLog.stepFive(practiced, up: false) }
-                            }
-                        } header: {
-                            Text("Today")
-                        } footer: {
-                            if running && practiced != originalPracticed {
-                                Text("Saving stops the timer.")
-                            }
                         }
                     }
                 }
