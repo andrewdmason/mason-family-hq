@@ -72,8 +72,20 @@ struct QuickLogView: View {
                 }
 
                 if !current.isEmpty {
+                    // Technique and Sight Reading share the first row.
+                    let paired = QuickLog.pairedCards(current)
                     VStack(spacing: 12) {
-                        ForEach(current) { card in
+                        ForEach(Array(stride(from: 0, to: paired.count, by: 2)), id: \.self) { start in
+                            HStack(spacing: 12) {
+                                ForEach(paired[start..<min(start + 2, paired.count)]) { card in
+                                    CardView(card: card, size: .half, store: store, now: now, dueID: nil) { editing = $0 }
+                                }
+                                if start + 1 == paired.count { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
+                            }
+                            // Both as tall as the taller, when one has a note.
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        ForEach(current.dropFirst(paired.count)) { card in
                             CardView(card: card, size: .large, store: store, now: now, dueID: nil) { editing = $0 }
                         }
                     }
@@ -187,7 +199,9 @@ private struct SectionHeader: View {
 
 // MARK: - Cards
 
-private enum CardSize { case large, small }
+/// A full row, half of the first row (Technique beside Sight Reading), or a
+/// rotation tile.
+private enum CardSize { case large, half, small }
 
 /// One card: a piece as a glass tile, or a work as its title over a row of
 /// movement tiles.
@@ -265,9 +279,10 @@ private struct TimeReadout: View {
 
     private var text: String {
         if state.running { return QuickLog.clock(state.elapsedSeconds) }
-        // A small tile has no line for the goal, so it shares this one: a
-        // rotation piece planned for today reads "0m of 45m", not "2d ago".
-        if size == .small, state.goalSeconds > 0 {
+        // Only a large tile has a line for the goal; on the others it shares
+        // this one: a rotation piece planned for today reads "0m of 45m", not
+        // "2d ago".
+        if size != .large, state.goalSeconds > 0 {
             return "\(QuickLog.total(state.elapsedSeconds)) of \(QuickLog.total(state.goalSeconds))"
         }
         if state.playedToday { return QuickLog.total(state.elapsedSeconds) }
@@ -277,7 +292,7 @@ private struct TimeReadout: View {
     private var font: Font {
         switch size {
         case .large: state.running ? .title2.weight(.semibold) : state.playedToday ? .headline : .subheadline
-        case .small: state.running || state.playedToday ? .subheadline.weight(.semibold) : .footnote
+        case .half, .small: state.running || state.playedToday ? .subheadline.weight(.semibold) : .footnote
         }
     }
 }
@@ -314,11 +329,12 @@ private struct PieceTile: View {
     var body: some View {
         let state = store.state(for: piece, at: now)
         let note = store.firstTask(for: piece)?.text ?? ""
-        let shape = RoundedRectangle(cornerRadius: size == .large ? PracticeStyle.tileRadius : 22, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size == .small ? 22 : PracticeStyle.tileRadius, style: .continuous)
 
         Group {
             switch size {
             case .large: large(state: state, note: note)
+            case .half: half(state: state, note: note)
             case .small: small(state: state)
             }
         }
@@ -365,21 +381,51 @@ private struct PieceTile: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button { adjusting = true } label: {
-                TimeReadout(state: state, today: store.today, size: .large)
-                    .padding(8)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .padding(-8)
-            .accessibilityLabel("Change today's time")
-            .popover(isPresented: $adjusting) {
-                TimeAdjuster(running: state.running, initial: state.elapsedSeconds) { store.setPracticed(piece, seconds: $0) }
-                    .presentationCompactAdaptation(.popover)
-            }
+            timeButton(state)
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 72, alignment: plain ? .leading : .topLeading)
+    }
+
+    /// Today's time on the tile. Tapping it sets the time by hand, so the
+    /// tile around it stays the tap that starts and stops the timer.
+    private func timeButton(_ state: PieceState) -> some View {
+        Button { adjusting = true } label: {
+            TimeReadout(state: state, today: store.today, size: size)
+                .padding(8)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(-8)
+        .accessibilityLabel("Change today's time")
+        .popover(isPresented: $adjusting) {
+            TimeAdjuster(running: state.running, initial: state.elapsedSeconds) { store.setPracticed(piece, seconds: $0) }
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    /// Half a row: the large tile's parts, with the time under the name.
+    private func half(state: PieceState, note: String) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            KindBadge(kind: piece.kind, running: state.running, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                timeButton(state)
+                if !note.isEmpty {
+                    Text(note)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .padding(.top, 2)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 72, maxHeight: .infinity, alignment: .leading)
     }
 
     private func small(state: PieceState) -> some View {
@@ -406,7 +452,7 @@ private struct PieceTile: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                TimeReadout(state: state, today: store.today, size: .small)
+                timeButton(state)
             }
         }
         .padding(14)
@@ -582,8 +628,10 @@ private struct NowPlayingBar: View {
 // MARK: - Settings
 
 /// The long-press sheet: move the piece between active, the maintenance
-/// rotation, and the archive, and set what today's entry for it says and how
-/// long it's for.
+/// rotation, and the archive, and set its note and how long it's for. For an
+/// active piece both are kept from day to day; a rotation piece's are the
+/// day's. Today's time is set on the tile itself, so it's only here for a
+/// movement's segment, which has no room for that.
 private struct PieceSettingsView: View {
     let piece: Piece
     let store: PracticeStore
@@ -595,10 +643,12 @@ private struct PieceSettingsView: View {
     @State private var minutes: Int
     /// The duration as it was, kept exact when the picker isn't touched.
     private let originalSeconds: Int
-    /// Today's practice on it, set by hand in five-minute steps.
+    /// Today's practice on it, set by hand in five-minute steps: only for a
+    /// movement's segment, whose tile has no time button of its own.
     @State private var practiced: Int
     private let originalPracticed: Int
     private let running: Bool
+    private let setsPracticed: Bool
     @State private var saving = false
     @State private var error: String?
 
@@ -617,6 +667,7 @@ private struct PieceSettingsView: View {
         originalPracticed = state.elapsedSeconds
         _practiced = State(initialValue: state.elapsedSeconds)
         running = state.running
+        setsPracticed = store.isSegment(piece)
     }
 
     var body: some View {
@@ -667,25 +718,37 @@ private struct PieceSettingsView: View {
                             Label("Duration", systemImage: "timer")
                         }
                         .pickerStyle(.menu)
-                        Stepper {
-                            HStack {
-                                Label("Practiced", systemImage: "clock")
-                                Spacer()
-                                Text(QuickLog.total(practiced))
-                                    .monospacedDigit()
-                                    .foregroundStyle(practiced == originalPracticed ? .secondary : .primary)
-                                    .contentTransition(.numericText(value: Double(practiced)))
-                            }
-                        } onIncrement: {
-                            withAnimation(.snappy) { practiced = QuickLog.stepFive(practiced, up: true) }
-                        } onDecrement: {
-                            withAnimation(.snappy) { practiced = QuickLog.stepFive(practiced, up: false) }
-                        }
                     } header: {
-                        Text("Today")
+                        Text(listing == .active ? "Every day" : "Today")
                     } footer: {
-                        if running && practiced != originalPracticed {
-                            Text("Saving stops the timer.")
+                        switch listing {
+                        case .active: Text("Kept from day to day until you change it.")
+                        case .maintenance: Text("For today only: a rotation piece isn't on every day.")
+                        case .archived: EmptyView()
+                        }
+                    }
+                    if setsPracticed {
+                        Section {
+                            Stepper {
+                                HStack {
+                                    Label("Practiced", systemImage: "clock")
+                                    Spacer()
+                                    Text(QuickLog.total(practiced))
+                                        .monospacedDigit()
+                                        .foregroundStyle(practiced == originalPracticed ? .secondary : .primary)
+                                        .contentTransition(.numericText(value: Double(practiced)))
+                                }
+                            } onIncrement: {
+                                withAnimation(.snappy) { practiced = QuickLog.stepFive(practiced, up: true) }
+                            } onDecrement: {
+                                withAnimation(.snappy) { practiced = QuickLog.stepFive(practiced, up: false) }
+                            }
+                        } header: {
+                            Text("Today")
+                        } footer: {
+                            if running && practiced != originalPracticed {
+                                Text("Saving stops the timer.")
+                            }
                         }
                     }
                 }
@@ -724,7 +787,7 @@ private struct PieceSettingsView: View {
         do {
             if switching {
                 let task = store.firstTask(for: piece)
-                try await store.save(piece, status: listing, text: task?.text ?? "", seconds: task?.timerSeconds ?? 0)
+                try await store.save(piece, status: listing, text: task?.text ?? "", seconds: task?.timerSeconds ?? 0, standing: false)
                 try await store.setTrackByMovement(piece, trackByMovement)
                 dismiss()
                 return

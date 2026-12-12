@@ -45,6 +45,16 @@ private func task(_ key: String, completed: Bool, started: String? = nil, ended:
         #expect(cards.current.map(\.title) == ["Technique", "Sight Reading", "Clarinet Trio", "Lonely movement", "Revolutionary Etude"])
     }
 
+    @Test func techniqueAndSightReadingShareTheFirstRow() {
+        #expect(QuickLog.pairedCards(cards.current).map(\.title) == ["Technique", "Sight Reading"])
+    }
+
+    @Test func techniqueAloneKeepsItsFullRow() {
+        let alone = QuickLog.cards(activePieces: pieces.filter { $0.kind != "sight_reading" }, worksByID: [:])
+        #expect(QuickLog.pairedCards(alone.current).isEmpty)
+        #expect(QuickLog.pairedCards([]).isEmpty)
+    }
+
     @Test func aWorkWithSeveralActivePiecesIsOneSegmentedCard() {
         let trio = cards.current.first { $0.title == "Clarinet Trio" }
         #expect(trio?.pieces.map(\.id) == [id("allegro"), id("andante")])
@@ -205,5 +215,76 @@ private func task(_ key: String, completed: Bool, started: String? = nil, ended:
         #expect(QuickLog.stepFive(600, up: false) == 300)
         #expect(QuickLog.stepFive(120, up: false) == 0)
         #expect(QuickLog.stepFive(0, up: false) == 0)
+    }
+}
+
+/// The long-press sheet's note and duration are an active piece's standing
+/// plan: the entry holding them repeats every day, the website's repeat.
+@Suite struct Cadence {
+    private func cadence(_ current: Int?, text: String = "", seconds: Int = 0, from: PieceListing = .active, to: PieceListing = .active) -> Int? {
+        QuickLog.cadence(current: current, text: text, seconds: seconds, from: from, to: to)
+    }
+
+    @Test func aNoteOrADurationComesBackEveryDay() {
+        #expect(cadence(nil, text: "Left hand only") == 1)
+        #expect(cadence(nil, seconds: 1800) == 1)
+    }
+
+    @Test func aCadenceSetOnTheWebsiteIsKept() {
+        #expect(cadence(3, text: "Left hand only", seconds: 1800) == 3)
+    }
+
+    @Test func withNeitherThereIsNothingToBringBack() {
+        #expect(cadence(nil) == nil)
+        #expect(cadence(1) == nil)
+    }
+
+    @Test func aRotationPiecesPlanIsTheDays() {
+        #expect(cadence(nil, text: "Coda", seconds: 900, from: .maintenance, to: .maintenance) == nil)
+        // One repeating on the website is left as it is.
+        #expect(cadence(3, text: "Coda", from: .maintenance, to: .maintenance) == 3)
+        // Moved into the rotation, it stops coming back daily.
+        #expect(cadence(1, text: "Coda", seconds: 900, from: .active, to: .maintenance) == nil)
+        // Moved out, its plan becomes a standing one.
+        #expect(cadence(nil, text: "Coda", from: .maintenance, to: .active) == 1)
+    }
+
+    @Test func nothingComesBackForAnArchivedPiece() {
+        #expect(cadence(1, text: "Coda", seconds: 900, to: .archived) == nil)
+        #expect(cadence(3, text: "Coda", from: .maintenance, to: .archived) == nil)
+    }
+
+    @Test func anEntryReadsItsRepeatFromTheLogAndFromBeforeItWasKept() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let row = #"{"id":"00000000-0000-0000-0000-0000000000AA","piece_id":null,"text":"","timer_seconds":0,"timer_remaining_seconds":0,"completed":false,"started_at":null,"ended_at":null,"created_at":"2026-12-12T08:00:00Z","session_number":1"#
+        #expect(try decoder.decode(PracticeTask.self, from: Data((row + #","repeat_interval_days":1}"#).utf8)).repeatIntervalDays == 1)
+        #expect(try decoder.decode(PracticeTask.self, from: Data((row + #","repeat_interval_days":null}"#).utf8)).repeatIntervalDays == nil)
+        // The phone's last-seen day, saved by a build that didn't keep it.
+        #expect(try decoder.decode(PracticeTask.self, from: Data((row + "}").utf8)).repeatIntervalDays == nil)
+    }
+
+    @Test @MainActor func aQueuedCadenceShowsBeforeItIsSent() throws {
+        let suite = "test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        // A write an earlier build left queued is still read, the new one behind it.
+        let queue: [PracticeWrite] = [.remaining(taskID: id, remainingSeconds: 60), .cadence(taskID: id, days: 1)]
+        defaults.set(try JSONEncoder().encode(queue), forKey: "practice.pendingWrites")
+        let writes = PracticeWrites(defaults: defaults)
+        #expect(writes.pending == queue)
+
+        let task = PracticeTask(
+            id: id, pieceID: nil, timerSeconds: 600, timerRemainingSeconds: 600, completed: false,
+            startedAt: nil, endedAt: nil, createdAt: .now, sessionNumber: 1
+        )
+        let applied = writes.apply(to: [task], date: "2026-12-12")
+        #expect(applied.map(\.repeatIntervalDays) == [1])
+        #expect(applied.map(\.timerRemainingSeconds) == [60])
+
+        // Stopping the repeat survives the queue's trip to disk as a nil.
+        let stop = try JSONDecoder().decode([PracticeWrite].self, from: JSONEncoder().encode([PracticeWrite.cadence(taskID: id, days: nil)]))
+        #expect(stop == [.cadence(taskID: id, days: nil)])
     }
 }

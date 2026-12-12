@@ -84,7 +84,7 @@ final class PracticeStore {
                 .execute().value
             async let worksQuery: [Work] = db.from("works").select("*").execute().value
             async let tasksQuery: [PracticeTask] = db.from("practice_tasks")
-                .select("id, piece_id, text, timer_seconds, timer_remaining_seconds, completed, started_at, ended_at, created_at, session_number")
+                .select("id, piece_id, text, timer_seconds, timer_remaining_seconds, completed, started_at, ended_at, created_at, session_number, repeat_interval_days")
                 .eq("date", value: today)
                 .order("session_number")
                 .order("sort_order")
@@ -154,6 +154,13 @@ final class PracticeStore {
         QuickLog.taskToTime(tasks.filter { $0.pieceID == piece.id })
     }
 
+    /// Whether the piece is one segment of a work's card: a tile with no
+    /// room for its own time button, so its sheet sets today's time instead.
+    func isSegment(_ piece: Piece) -> Bool {
+        let (current, maintenance) = cards
+        return (current + maintenance).contains { $0.pieces.count > 1 && $0.pieces.contains(piece) }
+    }
+
     /// Whether the long-press sheet offers "Track by movement": the card is a
     /// work's whole-work piece, or one of a work's several movements.
     func hasMovements(_ piece: Piece) -> Bool {
@@ -204,7 +211,13 @@ final class PracticeStore {
     /// entry for it (made if there's none yet). `seconds` of 0 is no duration.
     /// A whole-work card's status goes to the movements too, so they're where
     /// it left them if tracking goes back on.
-    func save(_ piece: Piece, status: PieceListing, text: String, seconds: Int) async throws {
+    ///
+    /// The note and duration are the piece's standing plan, not the day's:
+    /// the entry is left repeating every day so the rollover brings both back
+    /// tomorrow (QuickLog.cadence has the rule). `standing` is false when the
+    /// card is about to give way to the other side of "Track by movement",
+    /// which leaves its entry as it was.
+    func save(_ piece: Piece, status: PieceListing, text: String, seconds: Int, standing: Bool = true) async throws {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var task = firstTask(for: piece)
         if task == nil, !text.isEmpty || seconds > 0 {
@@ -220,6 +233,20 @@ final class PracticeStore {
             timer.changeGoal(taskID: task.id, by: delta)
             writes.enqueue(.edit(taskID: task.id, text: text, timerSeconds: seconds, remainingSeconds: remaining))
             publishToday()
+        }
+        if standing {
+            for i in tasks.indices where tasks[i].pieceID == piece.id {
+                let current = tasks[i].repeatIntervalDays
+                // The entry the sheet edits takes the piece's cadence; any
+                // other of today's only stops coming back for an archived piece.
+                let next = tasks[i].id == task?.id
+                    ? QuickLog.cadence(current: current, text: text, seconds: seconds, from: PieceListing(piece), to: status)
+                    : status == .archived ? nil : current
+                guard next != current else { continue }
+                tasks[i].repeatIntervalDays = next
+                writes.enqueue(.cadence(taskID: tasks[i].id, days: next))
+            }
+            save()
         }
 
         guard status != PieceListing(piece), !isDemo else { return }
