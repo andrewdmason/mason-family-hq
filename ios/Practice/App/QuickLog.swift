@@ -356,11 +356,17 @@ enum PracticeDay {
         return Int((b.timeIntervalSince(a) / 86_400).rounded())
     }
 
-    private static func parse(_ day: String) -> Date? {
+    /// For counting calendar days, which have no time zone of their own.
+    static let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
+    /// A yyyy-MM-dd as midnight UTC.
+    static func parse(_ day: String) -> Date? {
         let parts = day.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        return utc.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 }
