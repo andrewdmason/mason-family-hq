@@ -11,7 +11,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from "recharts";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatMinutes } from "@/lib/timer-utils";
 import type { PieceWeeklyCumulativeData } from "@/lib/types";
 
@@ -39,9 +39,11 @@ function CustomTooltip({ active, payload, label }: any) {
 
 type PieceCumulativeChartProps = {
   data: PieceWeeklyCumulativeData[];
+  /** The piece stands for its whole work, so the data includes its movements. */
+  wholeWork: boolean;
 };
 
-export function PieceCumulativeChart({ data }: PieceCumulativeChartProps) {
+export function PieceCumulativeChart({ data, wholeWork }: PieceCumulativeChartProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [chartColor, setChartColor] = useState("oklch(0.45 0.08 35)");
   const [completionColor, setCompletionColor] = useState("oklch(0.55 0.15 145)");
@@ -69,6 +71,9 @@ export function PieceCumulativeChart({ data }: PieceCumulativeChartProps) {
     <Card ref={ref}>
       <CardHeader className="pb-3">
         <CardTitle className="text-base">Practice Progress</CardTitle>
+        {wholeWork && (
+          <CardDescription>Includes time on every movement</CardDescription>
+        )}
       </CardHeader>
       <CardContent>
         <ResponsiveContainer width="100%" height={280}>

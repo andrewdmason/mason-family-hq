@@ -458,7 +458,7 @@ export function PieceDetailView({
 
         {tab === "reports" && (
           <div className="space-y-6">
-            <PieceCumulativeChart data={chartData} />
+            <PieceCumulativeChart data={chartData} wholeWork={piece.whole_work} />
             <ProgressGrid sections={initialSections} snapshots={progressSnapshots} />
           </div>
         )}
