@@ -276,17 +276,36 @@ export async function getPiecesWithTimerData(): Promise<PieceOption[]> {
 }
 
 /**
- * Cumulative weekly practice time for a single piece.
+ * Cumulative weekly practice time for a single piece. A whole-work piece
+ * (migration 00206) stands for its work, so it also counts the time logged to
+ * each of the work's movements; a movement counts only its own.
  */
 export async function getPieceCumulativeData(
   pieceId: string
 ): Promise<PieceWeeklyCumulativeData[]> {
   const supabase = await createClient();
 
+  const { data: piece } = await supabase
+    .from("pieces")
+    .select("work_id, whole_work")
+    .eq("id", pieceId)
+    .maybeSingle();
+
+  let pieceIds = [pieceId];
+  if (piece?.whole_work && piece.work_id) {
+    const { data: siblings, error } = await supabase
+      .from("pieces")
+      .select("id")
+      .eq("work_id", piece.work_id);
+    // Falling back to the piece alone would show a wrong total as if it were right.
+    if (error) throw new Error(error.message);
+    pieceIds = siblings.map((p) => p.id);
+  }
+
   const { data: tasks } = await supabase
     .from("practice_tasks")
     .select("date, timer_seconds, timer_remaining_seconds")
-    .eq("piece_id", pieceId);
+    .in("piece_id", pieceIds);
 
   if (!tasks || tasks.length === 0) return [];
 
