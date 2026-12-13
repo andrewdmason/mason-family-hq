@@ -28,7 +28,9 @@ in step. Everything else about practice is set up on the website.
   the website's repeat), so the nightly rollover brings both back tomorrow. A
   rotation piece's are the day's (`QuickLog.cadence`). The sheet's first
   section sets today's time by hand, in five-minute steps: a tile is all one
-  tap, the one that starts and stops its timer.
+  tap, the one that starts and stops its timer. "Practice progress" opens the
+  website's chart of the same name (`Practice/App/PracticeProgress.swift`): the
+  piece's total, week by week, and for a movement its whole work's too.
 - The timer runs on the phone and writes what the website writes to
   `practice_tasks` (`started_at` on start, `timer_remaining_seconds` and
   `ended_at` on stop). The website doesn't see a timer running on the phone

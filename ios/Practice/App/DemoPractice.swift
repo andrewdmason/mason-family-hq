@@ -10,6 +10,17 @@ enum DemoPractice {
         var lastPracticed: [UUID: String]
     }
 
+    /// Eight weeks on a piece, for its progress chart: a slow start, a push,
+    /// a week off, then keeping it warm. A whole work has had three times that.
+    static func history(wholeWork: Bool, now: Date = .now) -> [PracticedDay] {
+        [35, 160, 330, 620, 570, 0, 590, 210].enumerated().map { i, minutes in
+            PracticedDay(
+                date: PracticeDay.today(now.addingTimeInterval(-Double(7 - i) * 7 * 86_400)),
+                seconds: minutes * 60 * (wholeWork ? 3 : 1)
+            )
+        }
+    }
+
     static func make(today: String, now: Date = .now) -> Day {
         let trio = Work(id: UUID(), name: "Piano Trio No. 1 in D minor")
         func piece(_ name: String, _ composer: String?, kind: String = "piece", maintenance: Bool = false, work: UUID? = nil) -> Piece {

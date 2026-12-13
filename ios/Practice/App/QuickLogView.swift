@@ -544,7 +544,8 @@ private struct NowPlayingBar: View {
 /// rotation, and the archive, and set its note and how long it's for. For an
 /// active piece both are kept from day to day; a rotation piece's are the
 /// day's. Today's time is set by hand here too, at the top: a tile is all
-/// one tap, the one that starts and stops its timer.
+/// one tap, the one that starts and stops its timer. Its progress chart is a
+/// step further in.
 private struct PieceSettingsView: View {
     let piece: Piece
     let store: PracticeStore
@@ -619,6 +620,13 @@ private struct PieceSettingsView: View {
                         if running && practiced != originalPracticed {
                             Text("Saving stops the timer.")
                         }
+                    }
+                }
+                Section {
+                    NavigationLink {
+                        PracticeProgressView(piece: piece, store: store)
+                    } label: {
+                        Label("Practice progress", systemImage: "chart.line.uptrend.xyaxis")
                     }
                 }
                 Section("On the stand") {

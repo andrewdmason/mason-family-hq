@@ -258,6 +258,54 @@ final class PracticeStore {
         await load()
     }
 
+    // MARK: Progress
+
+    /// How practice on a piece has added up, for its chart: the piece's own
+    /// time, or with `wholeWork` every piece of its work, archived ones too.
+    func progress(for piece: Piece, wholeWork: Bool) async throws -> [PracticeWeek] {
+        if isDemo { return PracticeProgress.weeks(DemoPractice.history(wholeWork: wholeWork), today: today) }
+        // What's queued from earlier days first, so the log has it.
+        await writes.flush()
+        struct Row: Decodable { let date: String; let timer_seconds: Int; let timer_remaining_seconds: Int }
+        struct ID: Decodable { let id: UUID }
+
+        let db = self.db
+        let today = self.today
+        var ids = [piece.id]
+        if wholeWork, let work = piece.workID {
+            let pieces: [ID] = try await db.from("pieces").select("id")
+                .eq("work_id", value: work.uuidString.lowercased())
+                .execute().value
+            ids = pieces.map(\.id)
+        }
+
+        // The log answers at most a thousand rows at a time, which a work
+        // practiced daily passes within a year or two.
+        let page = 1000
+        var days: [PracticedDay] = []
+        while true {
+            let offset = days.count
+            let rows: [Row] = try await db.from("practice_tasks")
+                .select("date, timer_seconds, timer_remaining_seconds")
+                .in("piece_id", values: ids.map { $0.uuidString.lowercased() })
+                .neq("date", value: today)
+                .order("date")
+                .order("id")
+                .range(from: offset, to: offset + page - 1)
+                .execute().value
+            days += rows.map { PracticedDay(date: $0.date, seconds: max(0, $0.timer_seconds - $0.timer_remaining_seconds)) }
+            if rows.count < page { break }
+        }
+
+        // Today as the phone has it: a running timer and anything not sent yet.
+        let mine = Set(ids)
+        let run = timer.running.flatMap { $0.date == today ? $0 : nil }
+        days += tasks.filter { $0.pieceID.map(mine.contains) ?? false }.map {
+            PracticedDay(date: today, seconds: $0.id == run?.taskID ? run!.taskElapsed(at: .now) : $0.elapsedSeconds)
+        }
+        return PracticeProgress.weeks(days, today: today)
+    }
+
     // MARK: Cards
 
     func state(for piece: Piece, at now: Date) -> PieceState {
