@@ -15,7 +15,11 @@ struct PracticeApp: App {
             // Coming back counts as being there; a timer left an hour stops.
             PracticeTimer.shared.touch()
             PracticeTimer.shared.restoreLiveActivity()
+            if !PracticeStore.isDemoLaunch { PracticeRecorder.shared.appOpened() }
             Task { await PracticeWrites.shared.flush() }
+        }
+        .backgroundTask(.urlSession(RecordingUploads.sessionID)) {
+            await PracticeRecorder.shared.uploadsFinishedInBackground()
         }
     }
 }

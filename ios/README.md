@@ -41,7 +41,18 @@ in step. Everything else about practice is set up on the website.
   process).
 - A timer stops itself an hour after the last interaction (a tap, or opening
   the app), logged as stopping at that hour. The Live Activity's clocks stop
-  there too; the stop is written the next time the app runs.
+  there too; the stop is written then if the app is recording, else the next
+  time it runs.
+- Every run is recorded (`AudioCapture.swift`, `PracticeRecorder.swift`): mono
+  AAC, 128 kbps, about 58 MB an hour, always from the iPhone's own microphone
+  whatever headphones are connected, with the screen locked too. For analysis
+  to come; nothing plays them yet. There's no switch and nothing on screen,
+  except one line when recording or uploading is broken. A phone call, or the
+  app being killed, ends the file; the run carries on in another.
+- Recordings upload in the background (`RecordingUploads.swift`) to the private
+  `practice-recordings` bucket, then get a row in `practice_recordings`
+  (migration 00248), readable only by whoever recorded them. The phone's copy is
+  deleted once both are in.
 - A home screen widget shows today's total, climbing by the minute while a timer
   runs. The app hands it what the phone knows through the app group; every 30
   minutes or so (iOS decides) it also reads the log itself with the shared
@@ -50,7 +61,7 @@ in step. Everything else about practice is set up on the website.
 - The look is Liquid Glass on a warm mesh backdrop (`PracticeStyle.swift`):
   glass tiles that fill with colour toward each piece's goal, a ring for the
   day, and a floating bar with Stop while a timer runs.
-- `--demo` runs on a made-up day with no sign-in, for the simulator;
+- `--demo` runs on a made-up day with no sign-in or recording, for the simulator;
   `--demo-running` also starts a timer.
 
 ## Music Minus One
