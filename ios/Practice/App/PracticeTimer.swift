@@ -52,23 +52,31 @@ extension Notification.Name {
     static let practiceRunStopped = Notification.Name("practiceRunStopped")
 }
 
-/// The one practice timer: start, stop, the hour-without-touching cutoff, and
-/// the Live Activity that shows it on the Lock Screen.
+/// The one practice timer: start, stop, the hour-without-touching cutoff, the
+/// Live Activity that shows it on the Lock Screen, and the recording that runs
+/// along with it.
 @MainActor
 @Observable
 final class PracticeTimer {
-    static let shared = PracticeTimer()
+    static let shared = PracticeTimer(recorder: .shared)
 
     enum StopReason { case tap, switched, liveActivity, autoEnded }
 
     private(set) var running: RunningTimer?
     private static let key = "practice.runningTimer"
     private let writes: PracticeWrites
+    /// Nil for the demo and the tests, which never listen.
+    private let recorder: PracticeRecorder?
+    @ObservationIgnored private var cutoff: Task<Void, Never>?
     private let defaults: UserDefaults
     private let now: () -> Date
 
-    init(writes: PracticeWrites = .shared, defaults: UserDefaults = .standard, now: @escaping () -> Date = { .now }) {
+    init(
+        writes: PracticeWrites = .shared, defaults: UserDefaults = .standard,
+        recorder: PracticeRecorder? = nil, now: @escaping () -> Date = { .now }
+    ) {
         self.writes = writes
+        self.recorder = recorder
         self.defaults = defaults
         self.now = now
         if let data = defaults.data(forKey: Self.key) {
@@ -88,6 +96,7 @@ final class PracticeTimer {
         running = timer
         save()
         writes.enqueue(.start(taskID: task.id, at: at))
+        recorder?.follow(timer)
         LiveActivity.start(timer)
         PracticeToday(date: date, loggedSeconds: todayBeforeSeconds, run: timer.widgetRun, goalSeconds: PracticeToday.savedGoal(for: date)).publish()
     }
@@ -110,6 +119,7 @@ final class PracticeTimer {
         let run = StoppedRun(taskID: timer.taskID, remainingSeconds: timer.remaining(at: at), endedAt: min(at, timer.endsBy))
         running = nil
         save()
+        recorder?.stop()
         writes.enqueue(.stop(taskID: run.taskID, remainingSeconds: run.remainingSeconds, endedAt: run.endedAt))
         LiveActivity.end()
         // Here and not in the store: the Live Activity's Stop button can run
@@ -133,6 +143,8 @@ final class PracticeTimer {
         timer.lastInteraction = now()
         running = timer
         save()
+        // Picks the recording up again if the app was closed under it.
+        recorder?.follow(timer)
         LiveActivity.update(timer)
         PracticeToday(
             date: timer.date, loggedSeconds: timer.todayBeforeSeconds, run: timer.widgetRun,
@@ -141,7 +153,8 @@ final class PracticeTimer {
     }
 
     /// Stops a timer that has run an hour since anyone touched it. Called on
-    /// launch, on return to the app, and every second while it's open.
+    /// launch, on return to the app, every second while it's open, and at the
+    /// cutoff itself: recording keeps the app running behind the Lock Screen.
     func enforceCutoff() {
         if let timer = running, timer.isOver(at: now()) { stop(reason: .autoEnded) }
     }
@@ -151,7 +164,18 @@ final class PracticeTimer {
         if let running { LiveActivity.update(running) } else { LiveActivity.end() }
     }
 
+    private func scheduleCutoff() {
+        cutoff?.cancel()
+        guard let running else { return }
+        let wait = max(0, running.endsBy.timeIntervalSince(now())) + 0.5
+        cutoff = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            if !Task.isCancelled { self?.enforceCutoff() }
+        }
+    }
+
     private func save() {
+        scheduleCutoff()
         if let running, let data = try? JSONEncoder().encode(running) {
             defaults.set(data, forKey: Self.key)
         } else {

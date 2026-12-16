@@ -62,6 +62,8 @@ struct QuickLogView: View {
                         .glassEffect(.regular.tint(.red.opacity(0.18)), in: .capsule)
                 }
 
+                if !store.isDemo { RecordingTroubleLine() }
+
                 if store.loaded && current.isEmpty && maintenance.isEmpty && store.loadError == nil {
                     ContentUnavailableView(
                         "Nothing on the stand",
@@ -131,6 +133,38 @@ struct QuickLogView: View {
             }
         }
         .animation(.spring(duration: 0.45, bounce: 0.25), value: store.timer.running?.taskID)
+    }
+}
+
+// MARK: - Recording
+
+/// Practice is recorded without a word about it, until it isn't: then one line
+/// says so, so it can't stay broken for months unnoticed.
+private struct RecordingTroubleLine: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        let recorder = PracticeRecorder.shared
+        if recorder.trouble == .microphoneOff {
+            Button {
+                if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+            } label: {
+                line("Practice isn't being recorded. Turn on the microphone in Settings.")
+            }
+            .buttonStyle(.plain)
+        } else if recorder.trouble == .notRecording {
+            line("This practice isn't being recorded. The timer is still counting.")
+        } else if recorder.uploadsStuck {
+            line("Recordings haven't uploaded for over a day. They're safe on this phone.")
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Label(text, systemImage: "mic.slash")
+            .font(.footnote.weight(.medium))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .glassEffect(.regular.tint(.red.opacity(0.18)), in: .rect(cornerRadius: 18))
     }
 }
 

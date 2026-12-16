@@ -75,7 +75,7 @@ Native iPhone versions of the family web apps in `ios/`, one app per job: Practi
 ## Not in v1
 
 - The list view, task editing, repeats and follow-ups
-- Recording, both per-task audio and the session recorder
+- Recording, both per-task audio and the session recorder (since 2026-12-16 every timer run is recorded and kept; see `ios/README.md`)
 - Repertoire, lessons and reports
 - Live timer sync with the web
 - Family members in Practice

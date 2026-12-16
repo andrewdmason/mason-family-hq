@@ -148,6 +148,9 @@ targets:
           UIColorName: ""
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # The timer records the room, with the screen locked too.
+        NSMicrophoneUsageDescription: Records your practice while the timer runs, so it can be analyzed later.
+        UIBackgroundModes: [audio]
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
