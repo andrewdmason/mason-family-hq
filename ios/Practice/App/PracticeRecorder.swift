@@ -42,6 +42,11 @@ final class PracticeRecorder {
         settle()
     }
 
+    /// The run was begun before it was tapped, while the last one recorded.
+    func backdated(_ run: RunningTimer) {
+        capture.backdate(run)
+    }
+
     func stop() {
         guard wanted != nil else { return }
         wanted = nil

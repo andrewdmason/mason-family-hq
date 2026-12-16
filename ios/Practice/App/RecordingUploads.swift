@@ -53,7 +53,7 @@ final class RecordingUploads: NSObject {
             for recording in await capture.finished() {
                 do {
                     if recording.uploaded {
-                        try await register(recording, owner: owner)
+                        try await register(recording.id, owner: owner)
                     } else if !underway.contains(recording.id.uuidString) {
                         try await upload(recording, owner: owner)
                     }
@@ -89,29 +89,43 @@ final class RecordingUploads: NSObject {
         task.resume()
     }
 
-    /// Writes the row for a file that's in storage, then lets go of the
-    /// phone's copy.
-    private func register(_ recording: Recording, owner: UUID) async throws {
+    /// Writes the row for a file that's in storage, or its two rows if the
+    /// timer was switched late, then lets go of the phone's copy.
+    private func register(_ id: UUID, owner: UUID) async throws {
         // Its entry in the log goes first; the row points at it.
         await PracticeWrites.shared.flush()
+        // As it is now: "Started earlier?" may have changed it meanwhile. And
+        // while it still can, the recording waits.
+        guard let recording = capture.saved(id),
+              PracticeTimer.shared.running.map(recording.isFromBefore) != true else { return }
+        let spans = recording.spans
         let waiting = PracticeWrites.shared.pending.contains {
-            if case let .create(id, _, _, _, _) = $0 { id == recording.taskID } else { false }
+            if case let .create(id, _, _, _, _) = $0 { spans.contains { $0.taskID == id } } else { false }
         }
         guard !waiting else { return }
+        for span in spans {
+            try await insert(span, date: recording.date, path: Self.path(id, owner: owner))
+        }
+        await capture.remove(id)
+        if stuck { checkStuck() }
+    }
 
+    private func insert(_ span: Recording.Span, date: String, path: String) async throws {
         struct Row: Encodable {
             let id: UUID
             var task_id: UUID?
             var piece_id: UUID?
             let date: String
             let started_at: Date
+            let offset_seconds: Double
             let duration_seconds: Double
+            let edited: Bool
             let path: String
         }
         var row = Row(
-            id: recording.id, task_id: recording.taskID, piece_id: recording.pieceID, date: recording.date,
-            started_at: recording.startedAt, duration_seconds: recording.durationSeconds ?? 0,
-            path: Self.path(recording.id, owner: owner)
+            id: span.id, task_id: span.taskID, piece_id: span.pieceID, date: date,
+            started_at: span.startedAt, offset_seconds: span.offsetSeconds,
+            duration_seconds: span.durationSeconds, edited: span.edited, path: path
         )
         func insert() async throws {
             // Sent again after a lost reply, the row is already there: skip it.
@@ -130,8 +144,6 @@ final class RecordingUploads: NSObject {
                 try await insert()
             }
         }
-        await capture.remove(recording.id)
-        if stuck { checkStuck() }
     }
 
     /// Looked at a little after sending, so opening the app for the first time

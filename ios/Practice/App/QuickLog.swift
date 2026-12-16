@@ -289,6 +289,13 @@ enum QuickLog {
         return s % step == 0 ? max(0, s - step) : s / step * step
     }
 
+    /// The minutes "Started earlier?" offers to take from a run this long. Only
+    /// a rough guess is asked for, so they're further apart the further back;
+    /// all of the run is offered beside them. None for a run under a minute.
+    static func earlierMinutes(of seconds: Int) -> [Int] {
+        [2, 5, 10, 15, 20, 30, 45, 60, 90].filter { $0 * 60 < seconds }
+    }
+
     /// "45m", "1h 16m": the quiet total under a stopped card.
     static func total(_ seconds: Int) -> String {
         let minutes = max(0, seconds) / 60

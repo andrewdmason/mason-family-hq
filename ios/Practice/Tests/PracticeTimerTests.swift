@@ -110,3 +110,109 @@ private func task(goal: Int = 0, remaining: Int = 0) -> PracticeTask {
         #expect(day.first?.sessionNumber == 2)
     }
 }
+
+@MainActor
+@Suite struct StartedEarlierTests {
+    private let day = PracticeDay.today()
+    private let pieceB = Piece(id: UUID(), workID: nil, name: "Ballade", composer: nil, kind: "piece", maintenance: false)
+
+    /// 20 minutes on one piece, then a tap on the next.
+    private func switched() -> (PracticeTimer, PracticeWrites, Clock, a: PracticeTask, b: PracticeTask) {
+        let (timer, writes, clock) = fresh()
+        let a = task(), b = task()
+        timer.start(task: a, piece: pieceA, date: day, todayBeforeSeconds: 0)
+        clock.advance(minutes: 20)
+        timer.start(task: b, piece: pieceB, date: day, todayBeforeSeconds: 1200)
+        return (timer, writes, clock, a, b)
+    }
+
+    @Test func timeMovesToTheNewRunAndTheDaysTotalStays() {
+        let (timer, writes, clock, _, b) = switched()
+        let tapped = clock.now
+        clock.advance(minutes: 1)
+        #expect(timer.backdate(by: 480) == 480)
+        let run = timer.running!
+        #expect(run.startedAt == tapped.addingTimeInterval(-480))
+        #expect(run.beganAt == tapped)
+        #expect(run.elapsed(at: clock.now) == 540)
+        #expect(run.todayBeforeSeconds + run.elapsed(at: clock.now) == 21 * 60)
+        #expect(writes.pending.last == .start(taskID: b.id, at: run.startedAt))
+    }
+
+    @Test func anotherChoiceCountsFromTheTapAndZeroPutsItBack() {
+        let (timer, _, clock, _, _) = switched()
+        #expect(timer.backdate(by: 300) == 300)
+        #expect(timer.backdate(by: 600) == 300)
+        #expect(timer.running?.movedSeconds == 600)
+        #expect(timer.backdate(by: 0) == -600)
+        #expect(timer.running?.startedAt == clock.now)
+        #expect(timer.running?.todayBeforeSeconds == 1200)
+    }
+
+    @Test func noMoreThanTheLastRunCounted() {
+        let (timer, _, _, _, _) = switched()
+        #expect(timer.backdate(by: 9999) == 1200)
+    }
+
+    @Test func aRunMovedBackIsOnlyOfferedAsLongAsItWasTimed() {
+        let (timer, _, clock, a, _) = switched()
+        timer.backdate(by: 600)
+        clock.advance(minutes: 5)
+        timer.start(task: a, piece: pieceA, date: day, todayBeforeSeconds: 1500)
+        #expect(timer.running?.previous?.seconds == 300)
+    }
+
+    @Test func nothingToTakeWithoutARunJustBefore() {
+        let (timer, _, clock) = fresh()
+        timer.start(task: task(), piece: pieceA, date: day, todayBeforeSeconds: 0)
+        #expect(timer.running?.previous == nil)
+        // Left for hours, it ended by itself: not a late switch.
+        clock.advance(minutes: 180)
+        timer.start(task: task(), piece: pieceB, date: day, todayBeforeSeconds: 3600)
+        #expect(timer.running?.previous == nil)
+        #expect(timer.backdate(by: 300) == 0)
+    }
+
+    @Test func aTimerSavedByTheLastVersionStillReads() throws {
+        let saved = """
+        {"taskID":"\(UUID())","pieceID":"\(UUID())","pieceName":"Nocturne","date":"2026-12-16","startedAt":800000000,\
+        "lastInteraction":800000000,"remainingAtStart":0,"goalSeconds":0,"todayBeforeSeconds":0}
+        """
+        let run = try JSONDecoder().decode(RunningTimer.self, from: Data(saved.utf8))
+        #expect(run.beganAt == run.startedAt)
+    }
+
+    @Test func theLastPiecesEntryGivesUpWhatTheNewOneTakes() {
+        let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+        let clock = Clock()
+        let writes = PracticeWrites(defaults: defaults)
+        let store = PracticeStore(timer: PracticeTimer(writes: writes, defaults: defaults, now: { clock.now }), writes: writes, defaults: defaults)
+        func minutes(_ piece: Piece) -> Double { Double(store.state(for: piece, at: clock.now).elapsedSeconds) / 60 }
+        store.tap(pieceA)
+        clock.advance(minutes: 20)
+        store.tap(pieceB)
+        clock.advance(minutes: 1)
+
+        store.backdate(by: 600)
+        #expect((minutes(pieceA), minutes(pieceB)) == (10, 11))
+        #expect(store.todayTotal(at: clock.now) == 21 * 60)
+        // The log will read the same once it's sent.
+        let a = store.firstTask(for: pieceA)!
+        #expect(writes.apply(to: [], date: day).first { $0.id == a.id }?.elapsedSeconds == 600)
+        #expect(a.endedAt == store.timer.running?.startedAt)
+
+        store.backdate(by: 0)
+        #expect((minutes(pieceA), minutes(pieceB)) == (20, 1))
+
+        // Set by hand, it's settled: nothing more to take.
+        store.setPracticed(pieceA, seconds: 900)
+        #expect(store.timer.running?.previous == nil)
+        store.backdate(by: 600)
+        #expect((minutes(pieceA), minutes(pieceB)) == (15, 1))
+    }
+
+    @Test func theChoicesFitTheRun() {
+        #expect(QuickLog.earlierMinutes(of: 20 * 60) == [2, 5, 10, 15])
+        #expect(QuickLog.earlierMinutes(of: 90).isEmpty)
+    }
+}
