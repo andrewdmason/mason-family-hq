@@ -347,9 +347,10 @@ final class PracticeStore {
         }
 
         // Stop the old run first so its time is in the day's total.
-        if let stopped = timer.stop(reason: .switched) { record(stopped) }
+        let stopped = timer.stop(reason: .switched)
+        if let stopped { record(stopped) }
         let before = tasks.reduce(0) { $0 + $1.elapsedSeconds }
-        timer.start(task: target, piece: piece, date: today, todayBeforeSeconds: before)
+        timer.start(task: target, piece: piece, date: today, todayBeforeSeconds: before, after: stopped)
         if let i = tasks.firstIndex(where: { $0.id == target.id }) { tasks[i].startedAt = now }
         save()
     }
@@ -365,6 +366,21 @@ final class PracticeStore {
         tasks.append(created)
         writes.enqueue(.create(id: created.id, pieceID: piece.id, date: today, sessionNumber: session, createdAt: now))
         return created
+    }
+
+    /// "Started earlier?": the running piece was really begun `seconds` before
+    /// its tap, so that much of the last piece's time, and of its recording,
+    /// is this one's. 0 puts it back.
+    func backdate(by seconds: Int) {
+        guard let previous = timer.running?.previous,
+              let last = tasks.firstIndex(where: { $0.id == previous.taskID }) else { return }
+        let moved = timer.backdate(by: seconds)
+        guard moved != 0, let run = timer.running else { return }
+        tasks[last].timerRemainingSeconds += moved
+        tasks[last].endedAt = run.startedAt
+        writes.enqueue(.stop(taskID: previous.taskID, remainingSeconds: tasks[last].timerRemainingSeconds, endedAt: run.startedAt))
+        if let i = tasks.firstIndex(where: { $0.id == run.taskID }) { tasks[i].startedAt = run.startedAt }
+        save()
     }
 
     /// The piece being timed, if any.
@@ -391,6 +407,7 @@ final class PracticeStore {
         for (id, remaining) in QuickLog.settingElapsed(mine, to: seconds) {
             guard let i = tasks.firstIndex(where: { $0.id == id }) else { continue }
             tasks[i].timerRemainingSeconds = remaining
+            timer.keepPrevious(taskID: id)
             writes.enqueue(.remaining(taskID: id, remainingSeconds: remaining))
         }
         publishToday()

@@ -121,11 +121,16 @@ struct QuickLogView: View {
         }
         .safeAreaInset(edge: .bottom) {
             if let run = store.timer.running, run.date == store.today {
-                NowPlayingBar(
-                    name: run.pieceName,
-                    seconds: store.runningPiece.map { store.state(for: $0, at: now).elapsedSeconds } ?? run.taskElapsed(at: now),
-                    todaySeconds: store.todayTotal(at: now)
-                ) { store.stopRunning() }
+                VStack(spacing: 8) {
+                    if let previous = run.previous, previous.seconds >= 60 {
+                        StartedEarlier(store: store, previous: previous, beganAt: run.beganAt, movedSeconds: run.movedSeconds)
+                    }
+                    NowPlayingBar(
+                        name: run.pieceName,
+                        seconds: store.runningPiece.map { store.state(for: $0, at: now).elapsedSeconds } ?? run.taskElapsed(at: now),
+                        todaySeconds: store.todayTotal(at: now)
+                    ) { store.stopRunning() }
+                }
                 .padding(.horizontal, 16)
                 .readableWidth(680)
                 .padding(.bottom, 4)
@@ -569,6 +574,52 @@ private struct NowPlayingBar: View {
         .padding(.trailing, 8)
         .padding(.vertical, 8)
         .glassEffect(.regular.interactive(), in: .capsule)
+    }
+}
+
+/// For a piece tapped some minutes after the playing moved on to it: says
+/// roughly when that was, and the time since (with its recording) comes over
+/// from the last piece. There for as long as the run is, and changeable.
+/// Takes only what stays the same from second to second, so the clock doesn't
+/// redraw its menu while it's open.
+private struct StartedEarlier: View {
+    let store: PracticeStore
+    let previous: PreviousRun
+    let beganAt: Date
+    let movedSeconds: Int
+
+    var body: some View {
+        Menu {
+            Section("Take time from \(previous.pieceName)") {
+                ForEach(QuickLog.earlierMinutes(of: previous.seconds), id: \.self) { minutes in
+                    option("\(minutes) min earlier", seconds: minutes * 60)
+                }
+                option("All of it, \(QuickLog.total(previous.seconds))", seconds: previous.seconds)
+            }
+            if movedSeconds > 0 { option("When I tapped it", seconds: 0) }
+        } label: {
+            Label(title, systemImage: "clock.arrow.circlepath")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(movedSeconds > 0 ? Color.primary : Color.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .contentShape(.capsule)
+                .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var title: String {
+        movedSeconds > 0 ? "\(QuickLog.total(movedSeconds)) moved from \(previous.pieceName)" : "Started earlier?"
+    }
+
+    /// Checked when it's the one in force, with the time of day it means.
+    private func option(_ title: String, seconds: Int) -> some View {
+        Toggle(isOn: Binding { movedSeconds == seconds } set: { _ in store.backdate(by: seconds) }) {
+            Text(title)
+            Text(beganAt.addingTimeInterval(-Double(seconds)), style: .time)
+        }
     }
 }
 

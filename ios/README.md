@@ -53,6 +53,14 @@ in step. Everything else about practice is set up on the website.
   `practice-recordings` bucket, then get a row in `practice_recordings`
   (migration 00248), readable only by whoever recorded them. The phone's copy is
   deleted once both are in.
+- Tapped the next piece late? "Started earlier?" sits above the running bar for
+  as long as that run lasts, if the timer was switched straight from another
+  piece. It takes a rough number of minutes from the last piece
+  (`PracticeTimer.backdate`), and its recording from then on. The audio isn't
+  cut: the file gets two rows, each with its `offset_seconds`, both marked
+  `edited` (migration 00249), because where they meet is only a guess. So a
+  recording's row is written once the run after it ends, or at once if none
+  follows. Setting a piece's time by hand moves no audio.
 - A home screen widget shows today's total, climbing by the minute while a timer
   runs. The app hands it what the phone knows through the app group; every 30
   minutes or so (iOS decides) it also reads the log itself with the shared

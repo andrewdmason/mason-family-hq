@@ -21,6 +21,16 @@ struct RunningTimer: Codable, Equatable {
     var goalSeconds: Int
     /// Today's practice before this run, for the Live Activity's total.
     var todayBeforeSeconds: Int
+    /// When it was tapped, once startedAt has been moved to before that.
+    var tappedAt: Date?
+    /// The run this one was switched from, whose last minutes may really have
+    /// been this one's.
+    var previous: PreviousRun?
+
+    /// When the timer, and so its recording, really began.
+    var beganAt: Date { tappedAt ?? startedAt }
+    /// Seconds taken over from the previous run.
+    var movedSeconds: Int { Int(beganAt.timeIntervalSince(startedAt).rounded()) }
 
     var endsBy: Date { lastInteraction.addingTimeInterval(Self.autoEndAfter) }
 
@@ -41,9 +51,20 @@ struct RunningTimer: Codable, Equatable {
     var widgetRun: PracticeToday.Run { .init(startedAt: startedAt, endsBy: endsBy) }
 }
 
+/// The run before this one, while "Started earlier?" can still take time from it.
+struct PreviousRun: Codable, Equatable {
+    var taskID: UUID
+    var pieceName: String
+    /// When its timer began.
+    var beganAt: Date
+    /// What it counted between then and the switch.
+    var seconds: Int
+}
+
 /// A run that just ended, for the screen to update its copy of the day.
 struct StoppedRun {
-    let taskID: UUID
+    let run: RunningTimer
+    var taskID: UUID { run.taskID }
     let remainingSeconds: Int
     let endedAt: Date
 }
@@ -84,21 +105,64 @@ final class PracticeTimer {
         }
     }
 
-    func start(task: PracticeTask, piece: Piece, date: String, todayBeforeSeconds: Int) {
-        if running != nil { stop(reason: .switched) }
+    /// `stopped` is the run this one takes over from, if the caller has already
+    /// stopped it.
+    func start(task: PracticeTask, piece: Piece, date: String, todayBeforeSeconds: Int, after stopped: StoppedRun? = nil) {
+        let stopped = stop(reason: .switched) ?? stopped
         let at = now()
+        var previous: PreviousRun?
+        // Not a run from another day, or one that had already ended by itself.
+        if let stopped, stopped.run.date == date, stopped.taskID != task.id, at.timeIntervalSince(stopped.endedAt) < 5 {
+            let last = stopped.run
+            previous = PreviousRun(
+                taskID: last.taskID, pieceName: last.pieceName, beganAt: last.beganAt,
+                seconds: max(0, Int(stopped.endedAt.timeIntervalSince(last.beganAt)))
+            )
+        }
         let timer = RunningTimer(
             taskID: task.id, pieceID: piece.id, pieceName: piece.name, date: date,
             startedAt: at, lastInteraction: at,
             remainingAtStart: task.timerRemainingSeconds, goalSeconds: task.timerSeconds,
-            todayBeforeSeconds: todayBeforeSeconds
+            todayBeforeSeconds: todayBeforeSeconds, previous: previous
         )
         running = timer
         save()
         writes.enqueue(.start(taskID: task.id, at: at))
         recorder?.follow(timer)
         LiveActivity.start(timer)
-        PracticeToday(date: date, loggedSeconds: todayBeforeSeconds, run: timer.widgetRun, goalSeconds: PracticeToday.savedGoal(for: date)).publish()
+        publish(timer)
+    }
+
+    /// "Started earlier?": the playing moved on to this piece `seconds` before
+    /// it was tapped. Its run begins then, and so does its share of the last
+    /// run's recording. Counted from the tap each time, so it can be changed,
+    /// or put back with 0. Returns the seconds this takes from the last run,
+    /// negative for giving some back; taking them off its entry is the caller's.
+    @discardableResult
+    func backdate(by seconds: Int) -> Int {
+        guard var timer = running, let previous = timer.previous, !timer.isOver(at: now()) else { return 0 }
+        let moved = min(max(0, seconds), previous.seconds)
+        let delta = moved - timer.movedSeconds
+        guard delta != 0 else { return 0 }
+        let began = timer.beganAt
+        timer.tappedAt = began
+        timer.startedAt = began.addingTimeInterval(-Double(moved))
+        timer.todayBeforeSeconds -= delta
+        timer.lastInteraction = now()
+        running = timer
+        save()
+        writes.enqueue(.start(taskID: timer.taskID, at: timer.startedAt))
+        recorder?.backdated(timer)
+        LiveActivity.update(timer)
+        publish(timer)
+        return delta
+    }
+
+    /// The last run's time has been set by hand: that stands.
+    func keepPrevious(taskID: UUID) {
+        guard running?.previous?.taskID == taskID else { return }
+        running?.previous = nil
+        save()
     }
 
     /// The running entry's duration changed: move its goal and remaining by
@@ -116,7 +180,7 @@ final class PracticeTimer {
         guard let timer = running else { return nil }
         let at = now()
         // A forgotten timer is logged as stopping at its cutoff, not now.
-        let run = StoppedRun(taskID: timer.taskID, remainingSeconds: timer.remaining(at: at), endedAt: min(at, timer.endsBy))
+        let run = StoppedRun(run: timer, remainingSeconds: timer.remaining(at: at), endedAt: min(at, timer.endsBy))
         running = nil
         save()
         recorder?.stop()
@@ -146,6 +210,10 @@ final class PracticeTimer {
         // Picks the recording up again if the app was closed under it.
         recorder?.follow(timer)
         LiveActivity.update(timer)
+        publish(timer)
+    }
+
+    private func publish(_ timer: RunningTimer) {
         PracticeToday(
             date: timer.date, loggedSeconds: timer.todayBeforeSeconds, run: timer.widgetRun,
             goalSeconds: PracticeToday.savedGoal(for: timer.date)
