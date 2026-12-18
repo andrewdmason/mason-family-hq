@@ -60,7 +60,7 @@ export async function GET(request: Request) {
         // Reading's passages done, as far back as the dashboard looks (and a day more).
         admin
           .from("tuttles_reading_results")
-          .select("done_at, correct, total")
+          .select("done_at, correct, total, ms")
           .eq("user_id", s.userId)
           .gte("done_at", new Date(Date.parse(`${today}T00:00:00Z`) - (DASHBOARD_DAYS + 2) * 86_400_000).toISOString())
           .then(({ data, error }) => {

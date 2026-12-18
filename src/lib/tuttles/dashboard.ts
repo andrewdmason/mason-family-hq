@@ -30,6 +30,8 @@ export type DashboardDay = {
   readingDone: number;
   readingAnswered: number;
   readingCorrect: number;
+  /** Time spent on those passages and their questions, READING_MAX_MS at most for each. */
+  readingMs: number;
   /** Words mastered by the end of the day, all told. */
   mastered: number;
 };
@@ -96,8 +98,16 @@ export type DashboardHouse = { coins: number; gems: number; rooms: number };
 
 export type VocabSessionDay = { day: string; answered: number; correct: number; elapsed_ms: number; finished_at: string | null };
 
-/** A Reading passage done (tuttles_reading_results): when, and its score. */
-export type ReadingResultDay = { done_at: string; correct: number; total: number };
+/** A Reading passage done (tuttles_reading_results): when, its score, and how long it took. */
+export type ReadingResultDay = { done_at: string; correct: number; total: number; ms: number };
+
+/**
+ * The most one passage counts for. Its clock runs from opening it to
+ * finishing it, whatever else happened in between, so one left open over
+ * dinner would otherwise dwarf the week. Four times the Lower Level's pace on
+ * the test; Vocab caps a question the same way (QUESTION_MAX_MS).
+ */
+export const READING_MAX_MS = 20 * 60 * 1000;
 
 /** Each of the last `n` days, oldest first: what was done in Vocab, Reading and Math, and the words mastered so far. */
 export function dashboardDays(input: {
@@ -122,11 +132,12 @@ export function dashboardDays(input: {
   const math = countDays(answers, tz);
   // A word counts as mastered from the day it was, while it still is.
   const dayOf = dayIn(tz);
-  const reading = new Map<string, { done: number; answered: number; correct: number }>();
+  const reading = new Map<string, { done: number; answered: number; correct: number; ms: number }>();
   for (const r of readings) {
     const day = dayOf(r.done_at);
-    const d = reading.get(day) ?? { done: 0, answered: 0, correct: 0 };
+    const d = reading.get(day) ?? { done: 0, answered: 0, correct: 0, ms: 0 };
     d.done += 1;
+    d.ms += Math.min(r.ms, READING_MAX_MS);
     d.answered += r.total;
     d.correct += r.correct;
     reading.set(day, d);
@@ -151,6 +162,7 @@ export function dashboardDays(input: {
       readingDone: r?.done ?? 0,
       readingAnswered: r?.answered ?? 0,
       readingCorrect: r?.correct ?? 0,
+      readingMs: r?.ms ?? 0,
       mastered: m,
     };
   });

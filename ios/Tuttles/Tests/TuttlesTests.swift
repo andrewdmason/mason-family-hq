@@ -424,13 +424,20 @@ final class ParentDashboardTests: XCTestCase {
     func testDecodesReadingDays() throws {
         let json = """
         [{"day":"2026-11-30","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":0,"mathCorrect":0,"mastered":0,
-          "readingDone":2,"readingAnswered":12,"readingCorrect":10},
+          "readingDone":2,"readingAnswered":12,"readingCorrect":10,"readingMs":540000},
          {"day":"2026-11-29","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":0,"mathCorrect":0,"mastered":0}]
         """
         let days = try JSONDecoder().decode([DashboardPayload.Day].self, from: Data(json.utf8))
         XCTAssertEqual(days.map(\.passages), [2, 0])
         XCTAssertEqual(days.first?.readingCorrect, 10)
         XCTAssertNil(days.last?.readingAnswered)
+        XCTAssertEqual(days.map(DashboardSubject.reading.ms), [540_000, nil])
+    }
+
+    /// Minutes as the top chart writes them: whole, rounded down, and never "0" for a day that was started.
+    func testMinutesInWords() {
+        XCTAssertEqual([0, 20_000, 60_000, 779_000].map(DashboardSubject.minutes), ["0", "<1", "1", "12"])
+        XCTAssertEqual([0, 45 * 60_000, 3_600_000, 3_900_000].map(DashboardSubject.total), ["0 min", "45 min", "1 hr", "1 hr 5 min"])
     }
 
     /// % right over a day and the six before it; nothing until there's an answer.
