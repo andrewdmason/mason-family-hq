@@ -37,10 +37,11 @@ const days = dashboardDays({
     { mastered_at: null, stage: 0, removed_at: null },
   ],
   readings: [
-    { done_at: "2026-11-26T17:00:00Z", correct: 6, total: 6 },
-    { done_at: "2026-11-26T18:00:00Z", correct: 4, total: 6 },
+    { done_at: "2026-11-26T17:00:00Z", correct: 6, total: 6, ms: 300_000 },
+    // Left open for three hours: counts for twenty minutes.
+    { done_at: "2026-11-26T18:00:00Z", correct: 4, total: 6, ms: 10_800_000 },
     // 3am UTC on the 26th is still the 25th in California.
-    { done_at: "2026-11-26T03:00:00Z", correct: 3, total: 5 },
+    { done_at: "2026-11-26T03:00:00Z", correct: 3, total: 5, ms: 240_000 },
   ],
 });
 assert.equal(days.length, 10);
@@ -54,6 +55,7 @@ assert.deepEqual(
 assert.equal(days[8].mathAnswered, 1);
 assert.deepEqual([t.readingDone, t.readingAnswered, t.readingCorrect], [2, 12, 10]);
 assert.deepEqual([days[8].readingDone, days[8].readingCorrect], [1, 3]);
+assert.deepEqual([t.readingMs, days[8].readingMs, days[0].readingMs], [1_500_000, 240_000, 0]);
 assert.equal(days[0].mastered, 0);
 assert.equal(days[1].mastered, 1);
 assert.equal(days[7].mastered, 2);

@@ -3,9 +3,10 @@ import SwiftUI
 
 // The Parent Dashboard: the parents' one look at how the kids are doing
 // (/tuttles/api/parent/dashboard, src/lib/tuttles/dashboard.ts). Both kids at
-// once, no picking between them (Andrew, 2026-11-30): today's Vocab minutes,
-// Reading passages and Math questions and how many were right, then the last
-// four weeks of each as charts, then the words each kid needs to work on, a
+// once, no picking between them (Andrew, 2026-11-30): first the minutes each
+// spent on Vocab and Reading on each of the last seven days (Andrew,
+// 2026-12-17), then today's Vocab minutes, Reading passages and Math questions
+// and how many were right, then the last four weeks of each as charts, then the words each kid needs to work on, a
 // line a word. Only This week sits beside it in the menu.
 
 struct DashboardPayload: Decodable {
@@ -22,6 +23,8 @@ struct DashboardPayload: Decodable {
         var readingDone: Int? = nil
         var readingAnswered: Int? = nil
         var readingCorrect: Int? = nil
+        /// Time spent on those passages. Nil from an older website.
+        var readingMs: Int? = nil
         var id: String { day }
         var date: Date { DashboardDates.date(day) }
         var vocabMinutes: Double { Double(vocabMs) / 60_000 }
@@ -177,11 +180,12 @@ struct ParentDashboardView: View {
     }
 }
 
-/// The page's sections, given the numbers: today, the charts, the words.
+/// The page's sections, given the numbers: the week's minutes, today, the charts, the words.
 struct ParentDashboardSections: View {
     let payload: DashboardPayload
 
     var body: some View {
+        DashboardMinutes(kids: payload.kids)
         DashboardToday(payload: payload)
         DashboardCharts(kids: payload.kids)
         DashboardWords(kids: payload.kids)
@@ -216,6 +220,139 @@ enum DashboardScore {
             guard total > 0 else { return nil }
             return (days[i].date, percent(window.reduce(0) { $0 + $1.right }, of: total))
         }
+    }
+}
+
+/// Vocab and Reading, where a chart tells the two apart by color: not the kids'
+/// colors, which the other charts use.
+enum DashboardSubject: String, CaseIterable, Identifiable {
+    case vocab = "Vocab", reading = "Reading"
+    var id: String { rawValue }
+
+    /// Nil when an older website doesn't send it.
+    func ms(_ day: DashboardPayload.Day) -> Int? {
+        switch self {
+        case .vocab: day.vocabMs
+        case .reading: day.readingMs
+        }
+    }
+
+    /// Picked to tell apart when color-blind, and to stand out from the page, light and dark.
+    func color(_ scheme: ColorScheme) -> Color {
+        switch (self, scheme) {
+        case (.vocab, .dark): Color(red: 0x7D / 255, green: 0x7A / 255, blue: 0xFF / 255)
+        case (.vocab, _): Color(red: 0x58 / 255, green: 0x56 / 255, blue: 0xD6 / 255)
+        case (.reading, .dark): Color(red: 0x1F / 255, green: 0xA3 / 255, blue: 0xB8 / 255)
+        case (.reading, _): Color(red: 0x1A / 255, green: 0x93 / 255, blue: 0xA8 / 255)
+        }
+    }
+
+    /// Whole minutes, as the Today table counts them: "12", "0", and "<1" for a start that didn't come to one.
+    static func minutes(_ ms: Int) -> String {
+        ms > 0 && ms < 60_000 ? "<1" : "\(ms / 60_000)"
+    }
+
+    /// A week's worth: "45 min", "1 hr 5 min".
+    static func total(_ ms: Int) -> String {
+        let minutes = ms / 60_000
+        guard minutes >= 60 else { return "\(self.minutes(ms)) min" }
+        return minutes % 60 == 0 ? "\(minutes / 60) hr" : "\(minutes / 60) hr \(minutes % 60) min"
+    }
+}
+
+/// The top of the page: how long each kid spent on Vocab and on Reading on each
+/// of the last seven days. A chart a kid, to the same scale, the minutes
+/// written over every bar so there's no axis to read them off.
+private struct DashboardMinutes: View {
+    let kids: [DashboardPayload.Kid]
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Section {
+            #if os(macOS)
+            HStack(alignment: .top, spacing: 28) { ForEach(kids) { chart($0) } }
+                .padding(.vertical, 6)
+            #else
+            ForEach(kids) { chart($0).padding(.vertical, 6) }
+            #endif
+        } header: {
+            Text("Minutes a day, last 7 days")
+        } footer: {
+            Text("Reading counts once a passage is finished, 20 minutes at most for each.")
+        }
+    }
+
+    private func week(_ kid: DashboardPayload.Kid) -> [DashboardPayload.Day] { Array(kid.days.suffix(7)) }
+
+    /// The top of every kid's chart, so a bar as tall means as long; some room over the tallest for its number.
+    private var top: Double {
+        let most = kids.flatMap(week).flatMap { day in DashboardSubject.allCases.compactMap { $0.ms(day) } }.max() ?? 0
+        return max(10, Double(most) / 60_000) * 1.15
+    }
+
+    private func chart(_ kid: DashboardPayload.Kid) -> some View {
+        let days = week(kid)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(kid.name).font(.headline)
+            // Which color is which, with the seven days' total of each.
+            HStack(spacing: 16) {
+                ForEach(DashboardSubject.allCases) { subject in
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 2).fill(subject.color(scheme)).frame(width: 10, height: 10)
+                        Text(subject.rawValue).fontWeight(.medium)
+                        let spent = days.compactMap(subject.ms)
+                        if !spent.isEmpty {
+                            Text(DashboardSubject.total(spent.reduce(0, +))).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .font(.footnote.monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.bottom, 6)
+            Chart {
+                ForEach(days) { day in
+                    ForEach(DashboardSubject.allCases) { subject in
+                        if let ms = subject.ms(day) {
+                            BarMark(x: .value("Day", day.day), y: .value("Minutes", Double(ms) / 60_000))
+                                .position(by: .value("Subject", subject.rawValue), axis: .horizontal, span: .ratio(0.8))
+                                .foregroundStyle(subject.color(scheme))
+                                .clipShape(.rect(topLeadingRadius: 4, topTrailingRadius: 4))
+                                .annotation(position: .top, spacing: 2) {
+                                    Text(DashboardSubject.minutes(ms))
+                                        .font(.caption.weight(ms > 0 ? .semibold : .regular).monospacedDigit())
+                                        .foregroundStyle(ms > 0 ? Color.primary : Color.secondary)
+                                        .fixedSize()
+                                }
+                                .accessibilityLabel("\(day.date.formatted(.dateTime.weekday(.wide))), \(subject.rawValue)")
+                                .accessibilityValue("\(DashboardSubject.minutes(ms)) minutes")
+                        }
+                    }
+                }
+            }
+            .chartXScale(domain: days.map(\.day))
+            .chartYScale(domain: 0...top)
+            .chartYAxis {
+                AxisMarks(values: [0]) { _ in AxisGridLine() }
+            }
+            .chartXAxis {
+                AxisMarks { value in
+                    AxisValueLabel {
+                        if let day = value.as(String.self) {
+                            let today = day == days.last?.day
+                            Text(today ? "Today" : DashboardDates.date(day).formatted(.dateTime.weekday(.abbreviated)))
+                                .font(.caption.weight(today ? .semibold : .regular))
+                                .foregroundStyle(today ? Color.primary : Color.secondary)
+                        }
+                    }
+                }
+            }
+            .chartLegend(.hidden)
+            .frame(height: 140)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -307,8 +444,8 @@ private struct DashboardToday: View {
     }
 }
 
-/// The last four weeks of each, both kids on every chart: how much a day, and
-/// how much of it was right.
+/// The last four weeks of each, both kids on every chart: how much a day (Vocab's
+/// minutes are at the top of the page instead), and how much of it was right.
 private struct DashboardCharts: View {
     let kids: [DashboardPayload.Kid]
 
@@ -321,7 +458,6 @@ private struct DashboardCharts: View {
 
     var body: some View {
         Section {
-            amount("Minutes a day", goal: 10) { $0.vocabMinutes }
             accuracy { ($0.vocabCorrect, $0.vocabAnswered) }
             mastered
         } header: {
@@ -518,7 +654,8 @@ enum DemoDashboard {
                 let questions = passages * (level == "lower" ? 5 : 6)
                 return .init(day: day, vocabMs: ms, vocabAnswered: ms / 20_000, vocabCorrect: ms / 26_000, vocabDone: ms >= 600_000,
                              mathAnswered: math, mathCorrect: math * (2 + (i + seed) % 3) / 5, mastered: mastered,
-                             readingDone: passages, readingAnswered: questions, readingCorrect: max(0, questions - (i + seed) % 4))
+                             readingDone: passages, readingAnswered: questions, readingCorrect: max(0, questions - (i + seed) % 4),
+                             readingMs: passages * (250 + (i * 37 + seed * 20) % 120) * 1000)
             }
             let weeks: [DashboardPayload.Week] = stride(from: 0, to: 28, by: 7).map { at in
                 let slice = days[at..<at + 7]
