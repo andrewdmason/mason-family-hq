@@ -696,7 +696,14 @@ URL scheme `io.mason.calendar`; the scheme is `Calendar` and the module
   repeating event asks: this one only, or all of them. A change to the rule
   is always to all; "Doesn't repeat" keeps this one and removes the rest.
   Who's going, the RSVP and drives are always the one occurrence's, and so is
-  a move to another calendar. Deleting asks the same question. On the website
+  a move to another calendar.
+- An invite someone outside the family sent is theirs: a parent whose calendar
+  it's on taps their own face to decline it (that one occurrence) or accept it
+  again (`CardDraft.inviteGoing`, `Board.answersInvite`), and it can't move to
+  another calendar, which would decline it and leave the guests with a copy
+  (`CalendarRules.isOutsideInvite`; the website refuses it too). Deleting one
+  says that it declines.
+- Deleting a repeating event asks the same question. On the website
   the series is changed on Google and its rows mirrored again
   (`mirrorSeries` in `src/lib/calendar/mutations.ts`), each occurrence
   keeping its row so going and drives survive.

@@ -746,6 +746,8 @@ final class CalendarStore {
             draft.holderGoing = !(event.teamsnapRsvp == .notGoing || event.ownerNotGoing)
         } else if board.hasOwnerGoing(event) {
             draft.holderGoing = !event.ownerNotGoing
+        } else if board.answersInvite(event) {
+            draft.inviteGoing = !CalendarRules.ownerDeclined(event)
         }
         return draft
     }
@@ -850,6 +852,9 @@ final class CalendarStore {
         let answersTeamsnap = now.rsvp != nil
         let rsvpChanged = answersTeamsnap && was.rsvp != now.rsvp
         let holderGoingChanged = !answersTeamsnap && was.holderGoing != now.holderGoing
+        // Their own answer to someone else's invite, sent as "going" is.
+        let holder = was.event.memberEmail
+        let holderAnswer = !moved && was.inviteGoing != now.inviteGoing ? now.inviteGoing : nil
         let (guestsAdded, guestsRemoved) = now.guestChanges(from: was)
         let guestsChanged = !guestsAdded.isEmpty || !guestsRemoved.isEmpty
 
@@ -937,13 +942,14 @@ final class CalendarStore {
         // own answer to it, as the website sends it: shown now on every copy,
         // or their copy would keep them going.
         let answering = moved ? [] : goingChanges.filter { isOutsideInviteGuest($0, of: row) }
-        let answersBefore = answering.isEmpty ? [:] : Dictionary(
+        let answersBefore = answering.isEmpty && holderAnswer == nil ? [:] : Dictionary(
             snapshot.events.filter { CalendarRules.hideTarget($0) == CalendarRules.hideTarget(row) }.map { ($0.id, $0.guests) },
             uniquingKeysWith: { a, _ in a }
         )
         for member in answering {
             setGuestAnswer(member, now.going.contains(member) ? .accepted : .declined, on: row)
         }
+        if let holderAnswer { setGuestAnswer(holder, holderAnswer ? .accepted : .declined, on: row) }
         let putInviteAnswerBack: (String) -> Void = { member in
             self.batch {
                 for (rid, guests) in answersBefore {
@@ -1058,6 +1064,14 @@ final class CalendarStore {
                 } else if let warning = reply?.warning {
                     report(warning)
                 }
+            }
+            if let holderAnswer {
+                let reply = await self.part(sent, "The answer to “\(title)” wasn't sent", report) {
+                    putInviteAnswerBack(holder)
+                } _: {
+                    try await CalendarAPI.post("going", ["id": sid, "memberEmail": holder, "going": holderAnswer])
+                }
+                if let warning = reply?.warning { report(warning) }
             }
             if rsvpChanged, let answer = now.rsvp {
                 await self.part(sent, "The RSVP for “\(title)” wasn't sent", report, revert: putAnswerBack) {

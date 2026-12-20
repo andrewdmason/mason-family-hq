@@ -44,6 +44,7 @@ import {
 import { allDayInstant, isHomeLocation } from "@/lib/calendar/calendar-utils";
 import { normalizeCaregiver } from "@/lib/calendar/caregivers";
 import { answerInvite } from "@/lib/calendar/invites";
+import { isOutsideInvite, nameFromEmail } from "@/lib/calendar/guest-list";
 import type { GoogleAttendee } from "@/lib/calendar/types";
 import {
   fillDutyDefaults,
@@ -868,7 +869,7 @@ async function keepPreviousOwnerGoing(
  * calendars, now as guests), and the original is deleted — which also clears
  * every guest's old copy. The app row is repointed in place so its id (and the
  * going/duty state hanging off it) survives. App-only manual events just change
- * owner. */
+ * owner. An invite someone outside the family sent can't move. */
 export async function changeCalendarEventOwner(
   eventId: string,
   newOwnerEmail: string,
@@ -946,6 +947,23 @@ export async function changeCalendarEventOwner(
   // owner, and anyone toggled "going", minus the new owner (they're the
   // organizer now).
   const current = await getGoogleEvent(fromCred, src.googleCalendarId, oldGoogleId);
+
+  // Someone else's invite stays where it was sent: the copy would be ours
+  // with their guests on it, and deleting the original declines theirs.
+  const organizer = current?.organizer?.email ?? (ev.organizer_email as string | null);
+  const familyEmails = new Set([...family.keys()].map((e) => e.toLowerCase()));
+  if (
+    isOutsideInvite(
+      { source_type: "google", organizer_email: organizer },
+      current?.attendees?.length ?? 0,
+      familyEmails,
+    )
+  ) {
+    return {
+      error: `It's ${nameFromEmail(organizer!)}'s invite, so it can't move to another calendar. Mark ${ownerName} as going instead.`,
+    };
+  }
+
   const byEmail = new Map<string, { email: string; responseStatus?: string }>();
   for (const a of current?.attendees ?? []) {
     if (a.email) {

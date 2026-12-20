@@ -551,6 +551,7 @@ struct EventCardMac: View {
     private var deleteNote: String {
         guard let event = item?.event else { return "" }
         let google = event.sourceType == .google
+        if let declines = store.board.deletingDeclines(event) { return declines }
         if CalendarRules.repeats(event) {
             return google ? "It repeats. Delete All takes the whole series off Google Calendar, past ones too." : "It repeats. Delete All takes the whole series, past ones too."
         }
@@ -622,7 +623,7 @@ struct EventCardMac: View {
                 }
                 .font(.system(size: 20, weight: .semibold, design: .serif))
                 .foregroundStyle(Color.primary)
-                .opacity(draft.holderGoing ? 1 : 0.5)
+                .opacity(draft.inviteGoing ?? draft.holderGoing ? 1 : 0.5)
                 if item?.conflict == true {
                     HStack(spacing: 6) {
                         ConflictMark()
@@ -990,6 +991,16 @@ struct EventCardMac: View {
         item.flatMap { CalendarRules.outsideOrganizer($0.event, family: store.board.family)?.email }
     }
 
+    /// Under the faces once whoever's calendar it's on is taken off someone
+    /// else's invite: what saving does.
+    private var declining: String? {
+        guard draft.inviteGoing == false, let event = item?.event, let holder else { return nil }
+        if CalendarRules.ownerDeclined(event) { return "\(holder.firstName) declined this invite." }
+        let from = CalendarRules.outsideOrganizer(event, family: store.board.family).map { "\($0.firstName)'s" } ?? "the"
+        let which = CalendarRules.repeats(event) ? ", for this one only" : ""
+        return "Declines \(from) invite for \(holder.firstName)\(which)."
+    }
+
     /// On someone else's event, the people already invited: only its
     /// organizer can take them off.
     private var lockedGuests: Set<String> {
@@ -1006,6 +1017,8 @@ struct EventCardMac: View {
     private func canHold(_ member: Member) -> Bool {
         guard editable, member.email != draft.event.memberEmail else { return false }
         guard let event = item?.event else { return true }
+        // Someone else's invite stays where it was sent.
+        guard !CalendarRules.isOutsideInvite(event, family: store.board.family) else { return false }
         return event.sourceType == .manual || member.primaryCalendarID != nil
     }
 
@@ -1050,6 +1063,10 @@ struct EventCardMac: View {
                             Text("\(holder.firstName) isn't going, so it's off everyone's calendar.")
                                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
+                        if let declining {
+                            Text(declining)
+                                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                         if let note {
                             Text(note)
                                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -1077,7 +1094,7 @@ struct EventCardMac: View {
     private func face(_ member: Member) -> some View {
         let holds = member.email == draft.event.memberEmail
         // With the kid whose event it is not going, nobody is.
-        let going = holds ? draft.holderGoing : draft.holderGoing && draft.going.contains(member.email)
+        let going = holds ? draft.inviteGoing ?? draft.holderGoing : draft.holderGoing && draft.going.contains(member.email)
         Button {
             note = nil
             if holds {
@@ -1112,6 +1129,8 @@ struct EventCardMac: View {
             draft.holderGoing.toggle()
         } else if holderCanSitOut {
             draft.holderGoing.toggle()
+        } else if let going = draft.inviteGoing {
+            draft.inviteGoing = !going
         } else if store.board.members.contains(where: canHold) {
             note = "It's on \(holder.firstName)'s calendar, so \(holder.firstName) counts as going. To take \(holder.firstName) off it, right-click someone else's face and move it to theirs."
         } else {

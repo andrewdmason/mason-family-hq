@@ -637,6 +637,14 @@ enum CalendarRules {
             ?? GoogleGuest(email: organizer, responseStatus: "accepted", displayName: nil)
     }
 
+    /// Whether it's an invite someone outside the family sent, with a guest
+    /// list. It can't move to another family calendar: a move makes a copy
+    /// and deletes the original, which Google takes as declining it. The
+    /// website's isOutsideInvite.
+    static func isOutsideInvite(_ event: CalEvent, family: Set<String>) -> Bool {
+        event.sourceType == .google && !(event.guests ?? []).isEmpty && outsideOrganizer(event, family: family) != nil
+    }
+
     /// The people on the event's Google guest list who aren't family (nor a
     /// room), as Google has them in order. On an invite someone outside the
     /// family sent, its organizer comes first; on the family's own events the

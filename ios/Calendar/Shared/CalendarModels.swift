@@ -553,6 +553,10 @@ struct CardDraft: Hashable, Sendable {
     var going: [String] = []
     /// Whether the one whose calendar it's on is going (only a kid can not be).
     var holderGoing = true
+    /// On an invite someone outside the family sent to a parent: whether
+    /// they're going, which is their own answer to it (a no declines that
+    /// one occurrence). Nil on every other event.
+    var inviteGoing: Bool?
     /// The TeamSnap answer, on a TeamSnap event.
     var rsvp: TeamsnapRsvp?
     var duties: [DutyKind: DutyState] = [:]
@@ -588,6 +592,7 @@ struct CardDraft: Hashable, Sendable {
         }
         if repeats != base.repeats { out.repeats = repeats }
         if holderGoing != base.holderGoing { out.holderGoing = holderGoing }
+        if inviteGoing != base.inviteGoing { out.inviteGoing = inviteGoing }
         if rsvp != base.rsvp { out.rsvp = rsvp }
         for member in Set(going).symmetricDifference(base.going) {
             out.going.removeAll { $0 == member }

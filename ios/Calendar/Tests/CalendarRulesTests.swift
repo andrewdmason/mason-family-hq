@@ -611,6 +611,37 @@ private func event(
         #expect(!board.canHold(jenny, event(4) { $0.sourceType = .teamsnap }))
     }
 
+    /// Moving someone else's invite would copy it, with their guests on it,
+    /// and decline the original.
+    @Test func someoneElsesInviteStaysWhereItWasSent() {
+        var board = Board()
+        let andrew = Member(email: "andrew@x.io", name: "Andrew", role: .owner, color: "#2563eb", primaryCalendarID: "andrew")
+        let jenny = Member(email: "jenny@x.io", name: "Jenny", role: .parent, color: "#db2777", primaryCalendarID: "jenny")
+        board.members = [andrew, jenny]
+        func lunch(_ organizer: String?, guests: [GoogleGuest]) -> CalEvent {
+            event(1, "andrew@x.io") {
+                $0.sourceType = .google
+                $0.organizerEmail = organizer
+                $0.guests = guests
+            }
+        }
+        let guests = ["vera@tabletop.com", "andrew@x.io"].map { GoogleGuest(email: $0, responseStatus: "accepted") }
+        let veras = lunch("vera@tabletop.com", guests: guests)
+        #expect(!board.canHold(jenny, veras))
+        #expect(board.answersInvite(veras))
+        #expect(board.deletingDeclines(veras) == "It's Vera's invite, so deleting it declines it for Andrew.")
+        var weekly = veras
+        weekly.recurringEventID = "series"
+        #expect(board.deletingDeclines(weekly)?.hasSuffix("Deleting them all declines every one.") == true)
+        // The family's own event, outside guests and all, moves as before.
+        let ours = lunch("andrew@x.io", guests: guests)
+        #expect(board.canHold(jenny, ours))
+        #expect(!board.answersInvite(ours))
+        #expect(board.deletingDeclines(ours) == nil)
+        // Added from a link, with no guest list: nobody's invite.
+        #expect(board.canHold(jenny, lunch("vera@tabletop.com", guests: [])))
+    }
+
     @Test func hiddenEventsStayOutUnlessAskedFor() {
         let board = Board.build(snapshot([event(1) { $0.ownerNotGoing = true }, event(2)]), in: pacific)
         #expect(board.events(on: day, showHidden: false).map(\.id) == [id(2)])

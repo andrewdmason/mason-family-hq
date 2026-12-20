@@ -241,9 +241,31 @@ struct Board: Sendable {
 
     /// Whether the event can move to `member`'s calendar: an event that can
     /// be edited, and for a Google one a member with a Google calendar set up.
+    /// Never someone else's invite.
     func canHold(_ member: Member, _ event: CalEvent) -> Bool {
-        guard isEditable(event), member.email != event.memberEmail else { return false }
+        guard isEditable(event), member.email != event.memberEmail,
+              !CalendarRules.isOutsideInvite(event, family: family) else { return false }
         return event.sourceType == .manual || member.primaryCalendarID != nil
+    }
+
+    /// Whether going or not, for whoever's calendar it's on, is their answer
+    /// to an invite from outside the family: a parent on its guest list. (A
+    /// kid sits out any event of theirs: `hasOwnerGoing`.)
+    func answersInvite(_ event: CalEvent) -> Bool {
+        CalendarRules.isOutsideInvite(event, family: family)
+            && CalendarRules.guestAnswer(event.memberEmail, in: event) != nil
+            && member(event.memberEmail).map { $0.role != .kid } == true
+    }
+
+    /// What deleting it does when it's someone else's invite ("It's Vera's
+    /// invite, so deleting it declines it for Andrew."); nil when it isn't.
+    func deletingDeclines(_ event: CalEvent) -> String? {
+        guard CalendarRules.isOutsideInvite(event, family: family),
+              CalendarRules.guestAnswer(event.memberEmail, in: event) != nil,
+              let organizer = CalendarRules.outsideOrganizer(event, family: family) else { return nil }
+        let holder = member(event.memberEmail)?.firstName ?? event.memberEmail
+        let declines = "It's \(organizer.firstName)'s invite, so deleting it declines it for \(holder)."
+        return CalendarRules.repeats(event) ? "\(declines) Deleting them all declines every one." : declines
     }
 
     /// Whether TeamSnap takes an RSVP for it: a TeamSnap event.
