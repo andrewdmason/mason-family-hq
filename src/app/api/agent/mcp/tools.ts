@@ -305,7 +305,7 @@ export function buildCalendarMcpServer(opts: {
     {
       title: "Delete an event",
       description:
-        "Delete an event, including from the Google calendar it lives on. TeamSnap and school-feed events can't be deleted (they would come back on the next sync): if a kid is skipping one, use set_kid_attendance instead. Never delete drive blocks.",
+        "Delete an event, including from the Google calendar it lives on. TeamSnap and school-feed events can't be deleted (they would come back on the next sync): if a kid is skipping one, use set_kid_attendance instead. Deleting an invite someone outside the family sent declines it. Never delete drive blocks.",
       inputSchema: { id: eventId },
       annotations: {
         readOnlyHint: false,

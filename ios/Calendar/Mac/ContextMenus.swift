@@ -247,6 +247,11 @@ struct EventMenu: View {
             Toggle("\(holder.firstName) Is Going", isOn: Binding(get: { draft.holderGoing }, set: { on in
                 change(opened) { $0.holderGoing = on }
             }))
+        } else if let going = draft.inviteGoing, let holder {
+            // Someone else's invite: their answer to it, for this one only.
+            Toggle(holder.email == model.me ? "I'm Going" : "\(holder.firstName) Is Going", isOn: Binding(get: { going }, set: { on in
+                change(opened) { $0.inviteGoing = on }
+            }))
         }
         if let me = goingAlong(opened, draft) {
             Toggle("I'm Going", isOn: Binding(get: { draft.going.contains(me) }, set: { on in
@@ -263,7 +268,7 @@ struct EventMenu: View {
         let board = store.board
         let event = opened.event
         return board.hasRsvp(event) || (board.hasOwnerGoing(event) && board.member(event.memberEmail) != nil)
-            || goingAlong(opened, store.cardDraft(for: opened)) != nil
+            || board.answersInvite(event) || goingAlong(opened, store.cardDraft(for: opened)) != nil
     }
 
     /// The signed-in member, when they can say they're going along. As the

@@ -144,6 +144,49 @@ private func untilBuilt(_ store: CalendarStore) async {
         #expect(!store.cardDraft(for: shown).going.contains(DemoCalendar.andrew))
     }
 
+    /// A week of someone else's repeating invite on Andrew's own calendar:
+    /// taking himself off declines that week, and no other, and leaves it on
+    /// his calendar to say yes to again.
+    @Test func takingYourselfOffYourOwnInviteDeclinesThatWeekOnly() async throws {
+        var snapshot = DemoCalendar.make()
+        let start = Day.today().at(minutes: 12 * 60)
+        let weeks = (0..<3).map { week in
+            CalEvent(
+                memberEmail: DemoCalendar.andrew, title: "Team lunch", start: start.addingTimeInterval(Double(week) * 7 * 86_400),
+                end: start.addingTimeInterval(Double(week) * 7 * 86_400 + 3600),
+                sourceType: .google, externalID: "google:lunch_\(week)", organizerEmail: "vera@else.io", recurringEventID: "lunch",
+                guests: [
+                    GoogleGuest(email: "vera@else.io", responseStatus: "accepted"),
+                    GoogleGuest(email: DemoCalendar.andrew, responseStatus: "accepted"),
+                ]
+            )
+        }
+        snapshot.events += weeks
+        let store = CalendarStore(demo: snapshot)
+        func answers() -> [String?] {
+            weeks.map { week in
+                store.snapshot.events.first { $0.id == week.id }.flatMap { CalendarRules.guestAnswer(DemoCalendar.andrew, in: $0) }
+            }
+        }
+        let item = try #require(store.board.item(weeks[1].id))
+        let before = store.cardDraft(for: item)
+        #expect(before.inviteGoing == true)
+        var after = before
+        after.inviteGoing = false
+        store.save(CardSave(event: item.event, before: before, after: after)) { Issue.record("reported \($0)") }
+        #expect(answers() == ["accepted", "declined", "accepted"])
+
+        await untilBuilt(store)
+        let declined = try #require(store.board.item(weeks[1].id))
+        #expect(declined.event.memberEmail == DemoCalendar.andrew)
+        let off = store.cardDraft(for: declined)
+        #expect(off.inviteGoing == false)
+        var on = off
+        on.inviteGoing = true
+        store.save(CardSave(event: declined.event, before: off, after: on)) { Issue.record("reported \($0)") }
+        #expect(answers() == ["accepted", "accepted", "accepted"])
+    }
+
     @Test func aDeleteGoesAtOnce() async {
         let store = demoStore()
         let item = plainEvent(store)

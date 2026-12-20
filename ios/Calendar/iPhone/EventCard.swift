@@ -447,7 +447,7 @@ struct EventCard: View {
                     }
                 }
                 .font(.system(.title2, design: .serif).weight(.semibold))
-                .opacity(draft.holderGoing ? 1 : 0.5)
+                .opacity(draft.inviteGoing ?? draft.holderGoing ? 1 : 0.5)
                 if item?.conflict == true {
                     HStack(spacing: 6) {
                         ConflictMark()
@@ -802,6 +802,16 @@ struct EventCard: View {
         item.flatMap { CalendarRules.outsideOrganizer($0.event, family: store.board.family)?.email }
     }
 
+    /// Under the faces once whoever's calendar it's on is taken off someone
+    /// else's invite: what saving does.
+    private var declining: String? {
+        guard draft.inviteGoing == false, let event = item?.event, let holder else { return nil }
+        if CalendarRules.ownerDeclined(event) { return "\(holder.firstName) declined this invite." }
+        let from = CalendarRules.outsideOrganizer(event, family: store.board.family).map { "\($0.firstName)'s" } ?? "the"
+        let which = CalendarRules.repeats(event) ? ", for this one only" : ""
+        return "Declines \(from) invite for \(holder.firstName)\(which)."
+    }
+
     /// On someone else's event, the people already invited: only its
     /// organizer can take them off.
     private var lockedGuests: Set<String> {
@@ -820,6 +830,8 @@ struct EventCard: View {
     private func canHold(_ member: Member) -> Bool {
         guard editable, member.email != draft.event.memberEmail else { return false }
         guard let event = item?.event else { return true }
+        // Someone else's invite stays where it was sent.
+        guard !CalendarRules.isOutsideInvite(event, family: store.board.family) else { return false }
         return event.sourceType == .manual || member.primaryCalendarID != nil
     }
 
@@ -871,6 +883,10 @@ struct EventCard: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
+                        if let declining {
+                            Text(declining)
+                                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                         if let note {
                             Text(note)
                                 .font(.footnote)
@@ -899,7 +915,7 @@ struct EventCard: View {
     private func face(_ member: Member) -> some View {
         let holds = member.email == draft.event.memberEmail
         // With the kid whose event it is not going, nobody is.
-        let going = holds ? draft.holderGoing : draft.holderGoing && draft.going.contains(member.email)
+        let going = holds ? draft.inviteGoing ?? draft.holderGoing : draft.holderGoing && draft.going.contains(member.email)
         let button = Button {
             note = nil
             if holds {
@@ -943,6 +959,8 @@ struct EventCard: View {
             draft.holderGoing.toggle()
         } else if holderCanSitOut {
             draft.holderGoing.toggle()
+        } else if let going = draft.inviteGoing {
+            draft.inviteGoing = !going
         } else if store.board.members.contains(where: canHold) {
             note = "It's on \(holder.firstName)'s calendar, so \(holder.firstName) counts as going. To take \(holder.firstName) off it, hold someone else's face and move it to theirs."
         } else {
@@ -1175,6 +1193,7 @@ struct EventCard: View {
     }
 
     private func deleteNote(_ event: CalEvent) -> String {
+        if let declines = store.board.deletingDeclines(event) { return declines }
         if CalendarRules.repeats(event) {
             return "This is a repeating event. Deleting all of them takes the whole series off Google Calendar, past ones too."
         }

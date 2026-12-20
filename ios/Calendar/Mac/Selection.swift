@@ -286,6 +286,12 @@ private struct ConfirmSelectionDelete: ViewModifier {
         } else {
             lines.append("Edit ▸ Undo puts \(items.count == 1 ? "it" : "them") back.")
         }
+        let declines = items.compactMap { model.store.board.deletingDeclines($0.event) }
+        if items.count == 1, let one = declines.first {
+            lines = [one]
+        } else if !declines.isEmpty {
+            lines.append("\(declines.count == 1 ? "One is someone else's invite" : "\(declines.count) are other people's invites"): deleting declines.")
+        }
         if skipped > 0 {
             lines.append("\(skipped) picked out can't be deleted here (TeamSnap's, a school's or a feed's) and stay\(skipped == 1 ? "s" : "").")
         }

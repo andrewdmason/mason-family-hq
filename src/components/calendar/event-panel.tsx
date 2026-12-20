@@ -42,6 +42,7 @@ import {
   toDateKey,
   utcDateKey,
 } from "@/lib/calendar/calendar-utils";
+import { isOutsideInvite } from "@/lib/calendar/guest-list";
 import { isPlace, joinName, placeText } from "@/lib/calendar/place";
 import { describeRRule } from "@/lib/calendar/recurrence";
 import { CAREGIVERS, CAREGIVER_COLOR } from "@/lib/calendar/caregivers";
@@ -250,6 +251,16 @@ export function EventPanelContent({
     event.calendar_source_id
       ? event
       : null;
+
+  // An invite someone outside the family sent stays on the calendar it was
+  // sent to (changeCalendarEventOwner refuses it).
+  const outsideInvite =
+    !!googleEvent &&
+    isOutsideInvite(
+      googleEvent,
+      googleEvent.google_attendees?.length ?? 0,
+      new Set(members.map((m) => m.email.toLowerCase())),
+    );
 
   const reportOverlay = useNestedOverlayReporter();
   const [initial] = useState(() => seedValues(mode, members, googleSources));
@@ -554,9 +565,10 @@ export function EventPanelContent({
                               </SelectItem>
                             )}
                             {members.map((m) => {
+                              const here = m.email === googleEvent.member_email;
                               const receivable =
-                                !!m.primary_calendar_id ||
-                                m.email === googleEvent.member_email;
+                                here ||
+                                (!outsideInvite && !!m.primary_calendar_id);
                               return (
                                 <SelectItem
                                   key={m.email}
@@ -564,12 +576,20 @@ export function EventPanelContent({
                                   disabled={!receivable}
                                 >
                                   {m.name ?? m.email}
-                                  {receivable ? "" : " (no Google calendar)"}
+                                  {receivable || outsideInvite
+                                    ? ""
+                                    : " (no Google calendar)"}
                                 </SelectItem>
                               );
                             })}
                           </SelectContent>
                         </Select>
+                        {outsideInvite && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Someone else&rsquo;s invite, so it can&rsquo;t move
+                            to another calendar. Deleting it declines it.
+                          </p>
+                        )}
                         {ownerChanged && (
                           <p className="mt-1 text-xs text-muted-foreground">
                             Saving moves this event to{" "}

@@ -63,6 +63,23 @@ export function canInviteTo(
   return event.source_type === "google" && event.guests_can_invite !== false;
 }
 
+/**
+ * Whether an event is an invite someone outside the family sent. It's theirs:
+ * it can't move to another family calendar, because a move makes a copy and
+ * deletes the original, which Google takes as declining it and which leaves
+ * their other guests with two. One with no guests (added from a file or a
+ * link) isn't an invite. `guests` is how many are on its guest list.
+ */
+export function isOutsideInvite(
+  event: { source_type: string; organizer_email: string | null },
+  guests: number,
+  familyEmails: Set<string>,
+): boolean {
+  if (event.source_type !== "google" || guests === 0) return false;
+  const organizer = event.organizer_email?.toLowerCase();
+  return !!organizer && !isCalendarAddress(organizer) && !familyOrganized(event, familyEmails);
+}
+
 /** "Vera" from "vera@tabletoplibrary.com": an organizer named in a message. */
 export function nameFromEmail(email: string): string {
   const local = email.split("@")[0] ?? email;

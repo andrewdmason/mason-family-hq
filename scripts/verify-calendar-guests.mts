@@ -10,7 +10,7 @@
  */
 
 import assert from "node:assert/strict";
-import { canInviteTo, familyOrganized, isCalendarAddress, isEmail, mergeGuests, nameFromEmail } from "@/lib/calendar/guest-list";
+import { canInviteTo, familyOrganized, isCalendarAddress, isEmail, isOutsideInvite, mergeGuests, nameFromEmail } from "@/lib/calendar/guest-list";
 
 // Addresses.
 assert.equal(isEmail("grandma@example.com"), true);
@@ -41,6 +41,15 @@ assert.equal(canInviteTo({ ...work, guests_can_invite: true }, family), true);
 assert.equal(canInviteTo({ ...work, guests_can_invite: false }, family), false);
 assert.equal(canInviteTo({ source_type: "google", organizer_email: "jenny@mason.io", guests_can_invite: false }, family), true);
 assert.equal(canInviteTo({ source_type: "manual", organizer_email: null }, family), false);
+
+// Someone else's invite can't move to another family calendar: moving makes a
+// copy and deletes the original, which declines it.
+assert.equal(isOutsideInvite(work, 4, family), true);
+assert.equal(isOutsideInvite(work, 0, family), false); // added from a link: nobody's invite
+assert.equal(isOutsideInvite({ ...work, organizer_email: "Jenny@mason.io" }, 4, family), false);
+assert.equal(isOutsideInvite({ ...work, organizer_email: null }, 4, family), false);
+assert.equal(isOutsideInvite({ ...work, organizer_email: "x@group.calendar.google.com" }, 4, family), false);
+assert.equal(isOutsideInvite({ ...work, source_type: "manual" }, 4, family), false);
 assert.equal(nameFromEmail("vera@tabletoplibrary.com"), "Vera");
 assert.equal(nameFromEmail("jo_lee@y.com"), "Jo");
 
