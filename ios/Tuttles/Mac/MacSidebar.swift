@@ -13,7 +13,7 @@ struct MacSidebar: View {
 
     /// A row that can be the one open.
     private enum Item: Hashable {
-        case dashboard, week, classes, study, vocab, reading, formulas, times, math, house, myVocab, myReading, myFormulas, myTimes, myMath, myHouse
+        case dashboard, week, today, classes, study, vocab, reading, formulas, times, math, house, myVocab, myReading, myFormulas, myTimes, myMath, myHouse
         case thread(UUID)
     }
 
@@ -22,6 +22,7 @@ struct MacSidebar: View {
             switch current {
             case .dashboard: .dashboard
             case .week: .week
+            case .today: .today
             case .classes, .classPage: .classes
             case .study, .studySet: .study
             case .vocab, .vocabList, .vocabProgress: .vocab
@@ -43,6 +44,7 @@ struct MacSidebar: View {
             switch item {
             case .dashboard: open(.dashboard)
             case .week: open(.week)
+            case .today: open(.today)
             case .classes: open(.classes)
             case .study: open(.study)
             case .vocab: open(.vocab)
@@ -70,6 +72,7 @@ struct MacSidebar: View {
                     place("Dashboard", "chart.bar.xaxis").tag(Item.dashboard)
                     place("This week", "calendar").tag(Item.week)
                 } else {
+                    place("Today", "checkmark.circle").tag(Item.today)
                     place("Classes", "books.vertical").tag(Item.classes)
                     place("Study", "checklist").tag(Item.study)
                     place("Vocab", "character.book.closed").tag(Item.vocab)

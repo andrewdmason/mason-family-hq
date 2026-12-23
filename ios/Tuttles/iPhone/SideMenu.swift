@@ -46,6 +46,7 @@ struct SideMenu: View {
                     place("Dashboard", systemImage: "chart.bar.xaxis", .dashboard)
                     place("This week", systemImage: "calendar", .week)
                 } else {
+                    place("Today", systemImage: "checkmark.circle", .today)
                     place("Classes", systemImage: "books.vertical", .classes)
                     place("Study", systemImage: "checklist", .study)
                     place("Vocab", systemImage: "character.book.closed", .vocab)

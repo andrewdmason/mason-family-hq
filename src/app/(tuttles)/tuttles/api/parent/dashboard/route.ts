@@ -4,6 +4,7 @@ import { DASHBOARD_DAYS, dashboardDays, dashboardHouse, dashboardMath, dashboard
 import { loadHouses } from "@/lib/tuttles/house-db";
 import { loadAnswers, loadRuns } from "@/lib/tuttles/math-db";
 import { firstName, summarize } from "@/lib/tuttles/math";
+import { loadStudyDays } from "@/lib/tuttles/study-plan-db";
 import { dashboardTimes } from "@/lib/tuttles/times";
 import { NO_STORE, vocabCaller } from "@/lib/tuttles/vocab";
 import { allParts, wordsFor } from "@/lib/words/content";
@@ -21,7 +22,7 @@ export const runtime = "nodejs";
  * kids' Vocab, Math and houses short of the houses themselves.
  *
  *   GET   Authorization: Bearer …
- *   → { today, daysLeft, kids: [{ id, name, level, totalWords, mastered, days, weeks, practice, vocabStreak, math, times, house }] }
+ *   → { today, daysLeft, kids: [{ id, name, level, study, totalWords, mastered, days, weeks, practice, vocabStreak, math, times, house }] }
  *
  * Parents only, in the parents' own view (no X-Tuttles-Kid), as with Vocab's
  * and Math's summaries. A parent's own practice, played as themselves, isn't
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
   const kids = await Promise.all(
     students.map(async (s) => {
       const level = s.profile.level;
-      const [progress, sessions, answers, runs, readings, formulas, times, facts] = await Promise.all([
+      const [progress, sessions, answers, runs, readings, formulas, times, facts, study] = await Promise.all([
         loadProgress(s.userId, level, admin),
         // The newest first, as far back as the streak needs: a thousand is months of them.
         admin
@@ -97,6 +98,8 @@ export async function GET(request: Request) {
             if (error) throw new Error(error.message);
             return data;
           }),
+        // What each day asks of them for the ISEE, as they see it themselves (/tuttles/api/today).
+        level === "adult" ? [] : loadStudyDays(admin, s.userId, level, today),
       ]);
       const words = wordsFor(level);
       // One day more than shown: the words mastered before the first week, so it says what that week gained.
@@ -106,6 +109,7 @@ export async function GET(request: Request) {
         id: s.userId,
         name: firstName(s.name),
         level,
+        study,
         totalWords: words.length,
         mastered: days[days.length - 1]?.mastered ?? 0,
         days,

@@ -133,7 +133,7 @@ their to-do has reached the database (`Shared/TodoAttachments.swift`).
 The kids' homework tutor, in `Tuttles/`: an iPhone app (`Tuttles/iPhone`, scheme
 `Tuttles`) and a Mac app (`Tuttles/Mac`, scheme `TuttlesMac`, below) on the
 same code (`Tuttles/Shared`). Bundle id and URL scheme `io.mason.tuttles` for
-both. It opens on a new chat; earlier ones are a step back. The tutor's rules
+both. For a kid it opens on Today (below); chats are in the menu. The tutor's rules
 are in `src/lib/tuttles/prompt.ts`.
 
 - `Shared/` is everything that isn't the shape of the device: the store, the
@@ -228,6 +228,30 @@ are in `src/lib/tuttles/prompt.ts`.
   simulator is the demo without the flag, so tapping its icon there opens
   straight in; `--live` is the real app there, sign-in and all, and so is
   `--website <url>`, which points the chat at another server.
+
+### Today
+
+`Shared/TodayView.swift` and `StudyPlan.swift`: what a kid opens Tuttles to,
+on the iPhone and the Mac. What they have to do today for the ISEE, how far
+they've got with each, and the way into it. The first opening of a new day
+starts there too.
+
+- What's asked is on the website, in `src/lib/tuttles/study-plan.ts`: the
+  minutes of Vocab and Formulas for each level, the order of the practice
+  sections, and days off. The app draws what `/tuttles/api/today` sends, so
+  changing any of it is a deploy, not a new app. `npm run
+  verify:tuttles-study-plan` checks it.
+- One practice section a day, in the test's order, until the day before the
+  test. Reading is in the app and counts its passages. The others are taken on
+  Test Innovators and checked off by the kid (`tuttles_study_checks`).
+- The last week and the next are kept on the device, so it opens with no
+  connection, and Vocab, Formulas and Reading count from the device's own
+  numbers where those are ahead of the website's.
+- The Parent Dashboard opens with the same thing for both kids
+  (`DashboardStudy`).
+- `--demo` opens on it: `--today-done`, `--today-off` and `--today-reading`
+  are its other days, and `--chat` opens on a new chat instead. On the Mac,
+  `--demo --render-study=<file.png>` draws it with no window.
 
 ### Reading
 
