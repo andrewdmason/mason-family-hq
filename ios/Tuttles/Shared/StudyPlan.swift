@@ -45,7 +45,7 @@ struct StudyItem: Codable, Hashable, Identifiable {
     /// The day's section, done: which it was and how it went, as the website words it.
     func finished(_ result: SectionResult) -> StudyItem {
         var item = self
-        item.title = "\(result.kind.name) section"
+        item.title = result.kind.testTitle
         item.detail = "\(result.correct) of \(result.total) right."
         item.amount = goal
         item.met = true
@@ -122,8 +122,8 @@ extension ChatStore {
         if let last = sections.done(on: day).first { return item.finished(last) }
         guard !item.met, let attempt = sections.unfinished else { return item }
         var item = item
-        item.title = "\(attempt.section.kind.name) section"
-        item.detail = "Part way through: \(attempt.answered) of \(attempt.count) answered, \(VocabRules.clock(max(0, attempt.leftMs()))) left."
+        item.title = attempt.section.kind.testTitle
+        item.detail = "\(VocabRules.clock(max(0, attempt.leftMs()))) left"
         return item
     }
 
@@ -223,7 +223,7 @@ enum DemoStudyPlan {
             let missed = back == -5
             return StudyDay(day: day, off: false, items: [
                 vocab(kid, 54), formulas(done: missed ? 5 : 12, of: 12),
-                section("Quantitative Reasoning section", missed ? "" : "30 of 37 right.", done: !missed),
+                section(SectionKind.quantitative.testTitle, missed ? "" : "30 of 37 right.", done: !missed),
             ])
         }
     }
@@ -233,7 +233,7 @@ enum DemoStudyPlan {
         let known = [vocab(kid, DemoVocab.answered(kid.id)), formulas(done: set.done, of: set.total)]
         if let last = SectionStore.shared.done(on: today).first { return known + [section("", "", done: false).finished(last)] }
         guard let next = SectionStore.shared.next else { return known }
-        return known + [section("\(next.kind.name) section", "\(next.questions.count) questions in \(next.minutes) minutes.", done: false)]
+        return known + [section(next.kind.testTitle, "\(next.minutes) minute\(next.minutes == 1 ? "" : "s")", done: false)]
     }
 
     private static func vocab(_ kid: DemoFamily.Kid, _ answered: Int) -> StudyItem {
@@ -243,8 +243,7 @@ enum DemoStudyPlan {
     }
 
     private static func formulas(done: Int, of total: Int) -> StudyItem {
-        let minutes = FormulaRules.minutes(total)
-        return .init(id: "formulas", kind: "formulas", title: "Formulas", detail: "About \(minutes) minute\(minutes == 1 ? "" : "s").",
+        .init(id: "formulas", kind: "formulas", title: "Formulas", detail: "",
                      unit: "count", goal: total, amount: done, met: done >= total, byHand: false)
     }
 

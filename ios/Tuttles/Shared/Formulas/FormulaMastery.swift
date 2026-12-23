@@ -85,8 +85,6 @@ struct FormulaToday: Hashable {
     let total: Int
     var left: Int { max(0, total - done) }
     var isDone: Bool { left == 0 }
-    /// About how long what's left takes.
-    var minutesLeft: Int { FormulaRules.minutes(left) }
 }
 
 enum FormulaRules {
@@ -101,12 +99,9 @@ enum FormulaRules {
     static let roomForNew = 7
     /// Questions to an extra quiz.
     static let quizSize = 10
-    static let secondsEach = 20
     /// The five minutes a day that was the goal before mastery, for the Parent Dashboard's days back then.
     static let dailyMinutes = 5
     static let dailyMs = dailyMinutes * 60_000
-
-    static func minutes(_ questions: Int) -> Int { (questions * secondsEach + 59) / 60 }
 
     static func today(_ level: VocabLevel, known: [String: FormulaKnown], on today: String) -> FormulaToday {
         let states = FormulaSheet.formulas(level).map { known[$0.id] ?? FormulaKnown() }
