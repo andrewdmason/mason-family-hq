@@ -7,6 +7,10 @@ args=(--demo --math --math-open)
 if [[ "${1:-}" == "--watch" ]]; then
     args+=(--math-auto --math-god --math-run --math-stats --math-seed 157)
     shift
+elif [[ "${1:-}" == "--crash" ]]; then
+    # A real unprotected collision with the cafeteria vending machine.
+    args+=(--math-run --math-seed 23)
+    set -- 2
 fi
 args+=(--math-level "${1:-0}")
 device=$(xcrun simctl list devices available -j | python3 -c '

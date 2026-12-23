@@ -220,6 +220,11 @@ final class BellCharacter {
         }
     }
 
+    func makeRadiograph() -> BellRadiograph? {
+        guard !crowd, !adult else { return nil }
+        return BellRadiograph(joints: joints, skin: meshes, bind: Self.library.rest)
+    }
+
     func duration(_ name: String) -> Float? { Self.library.clips[name]?.duration }
 
     func start(from previous: String, to next: String) {

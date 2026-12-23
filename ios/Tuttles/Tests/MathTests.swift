@@ -144,7 +144,7 @@ final class MathTests: XCTestCase {
         let folder = MathAssets.folder.appending(path: "audio")
         let have = Set(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).map { ($0 as NSString).deletingPathExtension })
         let wanted = ["star-1", "star-2", "star-3", "jump", "land", "slide", "lane", "step-1", "step-2", "step-3", "step-4", "throw", "thud", "warn",
-                      "crash", "caught", "power", "magnet", "jetpack", "spring", "board", "shield-break", "correct", "wrong", "tick", "tick-urgent",
+                      "break-glass", "break-metal", "break-wood", "crash", "caught", "power", "magnet", "jetpack", "spring", "board", "shield-break", "correct", "wrong", "tick", "tick-urgent",
                       "free", "wave-up", "gameover", "door", "buy", "equip", "tap", "deny", "bell", "goal", "voice-1", "voice-2", "voice-3", "voice-4",
                       "voice-5", "music-run", "music-menu", "amb-hall", "amb-outside", "amb-cafeteria", "amb-gym", "amb-strange"]
         for name in wanted { XCTAssertTrue(have.contains(name), name) }

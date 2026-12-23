@@ -68,6 +68,8 @@ final class MathSession {
     var hud = MathGame.HUD()
     var game: MathGame
     var paused = false
+    var impacts = 0
+    var landings = 0
     var bubble: String?
     var banner: String?
     var question: MathQuestion?
@@ -100,6 +102,11 @@ final class MathSession {
         let store = MathStore.shared
         var setup = MathGame.Setup(look: store.look, teacher: MathCast.teacher)
         setup.teacherHeight = MathCast.teacherHeight
+        #if os(iOS)
+        setup.reduceMotion = UIAccessibility.isReduceMotionEnabled
+        #else
+        setup.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #endif
         MathZone.you = setup.look
         return MathGame(setup: setup, audio: MathAudio.shared)
     }
@@ -116,6 +123,11 @@ final class MathSession {
             case .close: self.say(MathTeacherLines.line(.close, teacher: teacher))
             case .zone(let index): if let door = MathTeacherLines.door(MathZone.all[index].key) { self.say(door) }
             case .freed: break
+            case .impact:
+                self.impacts += 1
+                self.bubble = nil
+                self.banner = nil
+            case .landed: self.landings += 1
             }
         }
     }
@@ -303,6 +315,8 @@ struct MathPlayView: View {
                 })
                     .ignoresSafeArea()
                     .gesture(swipes(session))
+                    .sensoryFeedback(.impact(weight: .heavy), trigger: session.impacts)
+                    .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.68), trigger: session.landings)
                 overlay(session)
             } else {
                 Color.black.ignoresSafeArea()

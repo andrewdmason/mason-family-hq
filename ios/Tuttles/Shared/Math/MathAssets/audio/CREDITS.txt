@@ -2,7 +2,8 @@ Math runner audio: sources and licences
 =======================================
 
 Every file here is either public domain (CC0 1.0) material from Kenney (www.kenney.nl)
-or was synthesised from scratch by scripts/math-audio/build.py, or a mix of the two.
+or was synthesised by scripts/math-audio/build.py or scripts/after-the-bell/impacts.py,
+or is a mix of the two.
 The synthesised sounds are original work made for this app and are likewise released
 as CC0 1.0. No attribution is required for any of it.
 
@@ -16,6 +17,9 @@ Rebuild with: python3 scripts/math-audio/build.py <jam-folder>
 
 file -- source -- licence
 -------------------------
+break-glass.wav -- synthesised: shattering panel and glass fragments -- CC0 1.0
+break-metal.wav -- synthesised: buckling metal, floor strike and clatter -- CC0 1.0
+break-wood.wav -- synthesised: splitting wood, floor strike and splinters -- CC0 1.0
 star-1.wav -- synthesised: two-note sine blip, pitch step 1 of 3 -- CC0 1.0
 star-2.wav -- synthesised: two-note sine blip, pitch step 2 of 3 -- CC0 1.0
 star-3.wav -- synthesised: two-note sine blip, pitch step 3 of 3 -- CC0 1.0

@@ -397,6 +397,8 @@ final class MathCharacter {
 
     func steer(_ lean: Float) { bellRig?.lean = lean }
 
+    func makeRadiograph() -> BellRadiograph? { bellRig?.makeRadiograph() }
+
     func has(_ name: String) -> Bool { bellRig?.duration(name) != nil || body?.clips[name] != nil }
 
     /// The clip that's playing.

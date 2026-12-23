@@ -59,6 +59,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
                let value = UInt64(args[i + 1]) { return value }
             return UInt64.random(in: 0...UInt64.max)
         }()
+        var reduceMotion = false
         /// For looking at the game in the simulator: `--math-auto` plays by
         /// itself, `--math-god` can't be caught, `--math-level 6` starts deep.
         var auto = CommandLine.arguments.contains("--math-auto")
@@ -80,10 +81,10 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
     /// Caught: ask a question.
     var onCaught: (() -> Void)?
     var onZone: ((MathZone) -> Void)?
-    /// The teacher has something to say: `.start`, `.throwing`, `.close`.
+    /// Dialogue and impact feedback for the screen.
     var onMoment: ((Moment) -> Void)?
 
-    enum Moment { case start, close, zone(Int), freed }
+    enum Moment { case start, close, zone(Int), freed, impact, landed }
 
     // MARK: Notes from the screen
 
@@ -201,6 +202,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
     private var nextPower: Float = 14
     private var stepClock: Float = 0
     private var phaseClock: Float = 0
+    private var caughtHeight: Float = 0
     private var teacherGap: Float = 3
     private var teacherBusy: Float = 0
     private var saidClose = false
@@ -227,6 +229,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
     private let ambient = SCNNode()
     private let backlight = SCNNode()
     private let world = SCNNode()
+    private lazy var impact = BellImpact(runner: runner, reduceMotion: setup.reduceMotion)
     private lazy var atmosphere = BellAtmosphere(world: world)
 
     init(setup: Setup, audio: MathAudio) {
@@ -363,6 +366,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
         for node in models + shared { initial.addChildNode(node) }
         _ = view.prepare(scene, shouldAbortBlock: nil)
         _ = view.prepare(initial, shouldAbortBlock: nil)
+        impact.prepare(in: view, scene: scene, camera: cameraNode, world: world)
     }
 
     // MARK: The frame
@@ -384,6 +388,9 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
 
         guard !paused else { return }
         if measureFrames && phase == .running && raw > 0 { sample(raw) }
+        if measureFrames && phase == .caught && raw > 1.0 / 30.0 {
+            NSLog("Bell: impact t=%.3f frame=%.1fms", phaseClock, raw * 1000)
+        }
         let dt = min(raw, 1 / 20)
         clock += dt
         stars += bonus
@@ -399,19 +406,33 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
             if setup.auto { autopilot() }
             run(dt)
         case .caught:
+            let previous = phaseClock
             phaseClock += dt
-            speed = max(0, speed - dt * 40)
-            d += speed * dt
-            if phaseClock > 0.85 {
+            let step = BellImpact.physicalTime(phaseClock) - BellImpact.physicalTime(previous)
+            speed = max(0, speed - step * 40)
+            d += speed * step
+            y = caughtHeight * max(0, 1 - BellImpact.physicalTime(phaseClock) / BellImpact.physicalTime(BellImpact.landing))
+            if previous < BellImpact.landing, phaseClock >= BellImpact.landing {
+                DispatchQueue.main.async { [weak self] in self?.onMoment?(.landed) }
+            }
+            if phaseClock >= BellImpact.duration {
+                impact.settle(camera: cameraNode)
                 phase = .question
                 DispatchQueue.main.async { [weak self] in self?.onCaught?() }
             }
-        case .question, .over:
+        case .question:
+            // Finish the last bounce behind the card without moving the
+            // camera, advancing the wave, or holding up the first answer.
+            if phaseClock < BellImpact.duration + 1.1 {
+                phaseClock += dt
+                impact.settleDebris(dt)
+            }
+        case .over:
             break
         }
 
         runner.update(dt)
-        teacher.update(dt)
+        teacher.update(phase == .caught && phaseClock < BellImpact.landing ? dt * 0.46 : dt)
         for tile in tiles.values {
             let ahead = Float(tile.index) * MathZone.tileLength - d
             if ahead < 45 && ahead > -32 {
@@ -501,16 +522,38 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
             if let thing { knock(thing) }
             return
         }
-        if let thing { BellProps.impact(thing.node) }
+        let bus = thing == nil ? platforms.first {
+            abs(x - Self.lanes[$0.lane]) < 0.8 && d >= $0.start - $0.ramp && d <= $0.end
+        } : nil
+        guard let obstacle = thing?.node ?? bus?.nodes.last else { return }
+        let low = thing?.kind == .low
+        let side: Float = bus.map { x < Self.lanes[$0.lane] ? -1 : 1 } ?? (x > 0.5 ? -1 : 1)
+        let height: Float = low ? 0.44 : thing?.kind == .high ? 1.2 : 0.86
+        let contact = SIMD3(x, max(height, y + 0.25), -d - 0.32)
+        if measureFrames { NSLog("Bell: impact %@ at %.2fm", obstacle.name ?? "blocks", d) }
+        impact.start(obstacle: obstacle, in: world, camera: cameraNode, contact: contact,
+                     speed: speed, low: low, bus: bus != nil, side: side, audio: audio)
+        thing?.live = false
+        thing?.node.removeFromParentNode()
+        if let bus {
+            // Bounce back out of the bus, so the rig lands alongside it.
+            x = Self.lanes[bus.lane] + side * 1.05
+        }
         phase = .caught
         phaseClock = 0
-        shake = 0.9
+        // Momentum spent breaking the prop is lost on contact. Keep the
+        // landing in the same row, even in a fast late wave.
+        speed = min(10.8, speed * (low ? 0.78 : 0.49))
+        caughtHeight = y
+        vy = 0
+        grounded = true
+        shake = 0
         roll = 0
-        audio.play("crash")
-        audio.play("caught", volume: 0.9, delay: 0.35)
-        runner.play("die", loop: false, fade: 0.08)
+        trail?.birthRate = 0
+        runner.play("sit", loop: false, fade: 0.45)
         teacher.play("sprint", speed: 1.6)
         jetNode.isHidden = true
+        DispatchQueue.main.async { [weak self] in self?.onMoment?(.impact) }
     }
 
     /// Sends something in the way flying off the track. Everything in a lane
@@ -535,6 +578,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
     }
 
     private func free() {
+        impact.clear()
         phase = .running
         level += 1
         wave = 0
@@ -703,7 +747,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
         lay()
         throwThings(dt, i)
         collide()
-        collect(dt)
+        if phase == .running { collect(dt) }
         tilesAround()
         passGates()
 
@@ -1124,7 +1168,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
     // MARK: Where everything is
 
     private func place(_ dt: Float) {
-        let lean = (Self.lanes[lane] - x) * 0.22
+        let lean = phase == .running ? (Self.lanes[lane] - x) * 0.22 : 0
         runner.steer(lean)
         runner.node.position = SCNVector3(x, y, -d)
         var tilt: Float = 0
@@ -1138,6 +1182,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
         runner.figure.position = SCNVector3(0, roll > 0 ? 0.42 : (powers[.board] != nil ? 0.18 : 0), 0)
         runner.figure.eulerAngles = SCNVector3(tilt, .pi, -lean)
         boardNode.eulerAngles.z = SCNFloat(-lean * 0.6)
+        if phase == .caught { impact.pose(phaseClock, dt: dt, runner: runner, in: world) }
         // Blinking while nothing can touch them.
         runner.node.opacity = safe > 0 && phase == .running && Int(clock * 12) % 2 == 0 ? 0.45 : 1
 
@@ -1147,14 +1192,20 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
         switch phase {
         case .idle: wanted = 3
         case .running: wanted = 5.2 - 3.35 * i
-        case .caught, .question: wanted = 1.25
+        case .caught: wanted = phaseClock < BellImpact.landing ? max(teacherGap, 3.1) : 1.25
+        case .question: wanted = 1.25
         case .over: wanted = 1.1
         }
         teacherGap += (wanted - teacherGap) * min(1, dt * (phase == .running ? 0.9 : 5))
         // Off to whichever side has room, so the way ahead stays in view.
-        let beside: Float = phase == .running ? (x > 0.3 ? -1.08 : 1.08) : 0.5
+        var beside: Float = phase == .running ? (x > 0.3 ? -1.08 : 1.08) : 0.5
+        if phase == .caught { beside = -impact.side * 0.86 }
+        if phase == .question || phase == .over { beside = -impact.side * 0.45 }
         let tx = teacher.node.simdPosition.x + (x + beside - teacher.node.simdPosition.x) * min(1, dt * 3)
         teacher.node.position = SCNVector3(tx, 0, -d + teacherGap)
+        // The moving chase camera can briefly pass through the teacher's
+        // head as it overtakes them. Bring them back for the pull-out.
+        teacher.node.isHidden = phase == .caught && !setup.reduceMotion && phaseClock < BellImpact.landing
         if phase == .question || phase == .over || phase == .caught {
             if teacher.current == "sprint", teacherGap < 1.6 { teacher.play("holding-both", loop: false, fade: 0.2) }
         }
@@ -1175,16 +1226,18 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
     }
 
     private func placeCamera(dt: Float) {
+        if phase == .caught && !setup.reduceMotion {
+            impact.camera(cameraNode, time: phaseClock, at: runner.node.simdPosition)
+            return
+        }
         shake = max(0, shake - dt * 2.2)
         let jitter = shake > 0 ? SCNVector3(Float.random(in: -1...1) * shake * 0.25, Float.random(in: -1...1) * shake * 0.25, 0) : SCNVector3Zero
         let follow: Float = 0.71
         var eye = SCNVector3(x * follow, 2.46 + y * 0.60, -d + 4.25)
         var look = SCNVector3(x * 0.82, 1.24 + y * 0.56, -d - 8.25)
         if phase == .question || phase == .over {
-            // From in front, over the card: the two of them, caught.
             // From over their shoulders, the pair of them high in the frame: the card has the rest.
-            let side: Float = x > 0.5 ? -1 : 1
-            eye = SCNVector3(x + side * 3.2, 4.2 + y, -d + 5.5)
+            eye = SCNVector3(x + impact.side * 3.2, 4.2 + y, -d + 5.5)
             look = SCNVector3(x, -2.2 + y, -d - 1.5)
         }
         if phase == .idle {
@@ -1197,7 +1250,7 @@ final class MathGame: NSObject, SCNSceneRendererDelegate {
         let ease = min(1, dt * (phase == .idle ? 30 : phase == .running ? (sinceStart < 1.3 ? 3.2 : 9) : 2.5))
         let p = cameraNode.simdPosition, e = SIMD3<Float>(eye), j = SIMD3<Float>(jitter)
         cameraNode.simdPosition = SIMD3<Float>(p.x + (e.x - p.x) * ease + j.x, p.y + (e.y - p.y) * ease + j.y, p.z + (e.z - p.z) * ease)
-        cameraNode.look(at: look)
+        cameraNode.simdLook(at: SIMD3<Float>(look), up: [0,1,0], localFront: [0,0,-1])
         cameraNode.camera?.fieldOfView = CGFloat(62 + min(14, speed * 0.55))
     }
 }
