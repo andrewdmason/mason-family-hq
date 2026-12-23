@@ -103,9 +103,6 @@ struct FormulaTodayCard: View {
             ProgressView(value: Double(today.done), total: Double(max(1, today.total)))
                 .tint(today.isDone ? VocabLook.right : TuttlesLook.accent)
                 .accessibilityHidden(true)
-            if !today.isDone {
-                Text("About \(today.minutesLeft) minute\(today.minutesLeft == 1 ? "" : "s") left").font(.subheadline).foregroundStyle(.secondary)
-            }
         }
         .padding(20)
         .vocabGlass(radius: 24)

@@ -23,6 +23,9 @@ enum SectionKind: String, Codable, Hashable, CaseIterable {
         }
     }
 
+    /// On the day's list, where it has to be clear it's a test to sit down to (sectionTitle in study-plan.ts).
+    var testTitle: String { "Practice test: \(name)" }
+
     /// Beside a clock, where there isn't room for all of it.
     var shortName: String {
         switch self {
