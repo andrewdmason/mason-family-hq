@@ -8,13 +8,14 @@
   `-p`/`--port`/`PORT`. Enforced by `.claude/hooks/block-port-3000.js`. Never kill whatever is
   listening on 3000.
 
-## Production access for agents (read-only)
+## Production access for agents
 
 - **MCP Supabase = PRODUCTION, READ-ONLY**: the `supabase-server` MCP is Supabase's hosted
   server with `read_only=true` (signs in with OAuth; no token needed), so `execute_sql` can
-  `SELECT` against prod to reproduce bugs but CANNOT write. There is no write path. Deliberate
-  prod data fixes go through migrations/admin tooling, never the MCP. Don't use a Supabase
-  connector added in the Claude app's Plugins panel for this project: it isn't read-only.
+  `SELECT` against prod to reproduce bugs but CANNOT write. It has no write path. Deliberate
+  prod data fixes go through migrations/admin tooling, never this MCP.
+- **The Supabase connector on the user's Claude account = PRODUCTION, CAN WRITE**: agents may
+  use it for this project, to read and to make changes (Andrew, 2026-12-23).
 - **MCP Vercel = DEPLOYMENTS/LOGS, READ-ONLY**: the `vercel` MCP reads deployment status, build
   logs, and runtime logs. Agents never mutate Vercel: deploys happen via git push (auto-deploy),
   env vars change in the dashboard. Mutating `vercel` CLI commands are blocked by
