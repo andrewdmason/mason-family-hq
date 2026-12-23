@@ -166,6 +166,23 @@ final class TimesTests: XCTestCase {
         XCTAssertEqual(store.top, 3)
     }
 
+    /// Games wait for the website, and are on the top 10s meanwhile.
+    func testGamesAreOnTheTopTen() {
+        let store = TimesStore()
+        store.openEmpty()
+        XCTAssertFalse(store.hasUnsent)
+        let now = Date.now
+        _ = store.finish(points: 0, level: 1, at: now)
+        XCTAssertFalse(store.hasUnsent)
+        _ = store.finish(points: 900, level: 4, at: now.addingTimeInterval(-3 * 86_400))
+        for points in 1...12 { _ = store.finish(points: points * 10, level: 1, at: now) }
+        XCTAssertTrue(store.hasUnsent)
+        let board = store.board(at: now)
+        XCTAssertEqual(board.today.map(\.points), Array((3...12).reversed()).map { $0 * 10 })
+        XCTAssertEqual(board.all.count, 10)
+        XCTAssertEqual(board.all.first?.points, 900)
+    }
+
     // MARK: The falling game
 
     /// Plays a game: `thinks` is how long someone takes over a fact, typing and all; nil and they don't know it.

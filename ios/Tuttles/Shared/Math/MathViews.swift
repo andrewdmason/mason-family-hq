@@ -916,57 +916,11 @@ struct MathTopTen: View {
     let top: MathTop
     /// The run just over, picked out if it's there.
     let just: UUID
-    @State private var allTime = false
 
     var body: some View {
-        let rows = allTime ? top.all : top.today
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Top 10", systemImage: "star.fill")
-                    .font(.system(.headline, design: .rounded).weight(.heavy))
-                    .foregroundStyle(.white)
-                Spacer()
-                Picker("Which", selection: $allTime) {
-                    Text("Today").tag(false)
-                    Text("All time").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 170)
-            }
-            if rows.isEmpty {
-                Text(allTime ? "No runs yet." : "No runs yet today.")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .padding(.vertical, 6)
-            }
-            ForEach(Array(rows.enumerated()), id: \.element.id) { place, row in
-                let mine = row.id == just
-                HStack(spacing: 10) {
-                    Text("\(place + 1)")
-                        .font(.system(.subheadline, design: .rounded).weight(.heavy).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.6))
-                        .frame(width: 22, alignment: .trailing)
-                    Text(row.name)
-                        .font(.system(.subheadline, design: .rounded).weight(row.me ? .heavy : .medium))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    if allTime {
-                        Text(row.at.formatted(.dateTime.month(.abbreviated).day()))
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.55))
-                    }
-                    Spacer(minLength: 4)
-                    Label(row.stars.formatted(), systemImage: "star.fill")
-                        .labelStyle(.titleAndIcon)
-                        .font(.system(.subheadline, design: .rounded).weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(mine ? Color.yellow.opacity(0.28) : Color.clear, in: .rect(cornerRadius: 10))
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .padding(14)
-        .background(.white.opacity(0.1), in: .rect(cornerRadius: 22))
+        func rows(_ runs: [MathTopRun]) -> [TopTen.Row] { runs.map { .init(id: $0.id, name: $0.name, me: $0.me, score: $0.stars, at: $0.at) } }
+        return TopTen(today: rows(top.today), all: rows(top.all), just: just, games: "runs", symbol: "star.fill", ink: .white)
+            .padding(14)
+            .background(.white.opacity(0.1), in: .rect(cornerRadius: 22))
     }
 }

@@ -5,6 +5,30 @@ import SwiftUI
 // best game. What a day asks for is the website's to say (StudyPlan.swift). The website (/tuttles/api/times) puts a kid's devices
 // together and shows the parents. It all works with no connection.
 
+/// A falling game that's over, as the website's told of it; `at` in milliseconds.
+struct TimesGame: Codable, Hashable {
+    var id = UUID()
+    var at: Int
+    let points: Int
+    /// The level it ended at.
+    let level: Int
+}
+
+/// A game on the top 10.
+struct TimesTopGame: Codable, Hashable {
+    let id: UUID
+    let name: String
+    let me: Bool
+    let points: Int
+    let at: Int
+}
+
+/// The top 10s: today's and of all time.
+struct TimesBoard: Codable, Hashable {
+    var today: [TimesTopGame] = []
+    var all: [TimesTopGame] = []
+}
+
 @MainActor
 @Observable
 final class TimesStore: DailyPractice {
@@ -25,6 +49,11 @@ final class TimesStore: DailyPractice {
         var rightElsewhere: [String: Int]?
         /// Days not sent since they last changed.
         var unsent: Set<String> = []
+        /// Games the website hasn't heard of, and the top 10s as it last told them, with what
+        /// it calls them. Nil in a file from before there was a top 10.
+        var games: [TimesGame]?
+        var board: TimesBoard?
+        var name: String?
     }
 
     private var saved = Saved()
@@ -38,8 +67,20 @@ final class TimesStore: DailyPractice {
         get { saved.start }
         set { saved.start = newValue; save() }
     }
-    /// (An answer always changes its day too, so the days say it all.)
-    var hasUnsent: Bool { !saved.unsent.isEmpty }
+    /// (An answer always changes its day too, so only a game has to be asked after as well.)
+    var hasUnsent: Bool { !saved.unsent.isEmpty || !(saved.games ?? []).isEmpty }
+
+    /// The top 10s, with this device's games the website hasn't heard of yet put in.
+    func board(at now: Date = .now) -> TimesBoard {
+        let kept = saved.board ?? TimesBoard(), today = MathStore.day(now)
+        let mine = (saved.games ?? []).map { TimesTopGame(id: $0.id, name: saved.name ?? "You", me: true, points: $0.points, at: $0.at) }
+        func isToday(_ game: TimesTopGame) -> Bool { MathStore.day(Date(timeIntervalSince1970: Double(game.at) / 1000)) == today }
+        func merged(_ list: [TimesTopGame], _ more: [TimesTopGame]) -> [TimesTopGame] {
+            let have = Set(list.map(\.id))
+            return Array((list + more.filter { !have.contains($0.id) }).sorted { $0.points != $1.points ? $0.points > $1.points : $0.at < $1.at }.prefix(10))
+        }
+        return TimesBoard(today: merged(kept.today.filter(isToday), mine.filter(isToday)), all: merged(kept.all, mine))
+    }
 
     func open(for owner: UUID) {
         guard self.owner != owner else { return }
@@ -63,6 +104,8 @@ final class TimesStore: DailyPractice {
         let isNew = CommandLine.arguments.contains("--times-new")
         saved = Saved(days: isNew ? [:] : [MathStore.day(): FormulaDay(ms: 45_000, answered: 14, correct: 12)],
                       known: isNew ? [:] : DemoTimes.known(who.level), best: isNew ? 0 : 1_720, top: isNew ? 0 : 4)
+        saved.name = who.name
+        if !isNew { saved.board = DemoTimes.board(who) }
         save()
     }
 
@@ -92,7 +135,8 @@ final class TimesStore: DailyPractice {
     }
 
     /// A game's over. True when it's the most points yet.
-    func finish(points: Int, level: Int) -> Bool {
+    func finish(_ id: UUID = UUID(), points: Int, level: Int, at now: Date = .now) -> Bool {
+        if points > 0 { saved.games = (saved.games ?? []) + [TimesGame(id: id, at: Int(now.timeIntervalSince1970 * 1000), points: points, level: level)] }
         saved.top = max(saved.top, level)
         let isBest = points > saved.best
         if isBest { saved.best = points }
@@ -116,12 +160,17 @@ final class TimesStore: DailyPractice {
               let token = try? await store.client.auth.session.accessToken,
               self.owner == owner, owner == store.ownerID else { return }
         struct Sent: Encodable { let day: String; let ms: Int; let answered: Int; let correct: Int }
-        struct Body: Encodable { let device: String; let days: [Sent]; let facts: [String: TimesKnown]; let best: Int; let top: Int }
-        struct Reply: Decodable { let elsewhere: [String: Int]; let right: [String: Int]?; let facts: [String: TimesKnown]; let best: Int; let top: Int }
+        struct Body: Encodable { let device: String; let days: [Sent]; let facts: [String: TimesKnown]; let best: Int; let top: Int; let games: [TimesGame] }
+        struct Reply: Decodable {
+            let elsewhere: [String: Int]; let right: [String: Int]?; let facts: [String: TimesKnown]; let best: Int; let top: Int
+            let name: String?; let board: TimesBoard?
+        }
         let sending = saved.unsent.reduce(into: [String: FormulaDay]()) { $0[$1] = saved.days[$1] }
+        // (As many as it takes at once: TIMES_GAMES_MAX.)
+        let games = Array((saved.games ?? []).prefix(200))
         let body = Body(device: saved.device,
                         days: sending.map { Sent(day: $0.key, ms: $0.value.ms, answered: $0.value.answered, correct: $0.value.correct) },
-                        facts: saved.known, best: saved.best, top: saved.top)
+                        facts: saved.known, best: saved.best, top: saved.top, games: games)
         guard let data = try? JSONEncoder().encode(body) else { return }
         var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/times"))
         request.httpMethod = "POST"
@@ -135,6 +184,12 @@ final class TimesStore: DailyPractice {
               self.owner == owner else { return }
         // A day that moved on while it was being sent goes again next time.
         for (day, sent) in sending where saved.days[day] == sent { saved.unsent.remove(day) }
+        if let board = reply.board {
+            saved.board = board
+            saved.name = reply.name ?? saved.name
+            let sent = Set(games.map(\.id))
+            saved.games?.removeAll { sent.contains($0.id) }
+        }
         saved.elsewhere = reply.elsewhere
         saved.rightElsewhere = reply.right
         saved.best = max(saved.best, reply.best)
