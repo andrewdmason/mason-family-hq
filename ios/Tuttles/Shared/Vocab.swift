@@ -477,7 +477,7 @@ extension ChatStore {
             return
         }
         if isDemo {
-            vocabKnown = DemoVocab.known(vocab?.overview?.level ?? .lower)
+            vocabKnown = DemoVocab.known(DemoFamily.using(self).level)
             return
         }
         struct Reply: Decodable { let known: VocabKnown? }
