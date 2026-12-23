@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import { DAYS_AHEAD, DAYS_BACK, PLAN_END, PLAN_START, checkKey, parseCheck, sectionFor, studyDay, studyDays, type SectionsDone, type StudyDone } from "../src/lib/tuttles/study-plan";
+import { FORMULA_IDS } from "../src/lib/tuttles/formulas";
 import { addDays } from "../src/lib/words/schedule";
 
 const none: StudyDone = { vocab: new Map(), formulas: { today: addDays(PLAN_START, 1), known: {}, days: [] }, sections: { today: addDays(PLAN_START, 1), taken: new Map(), next: null }, checks: new Set() };
@@ -40,6 +41,11 @@ assert.match(one.items[2].title, /Quantitative Reasoning/);
 assert.match(one.items[2].detail, /37 questions in 35 minutes/);
 assert.match(studyDay("lower", day(1), none, noDaysOff).items[2].detail, /38 questions in 35 minutes/);
 assert.ok(studyDay("middle", day(3), did, noDaysOff).items.every((i) => !i.met), "yesterday's doesn't count today");
+
+// Once they're all mastered, the day doesn't ask for any.
+const mastered = Object.fromEntries(FORMULA_IDS.lower.map((id) => [id, { right: 3, seen: 3, missed: 0, day: day(0), due: day(5), owed: false, at: 1 }]));
+const free = (n: number) => studyDay("lower", day(n), { ...none, formulas: { today: day(1), known: mastered, days: [] } }, noDaysOff).items.map((i) => i.id);
+assert.deepEqual([free(1), free(7)], [["vocab", "section"], ["vocab", "section"]]);
 
 // Formulas on days gone by: done if a device said so; five minutes' worth before mastery, and not since.
 const back = (d: string, ms: number, done: boolean) =>

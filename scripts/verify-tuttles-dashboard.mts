@@ -253,7 +253,7 @@ console.log("tuttles dashboard: ok");
 // How well the formulas are known: the same rules as the app's (FormulaMastery.swift).
 {
   const { readFileSync } = await import("node:fs");
-  const { FORMULA_IDS, FORMULA_MASTERED, FORMULAS_FEWEST, FORMULAS_MOST, dashboardFormulas, formulaToday, mergeKnown, parseFormulaDays, parseKnown } = await import(
+  const { FORMULA_IDS, FORMULA_MASTERED, FORMULA_WAIT, FORMULAS_MOST, dashboardFormulas, formulaToday, mergeKnown, parseFormulaDays, parseKnown } = await import(
     "../src/lib/tuttles/formulas"
   );
   const swift = (name: string) => readFileSync(new URL(`../ios/Tuttles/Shared/Formulas/${name}.swift`, import.meta.url), "utf8");
@@ -265,19 +265,26 @@ console.log("tuttles dashboard: ok");
     assert.deepEqual([...FORMULA_IDS[level]].sort(), ids.sort(), `${level}: FORMULA_IDS isn't what FormulaSheet has`);
   }
   const rules = swift("FormulaMastery");
-  for (const [name, n] of [["masteredDays", FORMULA_MASTERED], ["mostADay", FORMULAS_MOST], ["fewestADay", FORMULAS_FEWEST]] as const) {
+  for (const [name, n] of [["masteredDays", FORMULA_MASTERED], ["mostADay", FORMULAS_MOST]] as const) {
     assert.ok(rules.includes(`static let ${name} = ${n}\n`), `${name} isn't ${n} in the app`);
   }
+
+  assert.ok(rules.includes(`static let wait = [${FORMULA_WAIT.join(", ")}]\n`), "the waits aren't the app's");
 
   const day = "2026-12-28";
   const k = (right: number, on: string, due: string, more = {}) => ({ right, seen: Math.max(1, right), missed: 0, day: on, due, owed: false, at: 1, ...more });
   assert.deepEqual(formulaToday("middle", {}, day), { done: 0, total: 15 });
   const ids = FORMULA_IDS.lower;
   const settled = Object.fromEntries(ids.map((id) => [id, k(3, "2026-12-27", "2027-01-02")]));
-  assert.deepEqual(formulaToday("lower", settled, day), { done: 0, total: 3 });
+  assert.deepEqual(formulaToday("lower", settled, day), { done: 0, total: 0 });
+  // Mastered is never asked for, even once it's been a while, and extra practice isn't the day's.
+  const extra = { ...settled, [ids[0]]: k(3, "2026-12-20", "2026-12-25"), [ids[1]]: k(4, day, "2027-01-04"), [ids[2]]: k(3, day, "2027-01-01"), [ids[3]]: k(2, day, "2026-12-29") };
+  assert.deepEqual(formulaToday("lower", extra, day), { done: 0, total: 0 });
+  // The one mastered today was the day's.
+  assert.deepEqual(formulaToday("lower", { ...settled, [ids[0]]: k(3, day, "2027-01-02") }, day), { done: 1, total: 1 });
   // Two asked today, one of them missed and still to do again.
   const started = { ...settled, [ids[0]]: k(1, day, "2026-12-29"), [ids[1]]: k(0, day, "2026-12-29", { missed: 1, owed: true }) };
-  assert.deepEqual(formulaToday("lower", started, day), { done: 1, total: 3 });
+  assert.deepEqual(formulaToday("lower", started, day), { done: 1, total: 2 });
   // Four more up today.
   const due = { ...started, ...Object.fromEntries(ids.slice(2, 6).map((id) => [id, k(1, "2026-12-27", day)])) };
   assert.deepEqual(formulaToday("lower", due, day), { done: 1, total: 6 });

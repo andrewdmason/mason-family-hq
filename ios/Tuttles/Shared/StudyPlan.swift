@@ -139,7 +139,9 @@ extension ChatStore {
             guard FormulasStore.shared.owner == ownerID, day == MathStore.day() else { return nil }
             // (Minutes from a website from before mastery.)
             if item.isTimed { return FormulasStore.shared.kept(day) }
+            // (With nothing to do here, the other device may know of something.)
             let mine = FormulasStore.shared.today
+            guard mine.total > 0 else { return nil }
             return mine.isDone ? item.goal : min(mine.done, item.goal - 1)
         case "reading":
             return ReadingStore.shared.owner == ownerID ? ReadingStore.shared.done(on: day).count : nil
@@ -230,7 +232,7 @@ enum DemoStudyPlan {
 
     private static func now(_ kid: DemoFamily.Kid, _ today: String) -> [StudyItem] {
         let set = FormulasStore.shared.today
-        let known = [vocab(kid, DemoVocab.answered(kid.id)), formulas(done: set.done, of: set.total)]
+        let known = [vocab(kid, DemoVocab.answered(kid.id))] + (set.total > 0 ? [formulas(done: set.done, of: set.total)] : [])
         if let last = SectionStore.shared.done(on: today).first { return known + [section("", "", done: false).finished(last)] }
         guard let next = SectionStore.shared.next else { return known }
         return known + [section("\(next.kind.name) section", "\(next.questions.count) questions in \(next.minutes) minutes.", done: false)]

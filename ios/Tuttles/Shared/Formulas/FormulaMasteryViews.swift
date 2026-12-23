@@ -241,7 +241,13 @@ struct FormulaProgressView: View {
 /// Made up, for the demo and trying things out: some of each.
 enum DemoFormulas {
     static func known(_ level: VocabLevel) -> [String: FormulaKnown] {
-        let today = MathStore.day()
+        let today = MathStore.day(), args = CommandLine.arguments
+        if args.contains("--formulas-new") { return [:] }
+        if args.contains("--formulas-mastered") {
+            return Dictionary(uniqueKeysWithValues: FormulaSheet.formulas(level).map {
+                ($0.id, FormulaKnown(right: 3, seen: 3, day: VocabDay.add(today, -1), due: VocabDay.add(today, 4), at: 1))
+            })
+        }
         return Dictionary(uniqueKeysWithValues: FormulaSheet.formulas(level).enumerated().compactMap { i, f in
             switch i % 6 {
             case 0, 1: (f.id, FormulaKnown(right: 3, seen: 3 + i % 2, missed: i % 2, day: VocabDay.add(today, -1), due: VocabDay.add(today, 4), at: 1))
