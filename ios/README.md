@@ -373,13 +373,19 @@ moved, day by day (`Sections/Readiness.swift`).
 - Nothing about it is red or green, a low one least of all.
 - `npm run verify:tuttles-readiness` checks the rules. `--demo`'s ranges are
   made up and don't follow what's done in it.
+- What's shown only goes up, and by one stanine at a time at either end
+  (`src/lib/tuttles/stanine-steps.ts`). When the real estimate is further
+  ahead, it catches up a step at a time, each after more work in that section.
+  Each step is kept in `tuttles_stanine_steps` with the real estimate beside
+  it, and the real one now is `real` in what's sent.
+  `npm run verify:tuttles-stanine-steps` checks it, and that its norms are
+  `Stanine.swift`'s.
 - When one goes up, a celebration takes over the app and pays 250 coins and a
-  gem (`Sections/Raise.swift`, `RaiseCelebration.swift`). Up means past the best
-  it's been: a higher number at one end, neither end lower, and the middle
-  higher too. The best is kept with the house, so it's once for all their
-  devices, and a dip and a recovery is nothing new. The first estimate is only
-  where it starts. It waits for any game or section to be over, and on a
-  parent's device used as a kid it shows only what went up during that use.
+  gem (`Sections/Raise.swift`, `RaiseCelebration.swift`). The best celebrated
+  is kept with the house, so it's once for all their devices. The first
+  estimate is only where it starts. It waits for any game or section to be
+  over, and on a parent's device used as a kid it shows only what went up
+  during that use.
   `--demo --raise` shows it.
 
 ### Formulas

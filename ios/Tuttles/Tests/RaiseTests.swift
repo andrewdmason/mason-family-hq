@@ -36,13 +36,13 @@ final class RaiseTests: XCTestCase {
         XCTAssertFalse(state.pay(key: raise.payKey, coins: RaisePay.coins, gems: RaisePay.gems, from: "stanine", day: "e"))
     }
 
-    func testARangeThatOnlyWidensOrClosesInIsNotUp() {
+    func testUpIsAHigherNumberWithNeitherEndLower() {
         let best = StanineMark(low: 4, high: 6, share: 650)
         XCTAssertFalse(StanineMark(low: 3, high: 7, share: 655).isUp(on: best), "wider")
-        XCTAssertFalse(StanineMark(low: 5, high: 6, share: 640).isUp(on: best), "surer, but no better")
         XCTAssertFalse(StanineMark(low: 4, high: 6, share: 670).isUp(on: best), "not by a whole one")
         XCTAssertTrue(StanineMark(low: 4, high: 7, share: 670).isUp(on: best))
-        XCTAssertTrue(StanineMark(low: 5, high: 6, share: 660).isUp(on: best))
+        // The best may be from the estimate itself, whose middle was further along the same stanines than what's sent.
+        XCTAssertTrue(StanineMark(low: 5, high: 6, share: 640).isUp(on: best))
     }
 
     func testTheTriumphIsASound() {
