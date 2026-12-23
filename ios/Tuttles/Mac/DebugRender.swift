@@ -17,11 +17,11 @@ enum DebugRender {
     static func start() {
         let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
         let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal"), today = Launch.value("render-today")
-        let dashboard = Launch.value("render-dashboard"), study = Launch.value("render-study")
+        let dashboard = Launch.value("render-dashboard"), study = Launch.value("render-study"), known = Launch.value("render-known")
         if let folder = Launch.value("render-music") { renderMusic(to: folder) }
         if let folder = Launch.value("render-babble") { renderBabble(to: folder) }
         let sections = Launch.value("render-sections")
-        guard sections != nil || run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil || study != nil else { return }
+        guard sections != nil || run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil || study != nil || known != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
         let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1440, height: 900)
@@ -34,6 +34,7 @@ enum DebugRender {
         if let today { renderToday(to: today, size: size) }
         if let dashboard { renderDashboard(to: dashboard) }
         if let study { renderStudy(to: study) }
+        if let known { renderKnown(to: known) }
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
         if let walk { renderWalk(to: walk, size: size) }
@@ -173,6 +174,25 @@ enum DebugRender {
                                  dayDone: CommandLine.arguments.contains("--render-day-done"), settled: true,
                                  atChest: CommandLine.arguments.contains("--render-chest"), done: {})
             .frame(width: size.width, height: size.height)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// `--render-known=<file.png>`: how far along each kid of the demo is with the words that matter
+    /// most, `--dark` in the dark. Drawn without a window, so without the glass.
+    private static func renderKnown(to path: String) {
+        let dark = CommandLine.arguments.contains("--dark")
+        let view = VStack(spacing: 40) {
+            VocabKnownMeter(known: DemoVocab.known(.middle))
+            VocabKnownMeter(known: DemoVocab.known(.lower))
+        }
+        .padding(30)
+        .frame(width: 420)
+        .background(dark ? Color(white: 0.12) : .white)
+        .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         guard let image = renderer.cgImage,
