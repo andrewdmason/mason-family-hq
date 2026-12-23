@@ -121,11 +121,25 @@ final class FormulasTests: XCTestCase {
             XCTAssertEqual(next.filter { state[$0] == nil }.count, FormulaRules.roomForNew)
             XCTAssertFalse(next.contains(all[14].id))
 
-            // Every one mastered and none due: just a few, to keep them.
-            for f in all { state[f.id] = known(3, day: "2026-12-27", due: "2027-01-02") }
-            XCTAssertEqual(FormulaRules.quiz(level, known: state, on: day, using: &dice).count, FormulaRules.fewestADay)
-            XCTAssertEqual(FormulaRules.today(level, known: state, on: day), FormulaToday(done: 0, total: FormulaRules.fewestADay))
-            XCTAssertEqual(FormulaRules.extra(level, known: state, using: &dice).count, FormulaRules.quizSize)
+            // Every one mastered: nothing to do, however long it's been, and
+            // extra practice doesn't make it something.
+            for f in all { state[f.id] = known(3, day: "2026-12-27", due: "2027-01-01") }
+            state[all[0].id] = known(3, day: "2026-12-20", due: "2026-12-25")
+            XCTAssertTrue(FormulaRules.quiz(level, known: state, on: day, using: &dice).isEmpty)
+            XCTAssertEqual(FormulaRules.today(level, known: state, on: day), FormulaToday(done: 0, total: 0))
+            let extra = FormulaRules.extra(level, known: state, using: &dice).map(\.formula)
+            XCTAssertEqual(extra.count, FormulaRules.quizSize)
+            XCTAssertEqual(extra.first, all[0].id, "the longest since it was up")
+            for id in extra { state[id]?.answered(firstTry: true, on: day) }
+            XCTAssertEqual(FormulaRules.today(level, known: state, on: day), FormulaToday(done: 0, total: 0))
+
+            // One missed there isn't mastered any more: once more today, and it's tomorrow's too.
+            state[all[20].id]?.answered(firstTry: false, on: day)
+            XCTAssertEqual(FormulaRules.today(level, known: state, on: day), FormulaToday(done: 0, total: 1))
+            XCTAssertEqual(FormulaRules.quiz(level, known: state, on: day, using: &dice).map(\.formula), [all[20].id])
+            state[all[20].id]?.answered(firstTry: true, on: day)
+            XCTAssertTrue(FormulaRules.today(level, known: state, on: day).isDone)
+            XCTAssertEqual(FormulaRules.today(level, known: state, on: "2026-12-29").total, 1)
         }
     }
 

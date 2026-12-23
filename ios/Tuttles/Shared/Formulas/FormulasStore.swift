@@ -70,12 +70,12 @@ final class FormulasStore: DailyPractice {
         clock = PracticeClock()
     }
 
-    /// The demo's: kept for each of them until the app's closed. `--formulas-new` has met none yet.
+    /// The demo's: kept for each of them until the app's closed. `--formulas-new` has met none yet, and `--formulas-mastered` has mastered them all.
     func openDemo(_ who: DemoFamily.Kid) {
         let fresh = !FileManager.default.fileExists(atPath: file(who.id).path)
         open(for: who.id)
         guard fresh, saved.level == nil else { return }
-        saved = Saved(known: CommandLine.arguments.contains("--formulas-new") ? [:] : DemoFormulas.known(who.level), level: who.level)
+        saved = Saved(known: DemoFormulas.known(who.level), level: who.level)
         save()
     }
 

@@ -389,11 +389,13 @@ heart, a few minutes a day until they do. On the iPhone and the Mac.
 - A formula is mastered once it's right on the first try on three different
   days, with longer between them each time; a miss starts the count over
   (`FormulaMastery.swift`). Each day asks for the ones that are up again and
-  some not met yet, 15 at most and 3 at least, so it gets shorter as they're
-  mastered. A mastered one still comes back now and then. The website works
-  out the day's amount by the same rules (`formulaToday` in
-  `src/lib/tuttles/formulas.ts`) for Today and the Parent Dashboard, which
-  shows how many each kid has mastered and, behind that, every formula.
+  some not met yet, 15 at most. A mastered one is never asked for again, so
+  the days get shorter and once they're all mastered Formulas isn't on Today
+  at all; practice is still there for whoever wants it, and a miss there puts
+  that formula back in the count. The website works out the day's amount by
+  the same rules (`formulaToday` in `src/lib/tuttles/formulas.ts`) for Today
+  and the Parent Dashboard, which shows how many each kid has mastered and,
+  behind that, every formula.
 - The quiz is the day's formulas. The first time, it asks
   which formula is right; after that, mostly to use it, with new numbers every
   time (`FormulaMaker`). Every wrong choice is a mistake somebody makes and
@@ -410,7 +412,7 @@ heart, a few minutes a day until they do. On the iPhone and the Mac.
   (`tuttles_formula_known`), so their phone and the Mac agree. No coins.
 - `--demo --formulas` opens on it (`--formulas-lower` for the Lower Level's),
   `--formulas-start` straight into a quiz (with `--formulas-new`, before
-  any have been met), and `--formulas-sheet` on the sheet.
+  any have been met, or `--formulas-mastered`, once they all are), and `--formulas-sheet` on the sheet.
 
 ### Times Tables
 

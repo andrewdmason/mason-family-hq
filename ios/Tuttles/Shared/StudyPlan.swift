@@ -146,7 +146,9 @@ extension ChatStore {
             guard FormulasStore.shared.owner == ownerID, day == MathStore.day() else { return nil }
             // (Minutes from a website from before mastery.)
             if item.isTimed { return FormulasStore.shared.kept(day) }
+            // (With nothing to do here, the other device may know of something.)
             let mine = FormulasStore.shared.today
+            guard mine.total > 0 else { return nil }
             return mine.isDone ? item.goal : min(mine.done, item.goal - 1)
         case "reading":
             return ReadingStore.shared.owner == ownerID ? ReadingStore.shared.done(on: day).count : nil

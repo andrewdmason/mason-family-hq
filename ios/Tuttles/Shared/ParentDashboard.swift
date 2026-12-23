@@ -470,7 +470,7 @@ private struct DashboardToday: View {
         Row(name: "Reading", goal: "\(ReadingRules.daily) passages", unit: "passages") {
             Done(amount: $0.passages, met: $0.passages >= ReadingRules.daily, right: $0.readingCorrect ?? 0, total: $0.readingAnswered ?? 0)
         },
-        Row(name: "Formulas", goal: "the day's set", unit: "minutes") {
+        Row(name: "Formulas", goal: "the day's set", unit: "minutes", isFor: { ($0.formulas?.today.total ?? 1) > 0 }) {
             Done(amount: Int($0.formulasMinutes), met: $0.formulasDone, right: $0.formulasCorrect ?? 0, total: $0.formulasAnswered ?? 0)
         },
         Row(name: "Times Tables", goal: "right answers", unit: "right answers", isFor: \.doesTimes) {
