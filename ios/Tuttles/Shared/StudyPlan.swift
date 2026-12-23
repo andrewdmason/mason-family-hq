@@ -74,7 +74,6 @@ struct StudyDay: Codable, Hashable, Identifiable {
     var left: Int { items.filter { !$0.met }.count }
     /// Everything asked is done. A day that asks nothing isn't one.
     var isDone: Bool { !items.isEmpty && left == 0 }
-    var isStarted: Bool { items.contains { $0.amount > 0 } }
 }
 
 struct StudyPlan: Codable, Hashable {
@@ -231,7 +230,7 @@ enum DemoStudyPlan {
         let known = [vocab(DemoVocab.ms(kid.id)), formulas(done: set.done, of: set.total)]
         if let last = SectionStore.shared.done(on: today).first { return known + [section("", "", done: false).finished(last)] }
         guard let next = SectionStore.shared.next else { return known }
-        return known + [section("\(next.kind.name) section", "\(next.questions.count) questions in \(next.minutes) minutes, timed like the real test.", done: false)]
+        return known + [section("\(next.kind.name) section", "\(next.questions.count) questions in \(next.minutes) minutes.", done: false)]
     }
 
     private static func vocab(_ ms: Int) -> StudyItem {
@@ -240,7 +239,7 @@ enum DemoStudyPlan {
 
     private static func formulas(done: Int, of total: Int) -> StudyItem {
         let minutes = FormulaRules.minutes(total)
-        return .init(id: "formulas", kind: "formulas", title: "Formulas", detail: "About \(minutes) minute\(minutes == 1 ? "" : "s"). It gets shorter as you master them.",
+        return .init(id: "formulas", kind: "formulas", title: "Formulas", detail: "About \(minutes) minute\(minutes == 1 ? "" : "s").",
                      unit: "count", goal: total, amount: done, met: done >= total, byHand: false)
     }
 

@@ -81,13 +81,9 @@ struct FormulasHomeView: View {
     private func send() { Task { await formulas.upload(store, level: level) } }
 
     private func page(_ level: VocabLevel) -> some View {
-        let all = FormulaSheet.formulas(level)
         let today = formulas.today(level)
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("\(level.name). The test doesn't give you any formulas, so these are the ones to know by heart.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 if store.asParent {
                     Picker("Level", selection: Binding(get: { level }, set: { self.level = $0; formulas.use($0) })) {
                         Text(VocabLevel.lower.name).tag(VocabLevel.lower)
@@ -101,11 +97,7 @@ struct FormulasHomeView: View {
                 Button { showingSheet = true } label: {
                     HStack(spacing: 14) {
                         Image(systemName: "list.bullet.rectangle").font(.title2).foregroundStyle(TuttlesLook.accent)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Formula sheet").font(.headline)
-                            Text("All \(all.count), to look up any time, and how close each one is.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
+                        Text("Formula sheet").font(.headline)
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }

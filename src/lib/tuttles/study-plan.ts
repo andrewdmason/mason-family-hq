@@ -137,7 +137,7 @@ function formulasItem(level: StudyLevel, day: string, { today, known, days }: Fo
     id: "formulas",
     kind: "formulas",
     title: "Formulas",
-    detail: `About ${minutes} minute${minutes === 1 ? "" : "s"}. It gets shorter as you master them.`,
+    detail: `About ${minutes} minute${minutes === 1 ? "" : "s"}.`,
     unit: "count",
     goal: now.total,
     amount: met ? now.total : now.done,
@@ -173,7 +173,7 @@ function sectionItem(level: StudyLevel, day: string, done: StudyDone, off: typeo
   const ahead = Array.from({ length: daysBetween(today, day) }, (_, i) => addDays(today, i));
   const before = ahead.filter((d) => inPlan(d) && !isDayOff(level, d, off) && !(d === today && (taken.has(d) || done.checks.has(checkKey(d, "section")))));
   const slot = next[before.length];
-  return slot ? item(`${SECTION_NAMES[slot.kind]} section`, `${slot.questions} questions in ${slot.minutes} minutes, timed like the real test.`, false) : null;
+  return slot ? item(`${SECTION_NAMES[slot.kind]} section`, `${slot.questions} questions in ${slot.minutes} minutes.`, false) : null;
 }
 
 /** How many days back and ahead are sent: the week behind to look at, and enough ahead for a device that's offline. */
