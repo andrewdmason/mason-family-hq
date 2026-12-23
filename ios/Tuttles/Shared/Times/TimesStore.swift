@@ -1,8 +1,8 @@
 import SwiftUI
 
 // What Times tables keeps, a file for each person on each device: how well
-// each fact is known, the time spent each day (5 minutes is the goal), and the
-// best game. The website (/tuttles/api/times) puts a kid's devices
+// each fact is known, the time spent and the right answers each day, and the
+// best game. What a day asks for is the website's to say (StudyPlan.swift). The website (/tuttles/api/times) puts a kid's devices
 // together and shows the parents. It all works with no connection.
 
 @MainActor
@@ -21,6 +21,8 @@ final class TimesStore: DailyPractice {
         var start = 1
         /// Time the website has from their other devices, by day.
         var elsewhere: [String: Int] = [:]
+        /// And the right answers. Nil in a file from before they were counted.
+        var rightElsewhere: [String: Int]?
         /// Days not sent since they last changed.
         var unsent: Set<String> = []
     }
@@ -28,8 +30,6 @@ final class TimesStore: DailyPractice {
     private var saved = Saved()
     private(set) var owner: UUID?
     var clock = PracticeClock()
-    let dailyMinutes = TimesRules.dailyMinutes
-    let goalNote = "Five minutes a day. The game and practice both count."
 
     var known: [String: TimesKnown] { saved.known }
     var best: Int { saved.best }
@@ -54,6 +54,20 @@ final class TimesStore: DailyPractice {
         saved = Saved(known: known, best: best)
         clock = PracticeClock()
     }
+
+    /// The demo's: kept for each of them until the app's closed. `--times-new` has met none yet.
+    func openDemo(_ who: DemoFamily.Kid) {
+        let fresh = !FileManager.default.fileExists(atPath: file(who.id).path)
+        open(for: who.id)
+        guard fresh, saved.known.isEmpty else { return }
+        let isNew = CommandLine.arguments.contains("--times-new")
+        saved = Saved(days: isNew ? [:] : [MathStore.day(): FormulaDay(ms: 45_000, answered: 14, correct: 12)],
+                      known: isNew ? [:] : DemoTimes.known(who.level), best: isNew ? 0 : 1_720, top: isNew ? 0 : 4)
+        save()
+    }
+
+    /// A day's right answers on every device, which is what the day's goal counts.
+    func right(on day: String) -> Int { self.day(day).correct + (saved.rightElsewhere?[day] ?? 0) }
 
     func kept(_ day: String) -> Int { (saved.days[day]?.ms ?? 0) + (saved.elsewhere[day] ?? 0) }
     func add(_ ms: Int, to day: String) { change(day) { $0.ms += ms } }
@@ -103,7 +117,7 @@ final class TimesStore: DailyPractice {
               self.owner == owner, owner == store.ownerID else { return }
         struct Sent: Encodable { let day: String; let ms: Int; let answered: Int; let correct: Int }
         struct Body: Encodable { let device: String; let days: [Sent]; let facts: [String: TimesKnown]; let best: Int; let top: Int }
-        struct Reply: Decodable { let elsewhere: [String: Int]; let facts: [String: TimesKnown]; let best: Int; let top: Int }
+        struct Reply: Decodable { let elsewhere: [String: Int]; let right: [String: Int]?; let facts: [String: TimesKnown]; let best: Int; let top: Int }
         let sending = saved.unsent.reduce(into: [String: FormulaDay]()) { $0[$1] = saved.days[$1] }
         let body = Body(device: saved.device,
                         days: sending.map { Sent(day: $0.key, ms: $0.value.ms, answered: $0.value.answered, correct: $0.value.correct) },
@@ -122,6 +136,7 @@ final class TimesStore: DailyPractice {
         // A day that moved on while it was being sent goes again next time.
         for (day, sent) in sending where saved.days[day] == sent { saved.unsent.remove(day) }
         saved.elsewhere = reply.elsewhere
+        saved.rightElsewhere = reply.right
         saved.best = max(saved.best, reply.best)
         saved.top = max(saved.top, reply.top)
         take(reply.facts)
@@ -145,7 +160,6 @@ final class TimesStore: DailyPractice {
     }
 
     private func file(_ owner: UUID) -> URL {
-        URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "io.mason.tuttles")
-            .appending(path: "times").appending(path: owner.uuidString.lowercased() + ".json")
+        KeptFiles.folder.appending(path: "times").appending(path: owner.uuidString.lowercased() + ".json")
     }
 }

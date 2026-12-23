@@ -134,7 +134,7 @@ final class TimesTests: XCTestCase {
     func testNoQuestionTwiceRunning() {
         for seed in UInt64(0)..<60 {
             let store = TimesStore()
-            store.openEmpty(known: DemoTimes.known)
+            store.openEmpty(known: DemoTimes.known(.lower))
             let cards = play(store, on: .now, seed: seed) { $0.product % 3 != 0 }.map(\.card.fact)
             for (a, b) in zip(cards.prefix(TimesRules.roundSize), cards.dropFirst().prefix(TimesRules.roundSize - 1)) { XCTAssertNotEqual(a, b, "seed \(seed)") }
         }
@@ -268,6 +268,70 @@ final class TimesTests: XCTestCase {
         let usual = Double(rest.map { count[$0] ?? 0 }.reduce(0, +)) / Double(rest.count)
         XCTAssertGreaterThan(Double(count[TimesFact(5, 10)] ?? 0), usual * 1.8)
         XCTAssertGreaterThan(Double(count[TimesFact(2, 7)] ?? 0), usual * 1.8)
+    }
+
+    /// Weakness is against their own: the slowest and the most missed at the top, level ones level.
+    func testWeaknessIsAgainstTheirOwn() {
+        var known = all(stage: 4, ms: 1200)
+        XCTAssertEqual(Set(TimesRules.weakness(known).values), [0])
+        known["7x8"]?.ms = 1900
+        known["6x7"] = TimesKnown(stage: 1, seen: 2, missed: 2)
+        known["6x9"]?.missed = 3
+        let weak = TimesRules.weakness(known)
+        XCTAssertEqual(weak["6x7"], 1)
+        XCTAssertGreaterThan(weak["7x8"]!, 0.9)
+        XCTAssertGreaterThan(weak["6x9"]!, 0.9)
+        XCTAssertEqual(weak["2x2"], 0)
+        XCTAssertTrue(TimesRules.weakness([:]).isEmpty)
+    }
+
+    /// The worst third come up more, but it's still a mix: the best third are there too.
+    func testTheWorstArePepperedIn() {
+        var known = all(stage: 3, ms: 0)
+        for (i, fact) in TimesFact.all.enumerated() { known[fact.id]!.ms = 1000 + (i * 29 % 66) * 30 }
+        let slowest = TimesFact.all.sorted { known[$0.id]!.ms > known[$1.id]!.ms }
+        var count: [TimesFact: Int] = [:]
+        for seed in UInt64(0)..<30 {
+            for case .hit(let drop, _) in fall(start: 9, known: known, seed: seed, limit: 40, thinks: { _ in 0.4 }).events { count[drop.card.fact, default: 0] += 1 }
+        }
+        func share(_ facts: ArraySlice<TimesFact>) -> Double { Double(facts.map { count[$0] ?? 0 }.reduce(0, +)) / Double(count.values.reduce(0, +)) }
+        print("times: worst third \(share(slowest.prefix(22))), best third \(share(slowest.suffix(22)))")
+        XCTAssertGreaterThan(share(slowest.prefix(22)), 0.4)
+        XCTAssertLessThan(share(slowest.prefix(22)), 0.65)
+        XCTAssertGreaterThan(share(slowest.suffix(22)), 0.12)
+    }
+
+    /// One they're bad at comes up even at a level that doesn't have its table, now and then; one they've not met doesn't.
+    func testTheirWorstComeUpAtAnyLevel() {
+        var known = all(stage: 3, ms: 1500)
+        known["7x8"] = TimesKnown(stage: 1, seen: 3, missed: 2, due: day, ms: 6000)
+        known["6x8"] = nil
+        var seen = 0, total = 0
+        for seed in UInt64(0)..<40 {
+            for case .hit(let drop, _) in fall(start: 1, known: known, seed: seed, limit: 30, thinks: { _ in 1 }).events where drop.card.fact.a > 2 {
+                XCTAssertNotEqual(drop.card.fact.id, "6x8")
+                if drop.card.fact.id == "7x8" { seen += 1 }
+                total += 1
+            }
+        }
+        XCTAssertGreaterThan(seen, 20)
+        XCTAssertLessThan(Double(seen) / Double(total), 0.5)
+    }
+
+    /// A fact they know that lands too fast for anybody isn't a miss; one with time to answer is, and so is one they don't know.
+    func testLandingFastSaysNothingAboutAFactTheyKnow() {
+        func counted(_ start: Int, _ stage: Int) -> Bool {
+            fall(start: start, known: all(stage: stage, ms: 1500), seed: 5) { _ in nil }.events.contains { if case .counted = $0 { true } else { false } }
+        }
+        XCTAssertFalse(counted(10, 3))
+        XCTAssertTrue(counted(1, 3))
+        XCTAssertTrue(counted(10, 1))
+    }
+
+    /// The slowest first, with those never got right above them all.
+    func testTheListIsSlowestFirst() {
+        let ranked = TimesSpeedsButton.ranked(["2x2": 900, "7x8": 5200, "6x7": 0, "3x9": 3100, "8x7": 1])
+        XCTAssertEqual(ranked.map(\.fact.id), ["6x7", "7x8", "3x9", "2x2"])
     }
 
     func testAMissedFactComesBack() {

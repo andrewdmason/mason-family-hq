@@ -29,10 +29,6 @@ struct PracticeClock {
 @MainActor
 protocol DailyPractice: AnyObject, Observable {
     var clock: PracticeClock { get set }
-    /// The day's goal, in minutes.
-    var dailyMinutes: Int { get }
-    /// What counts, for the card: "Five minutes a day. …"
-    var goalNote: String { get }
     var hasUnsent: Bool { get }
     /// A day's time so far on every device, as last kept.
     func kept(_ day: String) -> Int
@@ -43,8 +39,6 @@ protocol DailyPractice: AnyObject, Observable {
 }
 
 extension DailyPractice {
-    var dailyMs: Int { dailyMinutes * 60_000 }
-
     /// A screen that counts has come up.
     func begin(_ holder: UUID, at now: Date = .now) {
         count(to: now)
@@ -133,51 +127,6 @@ extension ChatStore {
 
 // MARK: - Its views
 
-/// Today's minutes against the goal, and the week's.
-struct PracticeTodayCard: View {
-    let practice: any DailyPractice
-
-    var body: some View {
-        let today = MathStore.day()
-        let ms = practice.ms(on: today)
-        let done = ms >= practice.dailyMs
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Today").font(.title2.weight(.bold))
-                Spacer()
-                Text("\(VocabRules.clock(ms)) of \(VocabRules.clock(practice.dailyMs))")
-                    .font(.title3.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(done ? VocabLook.rightText : .secondary)
-            }
-            ProgressView(value: min(1, Double(ms) / Double(practice.dailyMs)))
-                .tint(done ? VocabLook.right : TuttlesLook.accent)
-                .accessibilityHidden(true)
-            Text(done ? "Your five minutes are done." : practice.goalNote)
-                .font(.subheadline)
-                .foregroundStyle(done ? VocabLook.rightText : .secondary)
-            HStack(spacing: 0) {
-                ForEach((0..<7).map { VocabDay.add(today, $0 - 6) }, id: \.self) { day in
-                    let spent = practice.ms(on: day)
-                    VStack(spacing: 5) {
-                        Image(systemName: spent >= practice.dailyMs ? "checkmark.circle.fill" : spent > 0 ? "circle.bottomhalf.filled" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(spent >= practice.dailyMs ? VocabLook.right : .secondary)
-                        Text(DashboardDates.date(day).formatted(.dateTime.weekday(.narrow)))
-                            .font(.caption.weight(day == today ? .bold : .regular))
-                            .foregroundStyle(day == today ? .primary : .secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(DashboardDates.date(day).formatted(.dateTime.weekday(.wide))), \(DashboardSubject.minutes(spent)) minutes")
-                }
-            }
-            .padding(.top, 4)
-        }
-        .padding(20)
-        .vocabGlass(radius: 24)
-    }
-}
-
 /// Counts the time a screen is open.
 struct PracticeClocked: ViewModifier {
     let practice: any DailyPractice
@@ -194,14 +143,14 @@ struct PracticeClocked: ViewModifier {
     }
 }
 
-/// Today's time, running, green once the goal is met.
+/// Today's time on Formulas, running, green once the goal is met.
 struct PracticeClockLabel: View {
-    let practice: any DailyPractice
+    let practice: FormulasStore
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let ms = practice.ms(on: MathStore.day(context.date), at: context.date)
-            let done = ms >= practice.dailyMs
+            let done = ms >= FormulaRules.dailyMs
             HStack(spacing: 4) {
                 Image(systemName: done ? "checkmark.circle.fill" : "clock")
                 Text(VocabRules.clock(ms)).monospacedDigit()
@@ -209,7 +158,7 @@ struct PracticeClockLabel: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(done ? VocabLook.rightText : .secondary)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Today, \(DashboardSubject.minutes(ms)) of \(practice.dailyMinutes) minutes")
+            .accessibilityLabel("Today, \(DashboardSubject.minutes(ms)) of \(FormulaRules.dailyMinutes) minutes")
         }
         .fixedSize()
     }

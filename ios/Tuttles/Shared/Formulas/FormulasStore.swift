@@ -37,8 +37,6 @@ final class FormulasStore: DailyPractice {
     private(set) var owner: UUID?
     /// The quiz and the sheet are what count.
     var clock = PracticeClock()
-    let dailyMinutes = FormulaRules.dailyMinutes
-    let goalNote = "The quiz and the sheet both count."
 
     var known: [String: FormulaKnown] { saved.known }
     var hasUnsent: Bool { !saved.unsent.isEmpty }

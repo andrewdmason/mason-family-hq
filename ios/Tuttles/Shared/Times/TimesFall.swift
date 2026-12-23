@@ -102,6 +102,8 @@ struct TimesFall {
     /// How far everything drops for a wrong answer, so guessing doesn't pay.
     static let penalty = 0.07
     static let hintAt = 0.4
+    /// How often one of their worst comes up from outside the level.
+    static let worstEvery = 5
 
     init(start: Int) {
         self.start = start
@@ -126,7 +128,9 @@ struct TimesFall {
         }
         if let landed = lowest, landed.y >= 1 {
             isOver = true
-            let counted: [Event] = landed.isMissed ? [] : [.counted(landed.card, right: false, ms: 0)]
+            // One they know, that came down too fast for anybody: that says nothing about whether they know it.
+            let hadNoTime = (known[landed.card.fact.id]?.standing == .known) && (time - landed.since) * 1000 < Double(landed.card.quickMs)
+            let counted: [Event] = landed.isMissed || hadNoTime ? [] : [.counted(landed.card, right: false, ms: 0)]
             return counted + [.landed(landed)]
         }
         if time >= nextAt, drops.count < TimesLevels.atOnce(level) { drop(known, day, &dice) }
@@ -155,8 +159,9 @@ struct TimesFall {
         nextAt = time + TimesLevels.fall(level) * 0.5
     }
 
-    /// The next fact: one that's due back this game, or else by chance, the
-    /// slow, the shaky and this level's own much likelier than the ones they have.
+    /// The next fact: one that's due back this game, or else by chance, the ones
+    /// they're worst at and this level's own likelier than the rest. One in
+    /// five is one of their worst from a table this level doesn't have yet.
     private mutating func pick(_ known: [String: TimesKnown], _ day: String, _ dice: inout Dice) -> TimesFact {
         let open = TimesLevels.facts(level), new = Set(TimesLevels.new(level))
         func fits(_ f: TimesFact) -> Bool {
@@ -164,11 +169,22 @@ struct TimesFall {
         }
         if let i = again.firstIndex(where: { $0.at <= made && $0.fact != recent.last && fits($0.fact) }) { return again.remove(at: i).fact }
         let waiting = Set(again.map(\.fact)), late = Set(recent.suffix(5))
-        let list = open.filter { fits($0) && !waiting.contains($0) && !late.contains($0) }
+        func free(_ f: TimesFact) -> Bool { fits(f) && !waiting.contains(f) && !late.contains(f) }
+        let weak = TimesRules.weakness(known)
+        if dice.int(1...Self.worstEvery) == 1 {
+            let here = Set(open)
+            let worst = TimesFact.all.filter { f in
+                guard let k = known[f.id], !here.contains(f), (weak[f.id] ?? 0) >= 0.67 else { return false }
+                return (k.standing != .known || k.isSlow) && free(f)
+            }
+            if let fact = worst.randomElement(using: &dice) { return fact }
+        }
+        let list = open.filter(free)
         func weight(_ f: TimesFact) -> Int {
             let k = known[f.id] ?? TimesKnown()
             if k.stage == 0 { return taught.count >= Self.teachPerGame ? 0 : new.contains(f) ? 12 : 6 }
-            var w = k.stage == 1 ? 14 : k.isSlow ? 12 : k.stage == 2 ? 6 : 2
+            var w = 3 + Int((9 * (weak[f.id] ?? 0)).rounded())
+            if k.stage == 1 { w += 3 }
             if k.due <= day { w += 4 }
             if new.contains(f) { w *= 2 }
             return w

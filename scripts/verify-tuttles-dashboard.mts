@@ -213,6 +213,7 @@ console.log("tuttles dashboard: ok");
     assert.deepEqual([seen.known, seen.total, seen.best, seen.top], [3, 66, 4200, 6]);
     assert.deepEqual(seen.stuck, [{ fact: "6x7", missed: 6 }, { fact: "7x8", missed: 4 }]);
     assert.equal(seen.usualMs, 3100);
+    assert.deepEqual(seen.speeds, { "7x8": 2000, "2x5": 2000, "6x7": 5200, "9x9": 3100, "2x2": 0 });
     assert.deepEqual(seen.slow, [{ fact: "6x7", ms: 5200 }, { fact: "9x9", ms: 3100 }]);
   }
   assert.ok("error" in parseTimes({ device: "phone", days: [] }));

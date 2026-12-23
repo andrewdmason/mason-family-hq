@@ -2,7 +2,7 @@ import SwiftUI
 
 // Times tables' screens: the falling game's way in (the game itself is
 // TimesFallView.swift) with a level to start at; the grid that fills in as
-// facts are learned, with the day's five minutes; and practice, typed answers
+// facts are learned, with what the day asks for; and practice, typed answers
 // with no clock and every miss taught and put right before moving on.
 
 struct TimesHomeView: View {
@@ -20,9 +20,9 @@ struct TimesHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                TimesTodayCard()
                 TimesStartCard(start: $start)
                 practice
-                PracticeTodayCard(practice: times)
                 TimesGridCard(known: times.known) { opened = $0 }
             }
             .padding(.horizontal, 20)
@@ -58,7 +58,8 @@ struct TimesHomeView: View {
         store.openHouse()
         defer { start = min(max(times.start, TimesLevels.starts.lowerBound), TimesLevels.starts.upperBound) }
         if store.isDemo {
-            if times.known.isEmpty { times.openEmpty(known: CommandLine.arguments.contains("--times-new") ? [:] : DemoTimes.known, best: 1_720) }
+            times.openDemo(DemoFamily.using(store))
+            if store.plan == nil { Task { await store.refreshPlan() } }
             // For trying it out: straight into a game or practice.
             if CommandLine.arguments.contains("--times-start") { playing = .round }
             if let at = CommandLine.arguments.firstIndex(of: "--times-play") {
@@ -69,6 +70,8 @@ struct TimesHomeView: View {
             return
         }
         if let owner = store.ownerID { times.open(for: owner) }
+        // What the day asks for, when they came straight here.
+        if store.plan == nil { Task { await store.refreshPlan() } }
         send()
     }
 
@@ -92,6 +95,48 @@ struct TimesHomeView: View {
         }
         .buttonStyle(.plain)
         .vocabGlass(radius: 22)
+    }
+}
+
+private extension ChatStore {
+    /// What today asks for of Times Tables. Nil when it asks for none: they know them all, or it's a parent.
+    var timesToday: StudyItem? { asParent ? nil : studyToday(MathStore.day())?.items.first { $0.kind == "times" } }
+}
+
+/// The day's right answers, when it asks for some.
+struct TimesTodayCard: View {
+    @Environment(ChatStore.self) private var store
+
+    var body: some View {
+        if let item = store.timesToday {
+            HStack(spacing: 14) {
+                StudyMark(item: item)
+                Text(item.met ? "Done for today" : "\(item.amount) of \(item.goal) right today").font(.headline).monospacedDigit()
+                Spacer(minLength: 0)
+            }
+            .padding(18)
+            .vocabGlass(radius: 22)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// The same, small, at the top of a game or a round.
+struct TimesTodayLabel: View {
+    @Environment(ChatStore.self) private var store
+
+    var body: some View {
+        if let item = store.timesToday {
+            HStack(spacing: 4) {
+                if item.met { Image(systemName: "checkmark.circle.fill") }
+                Text("\(min(item.amount, item.goal)) of \(item.goal)").monospacedDigit()
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(item.met ? VocabLook.rightText : .secondary)
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Today, \(item.amount) of \(item.goal) right")
+        }
     }
 }
 
@@ -225,6 +270,7 @@ private struct TimesGridCard: View {
                     .font(.headline).monospacedDigit().foregroundStyle(.secondary)
             }
             TimesGrid(standing: { known[$0.id]?.standing ?? .new }, open: open)
+            TimesSpeedsButton(title: "Average times", ms: known.filter { $0.value.seen > 0 }.mapValues(\.ms))
             HStack(spacing: 14) {
                 ForEach([TimesKnown.Standing.learning, .nearly, .known], id: \.self) { s in
                     HStack(spacing: 5) {
@@ -463,7 +509,7 @@ struct TimesTop<Middle: View>: View {
                 .buttonBorderShape(.circle)
                 .keyboardShortcut(.cancelAction)
             middle
-            PracticeClockLabel(practice: TimesStore.shared)
+            TimesTodayLabel()
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
@@ -630,7 +676,7 @@ struct TimesRoundView: View {
                     }
                     .font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
                 }
-                PracticeTodayCard(practice: times)
+                TimesTodayCard()
             }
             .padding(20)
             .vocabColumn()
@@ -648,12 +694,19 @@ struct TimesRoundView: View {
 /// Some way in, for `--demo`: the easy tables known, a few being learned.
 @MainActor
 enum DemoTimes {
-    static var known: [String: TimesKnown] {
-        let day = MathStore.day()
-        return Dictionary(uniqueKeysWithValues: TimesFact.all.prefix(38).enumerated().map { i, fact in
-            let stage = i < 20 ? 3 : i < 30 ? 2 : 1
+    /// Oscar has a way to go; Sebastian has most of them.
+    static func known(_ level: VocabLevel) -> [String: TimesKnown] {
+        let day = MathStore.day(), done = level == .lower ? 20 : 50, met = level == .lower ? 38 : 66
+        return Dictionary(uniqueKeysWithValues: TimesFact.all.prefix(met).enumerated().map { i, fact in
+            let stage = i < done ? 3 : i < done + 10 ? 2 : 1
             return (fact.id, TimesKnown(stage: stage, seen: 6, missed: stage == 1 ? 1 + i % 4 : 0, due: day, moved: VocabDay.add(day, -1),
-                                       ms: [5200, 4100, 2900, 1700][stage == 3 ? 3 : stage == 2 ? 2 : i % 2], at: i))
+                                       ms: [5200, 4100, 2900, 1700][stage == 3 ? 3 : stage == 2 ? 2 : i % 2] + i * 37 % 600, at: i))
         })
+    }
+
+    /// What a day asks for, as the website works it out (timesGoal in src/lib/tuttles/times.ts).
+    static func goal(_ level: VocabLevel, _ known: [String: TimesKnown]) -> Int {
+        let all = TimesFact.all.count, left = all - TimesRules.count(known)
+        return left <= 3 ? 0 : max(10, Int((Double((level == .lower ? 40 : 25) * left) / Double(all) / 5).rounded()) * 5)
     }
 }

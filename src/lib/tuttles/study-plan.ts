@@ -9,6 +9,7 @@
 
 import { FORMULAS_BY_MASTERY, FORMULAS_MOST, FORMULAS_OLD_GOAL_MS, formulaToday, type FormulasKnown } from "@/lib/tuttles/formulas";
 import { SECTION_FORMAT, type SectionKind } from "@/lib/tuttles/sections";
+import { TIMES_START, timesDay, timesGoal, type TimesDayRow, type TimesFacts } from "@/lib/tuttles/times";
 import { DAY_QUESTIONS, DAY_QUESTIONS_BETTER, TEST_DATE, addDays, daysBetween } from "@/lib/words/schedule";
 
 export type StudyLevel = "lower" | "middle";
@@ -43,7 +44,7 @@ export type StudyItem = {
   /** What it's checked off by; the same every day. */
   id: string;
   /** Where the app goes for it: a kind it doesn't know has nowhere to go and is only listed. */
-  kind: "vocab" | "formulas" | "reading" | "section";
+  kind: "vocab" | "formulas" | "times" | "reading" | "section";
   title: string;
   /** A line under the title; empty for none. */
   detail: string;
@@ -63,6 +64,8 @@ export type StudyDone = {
   /** Vocab, by day: the questions answered, and whether that was the day done (dayDone in schedule.ts). */
   vocab: Map<string, { answered: number; done: boolean }>;
   formulas: FormulasDone;
+  /** Times Tables: how well each fact is known now, and the days gone by. */
+  times: { facts: TimesFacts; days: TimesDayRow[] };
   sections: SectionsDone;
   /** Things checked off by hand, as "2026-12-23 section". */
   checks: Set<string>;
@@ -107,8 +110,9 @@ export function studyDay(level: StudyLevel, day: string, done: StudyDone, off = 
     items: [
       vocabItem(level, done.vocab.get(day)),
       formulasItem(level, day, done.formulas),
+      timesItem(level, day, done.times),
       sectionItem(level, day, done, off),
-      // (No sections left: not asked for that day.)
+      // (No sections left, or every times table known: not asked for that day.)
     ].filter((i): i is StudyItem => i !== null && i.goal > 0),
   };
 }
@@ -142,6 +146,14 @@ function formulasItem(level: StudyLevel, day: string, { today, known, days }: Fo
     met,
     byHand: false,
   };
+}
+
+/** The day's Times Tables, in right answers: fewer as the facts are learned, and none once they all are (timesGoal). */
+function timesItem(level: StudyLevel, day: string, { facts, days }: StudyDone["times"]): StudyItem | null {
+  if (day < TIMES_START) return null;
+  const { right, goal: kept } = timesDay(days, day);
+  const goal = kept ?? timesGoal(level, facts);
+  return { id: "times", kind: "times", title: "Times Tables", detail: "", unit: "count", goal, amount: right, met: right >= goal, byHand: false };
 }
 
 /** About how long a formula question takes (FormulaRules.secondsEach). */
@@ -189,7 +201,7 @@ export function parseCheck(body: unknown, level: StudyLevel, today: string): { d
   const { day, item, done } = body as Record<string, unknown>;
   if (typeof day !== "string" || typeof item !== "string" || typeof done !== "boolean") return { error: "day, item and done are needed" };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today || day < addDays(today, -DAYS_BACK)) return { error: "that day can't be changed" };
-  const nothing: StudyDone = { vocab: new Map(), formulas: { today, known: {}, days: [] }, sections: { today, taken: new Map(), next: null }, checks: new Set() };
+  const nothing: StudyDone = { vocab: new Map(), formulas: { today, known: {}, days: [] }, times: { facts: {}, days: [] }, sections: { today, taken: new Map(), next: null }, checks: new Set() };
   if (!studyDay(level, day, nothing).items.some((i) => i.id === item && i.byHand)) return { error: "that isn't something to check off" };
   return { day, item, done };
 }

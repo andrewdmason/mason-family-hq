@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { timeElsewhere } from "@/lib/tuttles/formulas";
-import { mergeFacts, parseFacts, parseTimes } from "@/lib/tuttles/times";
+import { TIMES_START, mergeFacts, parseFacts, parseTimes, rightElsewhere, timesDay, timesGoal } from "@/lib/tuttles/times";
 import { jsonBody, NO_STORE, vocabCaller } from "@/lib/tuttles/vocab";
 import { wordsToday } from "@/lib/words/day";
 import { addDays } from "@/lib/words/schedule";
@@ -15,11 +15,13 @@ export const runtime = "nodejs";
  *
  *   POST   Authorization: Bearer …   (X-Tuttles-Kid: a parent's device used as a kid)
  *     { device, days: [{ day, ms, answered, correct }], facts: { "7x8": { stage, … } }, best, top }
- *   → { elsewhere: { "2026-12-23": ms, … }, facts, best, top }
+ *   → { elsewhere: { "2026-12-23": ms, … }, right: { "2026-12-23": 12, … }, facts, best, top }
  *
  * Days are that device's running totals and facts are merged by which was
  * answered last, so sending again is harmless. What comes back is everything
- * their devices know between them.
+ * their devices know between them: `elsewhere` is the time on the others, and
+ * `right` the right answers. The first word of a day settles what that day
+ * asks for (timesGoal), by the facts as they were before it.
  */
 export async function POST(request: Request) {
   const caller = await vocabCaller(request);
@@ -30,17 +32,25 @@ export async function POST(request: Request) {
 
   const admin = createAdminClient();
   const updated_at = new Date().toISOString();
-  const [had, days] = await Promise.all([
+  const [had, before] = await Promise.all([
     admin.from("tuttles_times_facts").select("facts, best, top").eq("user_id", caller.userId).maybeSingle(),
-    input.days.length > 0
-      ? admin.from("tuttles_times_days").upsert(
-          input.days.map((d) => ({ user_id: caller.userId, device: input.device, ...d, updated_at })),
-          { onConflict: "user_id,day,device" },
-        )
-      : null,
+    admin.from("tuttles_times_days").select("day, correct, goal").eq("user_id", caller.userId).in("day", input.days.map((d) => d.day)),
   ]);
-  const failed = had.error ?? days?.error;
+  const failed = had.error ?? before.error;
   if (failed) return NextResponse.json({ error: failed.message }, { status: 500 });
+  if (input.days.length > 0) {
+    // (A parent playing as themselves isn't asked for any.)
+    const level = caller.parentSelf ? null : caller.profile?.level;
+    const asks = (level === "lower" || level === "middle") ? timesGoal(level, parseFacts(had.data?.facts)) : null;
+    const { error } = await admin.from("tuttles_times_days").upsert(
+      input.days.map((d) => ({
+        user_id: caller.userId, device: input.device, ...d, updated_at,
+        goal: d.day < TIMES_START ? null : (timesDay(before.data ?? [], d.day).goal ?? asks),
+      })),
+      { onConflict: "user_id,day,device" },
+    );
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  }
 
   const facts = mergeFacts(parseFacts(had.data?.facts), input.facts);
   const best = Math.max(had.data?.best ?? 0, input.best);
@@ -51,9 +61,9 @@ export async function POST(request: Request) {
   }
   const { data, error } = await admin
     .from("tuttles_times_days")
-    .select("day, device, ms")
+    .select("day, device, ms, correct")
     .eq("user_id", caller.userId)
     .gte("day", addDays(wordsToday(), -7));
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ elsewhere: timeElsewhere(data ?? [], input.device), facts, best, top }, NO_STORE);
+  return NextResponse.json({ elsewhere: timeElsewhere(data ?? [], input.device), right: rightElsewhere(data ?? [], input.device), facts, best, top }, NO_STORE);
 }

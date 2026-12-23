@@ -413,7 +413,7 @@ private struct TimesFallOver: View {
                     }
                     .font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
                 }
-                PracticeTodayCard(practice: TimesStore.shared)
+                TimesTodayCard()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)

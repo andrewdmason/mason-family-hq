@@ -422,7 +422,10 @@ time (made for Oscar, 2026-12-23). 7 × 8 and 8 × 7 are one fact: 66 in all.
   Tuttles. Ten right is a level: faster, more at once, harder tables. Like
   Tetris it can start at any of levels 1 to 10, where an answer is worth that
   many times as much, and twice as much again caught at the top. It goes on
-  until one lands. Unknown and slow facts come up most; one still being learned
+  until one lands. The facts they're worst at come up more
+  (`TimesRules.weakness`: how long each takes and how often it's missed,
+  against the rest of theirs), and one in five is one of their worst from a
+  table the level doesn't have. One still being learned
   gets a hint partway (and falls slower, up to level 5), for half the points; a wrong answer
   drops everything a little. Pay is `TimesPay` (`HousePay.swift`).
 - **Practice** (`TimesRound`) is 20 typed answers. A new fact is tried cold, so
@@ -433,10 +436,18 @@ time (made for Oscar, 2026-12-23). 7 × 8 and 8 × 7 are one fact: 66 in all.
 - **Known** (`TimesKnown`) is right and under three seconds on different days,
   going up once a day at most. A miss starts it over. Known facts come back
   after 3, 6 and 12 days, sometimes as 7 × ? = 56.
-- **Speed**: each fact keeps how long a right answer takes lately. The Parent
-  Dashboard names the slowest and the usual time.
-- Minutes count as Formulas' do (`Shared/DailyPractice.swift`, both of them),
-  five a day. `/tuttles/api/times` keeps the days and the facts, merging a
+- A fact they know that lands with less than three seconds to answer isn't
+  counted as a miss: every game ends with one landing.
+- **Speed**: each fact keeps how long a right answer takes lately (each new one
+  is a third of it). "Average times" lists them, the slowest first, on Times
+  Tables and on the Parent Dashboard (`TimesSpeeds.swift`).
+- **The day's amount** is right answers, not minutes (`timesGoal` in
+  `src/lib/tuttles/times.ts`): with nothing known, 40 for Oscar and 25 for
+  Sebastian, two or three minutes at most; fewer as facts are known,
+  10 at least, and none once all but three are. It's settled the first time the
+  website hears of a day (`tuttles_times_days.goal`), so a day that's done stays
+  done. It's on Today from 2026-12-24.
+- `/tuttles/api/times` keeps the days and the facts, merging a
   kid's devices by which answered a fact last. It all works offline.
 - It's for both kids, on the Parent Dashboard too.
 - `--demo --times` opens on it (`--times-new` with nothing learned),

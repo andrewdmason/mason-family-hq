@@ -50,6 +50,14 @@ final class StudyPlanTests: XCTestCase {
         XCTAssertEqual(item.with(atLeast: 15, in: "count").met, true)
     }
 
+    /// Times Tables goes to its page and counts right answers.
+    func testTimesTablesIsRightAnswers() {
+        let item = StudyItem(id: "times", kind: "times", title: "Times Tables", detail: "", unit: "count", goal: 40, amount: 12, met: false, byHand: false)
+        XCTAssertEqual(item.route, .times)
+        XCTAssertEqual(item.progress, "12 of 40")
+        XCTAssertEqual(item.with(atLeast: 40, in: "count").met, true)
+    }
+
     func testCheckingOffAndBack() throws {
         var plan = try plan()
         let before = plan
