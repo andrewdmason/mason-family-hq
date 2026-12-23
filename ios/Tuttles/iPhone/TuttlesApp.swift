@@ -87,6 +87,7 @@ struct ChatsView: View {
         // `--mine`: a parent's own, rather than the kids'.
         let mine = args.contains("--mine")
         if args.contains("--vocab") { return (mine ? .myVocab : .vocab, [], false) }
+        if args.contains("--reading") { return (mine ? .myReading : .reading, [], false) }
         if args.contains("--formulas") { return (mine ? .myFormulas : .formulas, [], false) }
         if args.contains("--math") { return (mine ? .myMath : .math, [], false) }
         if args.contains("--house") { return (mine ? .myHouse : .house, [], false) }
@@ -207,10 +208,7 @@ struct ChatsView: View {
         case .vocabProgress:
             VocabProgressView().menuButton(isRoot)
         case .reading, .myReading:
-            // Reading is laid out for a Mac's window so far; nothing on the phone opens this.
-            ContentUnavailableView("Reading is on the Mac", systemImage: "text.book.closed",
-                                   description: Text("Passages are read side by side with their questions, on the Mac for now."))
-                .menuButton(isRoot)
+            ReadingHomeView().menuButton(isRoot)
         case .formulas, .myFormulas:
             FormulasHomeView().menuButton(isRoot)
         case .math, .myMath:

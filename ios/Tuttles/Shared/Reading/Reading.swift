@@ -13,7 +13,8 @@ import Observation
 // (/tuttles/api/reading/passages, supabase/migrations/00243) and kept on the
 // device for when there's no connection. A level with none yet gets the
 // placeholders the app does ship (Reading/Bank, `source` "placeholder").
-// What's done is kept on this device (ReadingStore). Each passage's chest
+// What's done is kept on this device (ReadingStore), and the scores are shared
+// between a kid's devices through the website. Each passage's chest
 // pays into the house's purse, which does go to the website (ReadingReveal.swift).
 
 
@@ -236,6 +237,10 @@ struct ReadingResult: Codable, Hashable {
     let ms: Int
     let at: Date
     var marks: [Range<Int>] = []
+
+    /// Done on another device, only the score comes down (ReadingStore.refreshResults):
+    /// without what was picked there's nothing to go over.
+    var canLookOver: Bool { picked.count == total }
 }
 
 /// A passage being worked on, and after it's marked, being gone over.
@@ -292,6 +297,22 @@ final class ReadingAttempt: Identifiable {
 
     func elapsedMs(at now: Date) -> Int { result?.ms ?? max(0, Int(now.timeIntervalSince(started) * 1000)) }
 
+    /// When the app was left, part way through.
+    private var left: Date?
+
+    /// The app's been left (a call, or the phone put away): that time isn't
+    /// spent on the passage, so the clock leaves it out.
+    func leave(at now: Date = Date()) {
+        guard result == nil, left == nil else { return }
+        left = now
+    }
+
+    func comeBack(at now: Date = Date()) {
+        guard let away = left else { return }
+        left = nil
+        if result == nil { started += max(0, now.timeIntervalSince(away)) }
+    }
+
     /// The clock from nothing again: the passage is only now in front of them.
     func startClock() {
         guard result == nil, answered == 0 else { return }
@@ -307,6 +328,12 @@ final class ReadingAttempt: Identifiable {
 
     func next() { go(to: current + 1) }
     func previous() { go(to: current - 1) }
+
+    /// The next question still to answer after the open one, going round to
+    /// the start again. Nil when there's none but the open one.
+    var nextUnanswered: Int? {
+        (1..<max(1, count)).map { (current + $0) % count }.first { picked[$0] == nil }
+    }
 
     // MARK: Answering
 
@@ -473,6 +500,10 @@ final class ReadingStore {
                 HouseStore.shared.pay(key: ReadingPay.dayKey(day), coins: ReadingPay.dayCoins, gems: 0, from: "reading")
             }
         }
+        keep()
+    }
+
+    private func keep() {
         guard let owner, let data = try? Self.encoder.encode(saved) else { return }
         let url = file(owner)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -508,6 +539,48 @@ final class ReadingStore {
         request.httpBody = body
         _ = try? await URLSession.shared.data(for: request)
     }
+
+    /// A passage done, as the website keeps it: the score and not the choices.
+    struct Kept: Decodable {
+        let passage: String
+        let level: VocabLevel
+        let correct: Int
+        let total: Int
+        let ms: Int
+        let at: Date
+    }
+
+    /// What's been done on their other devices, so a passage finished on the
+    /// Mac isn't given out again on the phone. Left as it was if the website can't be reached.
+    func refreshResults(_ store: ChatStore) async {
+        guard !bankOnly, let owner, !store.isDemo, !store.showingParentView,
+              let token = try? await store.client.auth.session.accessToken else { return }
+        var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/reading/results"))
+        request.timeoutInterval = 8
+        store.authorize(&request, token: token, mine: store.playingAsSelf)
+        struct Reply: Decodable { let results: [Kept] }
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let reply = try? Self.decoder.decode(Reply.self, from: data),
+              // Someone else may be using the app by now.
+              self.owner == owner else { return }
+        merge(reply.results)
+    }
+
+    /// Adds the ones not done here. One done here stays as it is: it has the
+    /// choices too. Nothing is paid: the device it was done on did that.
+    func merge(_ kept: [Kept]) {
+        let new = kept.filter { saved.results[$0.passage] == nil }
+        guard !new.isEmpty else { return }
+        for one in new {
+            saved.results[one.passage] = ReadingResult(passage: one.passage, level: one.level, picked: [], correct: one.correct,
+                                                       total: one.total, ms: one.ms, at: one.at)
+        }
+        keep()
+    }
+
+    /// Nothing done yet, as far as this device knows.
+    var isEmpty: Bool { saved.results.isEmpty }
 
     /// The passages done on a day (the family's, "2026-11-30"), at any level, in the order they were done.
     func done(on day: String) -> [ReadingResult] {

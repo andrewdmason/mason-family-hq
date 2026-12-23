@@ -84,7 +84,7 @@ enum Route: Hashable {
     /// How a kid is doing, off their path: today, the words mastered, the ones giving trouble.
     case vocabProgress
     /// ISEE reading comprehension practice, a passage at a time
-    /// (Shared/Reading), for a kid. On the Mac only, so far.
+    /// (Shared/Reading), for a kid.
     case reading
     /// The ISEE's math formulas: a sheet of them and a quiz on it (Shared/Formulas), for a kid.
     case formulas

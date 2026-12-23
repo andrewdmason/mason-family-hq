@@ -77,6 +77,47 @@ final class ReadingTests: XCTestCase {
         XCTAssertEqual(ReadingPay.dayCoins, 50)
     }
 
+    func testPassagesDoneOnAnotherDeviceArentGivenOutAgain() throws {
+        let store = ReadingStore.shared
+        store.openEmpty()
+        defer { store.openEmpty() }
+        let passages = ReadingBank.passages(.middle)
+        let here = try XCTUnwrap(ReadingAttempt.sample(passages[0], level: .middle, marked: true).result)
+        store.record(here)
+        func kept(_ id: String) -> ReadingStore.Kept {
+            .init(passage: id, level: .middle, correct: 6, total: 6, ms: 1000, at: Date())
+        }
+        store.merge([kept(passages[0].id), kept(passages[1].id)])
+        // The one done here keeps its choices.
+        XCTAssertEqual(store.result(for: passages[0].id), here)
+        XCTAssertTrue(here.canLookOver)
+        XCTAssertEqual(store.result(for: passages[1].id)?.canLookOver, false)
+        XCTAssertEqual(store.next(.middle)?.number, 3)
+    }
+
+    func testTimeAwayFromTheAppIsntCounted() throws {
+        let passage = try XCTUnwrap(ReadingBank.passages(.lower).first)
+        let attempt = ReadingAttempt(passage: passage, level: .lower, number: 1)
+        let start = attempt.started
+        attempt.leave(at: start.addingTimeInterval(60))
+        attempt.comeBack(at: start.addingTimeInterval(3660))
+        XCTAssertEqual(Double(attempt.elapsedMs(at: start.addingTimeInterval(3670))), 70_000, accuracy: 5)
+    }
+
+    func testTheNextQuestionStillToAnswer() throws {
+        let passage = try XCTUnwrap(ReadingBank.passages(.lower).first)
+        let attempt = ReadingAttempt(passage: passage, level: .lower, number: 1)
+        attempt.pick(0)
+        XCTAssertEqual(attempt.nextUnanswered, 1)
+        attempt.go(to: 4)
+        // Round to the start, past the one that's answered.
+        XCTAssertEqual(attempt.nextUnanswered, 1)
+        for index in 1..<4 { attempt.go(to: index); attempt.pick(0) }
+        attempt.go(to: 4)
+        XCTAssertNil(attempt.nextUnanswered)
+        XCTAssertFalse(attempt.isComplete)
+    }
+
     func testTheTestsPaceForAPassage() {
         XCTAssertEqual(ReadingRules.paceMs(.lower), 300_000)
         XCTAssertEqual(ReadingRules.paceMs(.middle), 350_000)
