@@ -57,6 +57,8 @@ struct ReadingHomeView: View {
     @Environment(SideMenuState.self) private var menu: SideMenuState?
     @State private var level: VocabLevel?
     @State private var attempt: ReadingAttempt?
+    /// The passages are being asked for.
+    @State private var fetching = false
     private let reading = ReadingStore.shared
 
     var body: some View {
@@ -71,7 +73,7 @@ struct ReadingHomeView: View {
             } else if let level {
                 list(level)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView("Opening Reading…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background { VocabBackdrop(mood: .calm) }
@@ -79,7 +81,7 @@ struct ReadingHomeView: View {
         .kidUsing(store.actingKid)
         .task { await open() }
         // The passages as the website has them now; the list follows if they've changed.
-        .task { await reading.refreshPassages(store) }
+        .task { await fetch() }
         // A passage has the whole window: the sidebar goes, as for a Math run.
         .onChange(of: attempt == nil) { _, closed in
             menu?.locked = !closed
@@ -89,6 +91,13 @@ struct ReadingHomeView: View {
             menu?.locked = false
             menu?.running = false
         }
+    }
+
+    private func fetch() async {
+        guard !fetching else { return }
+        fetching = true
+        await reading.refreshPassages(store)
+        fetching = false
     }
 
     /// Whose passages these are and at which level: what this device already
@@ -106,8 +115,10 @@ struct ReadingHomeView: View {
             // Any done here before they were sent, or while there was no connection.
             Task { await reading.upload(store) }
             // And any done on their other device. The first time here that's
-            // waited for, or they'd be given the first passage again.
-            if reading.isEmpty { await reading.refreshResults(store) } else { Task { await reading.refreshResults(store) } }
+            // waited for, or they'd be given the first passage again; but not
+            // for long, and the list follows when they do come.
+            let refresh = { @MainActor in await reading.refreshResults(store) }
+            await ReadingStore.wait(atMost: reading.isEmpty ? .seconds(3) : .zero, for: refresh)
         }
         // A parent as themselves can do either level, and starts at Lower:
         // that's the one with the real passages from the book.
@@ -171,8 +182,10 @@ struct ReadingHomeView: View {
                 }
                 .padding(.top, ReadingLook.top)
 
-                ReadingToday(todays: todays, next: next, left: left, today: today,
-                             perDay: reading.perDay, streak: reading.streak(today: today))
+                if !reading.needsPassages {
+                    ReadingToday(todays: todays, next: next, left: left, today: today,
+                                 perDay: reading.perDay, streak: reading.streak(today: today))
+                }
 
                 if !history.isEmpty {
                     Text("Done").font(.title3.weight(.semibold)).padding(.top, 4)
@@ -194,7 +207,22 @@ struct ReadingHomeView: View {
         .scrollContentBackground(.hidden)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             Group {
-                if next != nil {
+                if reading.needsPassages {
+                    VStack(spacing: 12) {
+                        Text(fetching ? "Getting your passages. This can take a minute if the signal's weak."
+                             : "Reading needs the internet once, to get your passages. After that it works without.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button { Task { await fetch() } } label: {
+                            Group { if fetching { ProgressView() } else { Text("Try again") } }
+                                .font(.headline).frame(maxWidth: .infinity).frame(height: 40)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(TuttlesLook.accent)
+                        .disabled(fetching)
+                    }
+                } else if next != nil {
                     Button { start(level) } label: {
                         Text(todays.count < ReadingRules.daily ? "Start passage \(todays.count + 1) of \(ReadingRules.daily) today" : "Read another passage")
                             .font(.headline).frame(maxWidth: .infinity).frame(height: 40)

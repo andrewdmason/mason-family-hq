@@ -95,6 +95,19 @@ final class ReadingTests: XCTestCase {
         XCTAssertEqual(store.next(.middle)?.number, 3)
     }
 
+    func testASlowConnectionIsOnlyWaitedForSoLong() async {
+        let clock = ContinuousClock()
+        let slow = await clock.measure {
+            await ReadingStore.wait(atMost: .milliseconds(200)) { try? await Task.sleep(for: .seconds(5)) }
+        }
+        XCTAssertLessThan(slow, .seconds(2))
+        // What comes back in time is there by the time it's done waiting.
+        var came = false
+        let quick = await clock.measure { await ReadingStore.wait(atMost: .seconds(5)) { came = true } }
+        XCTAssertTrue(came)
+        XCTAssertLessThan(quick, .seconds(2))
+    }
+
     func testTimeAwayFromTheAppIsntCounted() throws {
         let passage = try XCTUnwrap(ReadingBank.passages(.lower).first)
         let attempt = ReadingAttempt(passage: passage, level: .lower, number: 1)
