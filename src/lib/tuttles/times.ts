@@ -51,6 +51,47 @@ export function mergeFacts(a: TimesFacts, b: TimesFacts): TimesFacts {
   return out;
 }
 
+// MARK: What a day asks for
+
+/** The first day some Times Tables is asked for. */
+export const TIMES_START = "2026-12-24";
+
+/**
+ * The right answers a day asks for with nothing known yet: two or three
+ * minutes for Oscar (lower), who's learning them, and less for Sebastian
+ * (Andrew, 2026-12-23). It goes down with the facts left to know, to TIMES_FEWEST.
+ */
+export const TIMES_MOST = { lower: 40, middle: 25 };
+export const TIMES_FEWEST = 10;
+/** This many short of every fact is still all of them, so a slip or two doesn't bring it back. */
+export const TIMES_SPARE = 3;
+
+export const timesKnown = (facts: TimesFacts) => Object.values(facts).filter((f) => f.stage >= TIMES_KNOWN_STAGE).length;
+
+/** Right answers to ask for in a day, in fives; 0 once they have the lot. */
+export function timesGoal(level: "lower" | "middle", facts: TimesFacts): number {
+  const left = TIMES_TOTAL - timesKnown(facts);
+  if (left <= TIMES_SPARE) return 0;
+  return Math.max(TIMES_FEWEST, Math.round((TIMES_MOST[level] * left) / TIMES_TOTAL / 5) * 5);
+}
+
+/** A day of it on one device. */
+export type TimesDayRow = { day: string; correct: number; goal?: number | null };
+
+/** A day over every device: its right answers, and what it asked for, if that's been kept. */
+export function timesDay(rows: TimesDayRow[], day: string): { right: number; goal: number | null } {
+  const those = rows.filter((r) => r.day === day);
+  const goals = those.map((r) => r.goal).filter((g) => g != null);
+  return { right: those.reduce((n, r) => n + r.correct, 0), goal: goals.length > 0 ? Math.min(...goals) : null };
+}
+
+/** The right answers each day has on the devices other than this one. */
+export function rightElsewhere(rows: (TimesDayRow & { device: string })[], device: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of rows) if (r.device !== device) out[r.day] = (out[r.day] ?? 0) + r.correct;
+  return out;
+}
+
 export type TimesInput = { device: string; days: FormulaDay[]; dropped: number; facts: TimesFacts; best: number; top: number };
 
 /** What the device sent: `{ device, days, facts, best, top }`: `best` is the most points in a game, `top` the highest level reached. */
@@ -74,6 +115,8 @@ export type DashboardTimes = {
   stuck: { fact: string; missed: number }[];
   usualMs: number | null;
   slow: { fact: string; ms: number }[];
+  /** Every fact met, and how long a right answer takes, lately; 0 when there hasn't been one. */
+  speeds: Record<string, number>;
 };
 
 /** How many facts to work on it names. */
@@ -87,7 +130,7 @@ export function dashboardTimes(row: { facts: unknown; best: number; top: number 
   const facts = Object.entries(parseFacts(row.facts));
   const speeds = facts.map(([, f]) => f.ms).filter((ms) => ms > 0).sort((a, b) => a - b);
   return {
-    known: facts.filter(([, f]) => f.stage >= TIMES_KNOWN_STAGE).length,
+    known: timesKnown(Object.fromEntries(facts)),
     total: TIMES_TOTAL,
     best: row.best,
     top: row.top,
@@ -103,5 +146,6 @@ export function dashboardTimes(row: { facts: unknown; best: number; top: number 
       .sort(([ka, a], [kb, b]) => b.ms - a.ms || ka.localeCompare(kb))
       .slice(0, TIMES_STUCK)
       .map(([fact, f]) => ({ fact, ms: f.ms })),
+    speeds: Object.fromEntries(facts.filter(([, f]) => f.seen > 0).map(([key, f]) => [key, f.ms])),
   };
 }

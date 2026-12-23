@@ -5,6 +5,8 @@
 // (ios/Tuttles/Shared/Formulas); the tables are supabase/migrations/
 // 00250_tuttles_formula_days.sql and 00256_tuttles_formula_mastery.sql.
 
+import { addDays } from "@/lib/words/schedule";
+
 /** One day on one device: its running totals, not what's new since last time. */
 export type FormulaDay = { day: string; ms: number; answered: number; correct: number };
 
@@ -97,9 +99,10 @@ export const FORMULA_MASTERED = 3;
 /** Before mastery the goal was five minutes a day, so that's what a day back then goes by. */
 export const FORMULAS_BY_MASTERY = "2026-12-24";
 export const FORMULAS_OLD_GOAL_MS = 5 * 60 * 1000;
-/** The most a day asks for, and the fewest. */
+/** The most a day asks for. There's no fewest: with none due, nothing's asked. */
 export const FORMULAS_MOST = 15;
-export const FORMULAS_FEWEST = 3;
+/** Days until one's asked again, by how many days in a row it's been right (FormulaKnown.wait). */
+export const FORMULA_WAIT = [1, 1, 2, 5, 7, 14];
 
 /** The formulas in it that make sense; anything else is dropped. */
 export function parseKnown(v: unknown): FormulasKnown {
@@ -122,13 +125,16 @@ export function mergeKnown(a: FormulasKnown, b: FormulasKnown): FormulasKnown {
   return out;
 }
 
-/** The day's formulas, as FormulaRules.today has it in the app: change one, change both. */
+/**
+ * The day's formulas, as FormulaRules.today has it in the app: change one,
+ * change both. A mastered one is never asked for, so it's none once they all
+ * are, and extra practice (one that's mastered, or wasn't due) doesn't count.
+ */
 export function formulaToday(level: "lower" | "middle", known: FormulasKnown, today: string): { done: number; total: number } {
   const states = FORMULA_IDS[level].map((id) => known[id]);
-  const asked = states.filter((k) => k && k.seen > 0 && k.day === today);
-  const open = states.filter((k) => !(k && k.seen > 0 && k.day === today));
-  const due = open.filter((k) => !k || k.seen === 0 || k.due <= today).length;
-  const more = Math.max(0, Math.min(FORMULAS_MOST - asked.length, Math.max(due, FORMULAS_FEWEST - asked.length), open.length));
+  const asked = states.filter((k) => k && k.seen > 0 && k.day === today && k.right <= FORMULA_MASTERED && k.due === addDays(today, FORMULA_WAIT[k.right]));
+  const due = states.filter((k) => !k || k.seen === 0 || (k.right < FORMULA_MASTERED && k.due <= today)).length;
+  const more = Math.max(0, Math.min(FORMULAS_MOST - asked.length, due));
   return { done: asked.filter((k) => !k!.owed).length, total: asked.length + more };
 }
 

@@ -83,7 +83,7 @@ export async function GET(request: Request) {
         // Times tables: the same, and how well each fact is known.
         admin
           .from("tuttles_times_days")
-          .select("day, ms, answered, correct")
+          .select("day, ms, answered, correct, goal")
           .eq("user_id", s.userId)
           .gte("day", addDays(today, -(DASHBOARD_DAYS + 1)))
           .then(({ data, error }) => {

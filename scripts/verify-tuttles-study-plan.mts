@@ -7,9 +7,11 @@
 
 import assert from "node:assert/strict";
 import { DAYS_AHEAD, DAYS_BACK, PLAN_END, PLAN_START, checkKey, parseCheck, sectionFor, studyDay, studyDays, type SectionsDone, type StudyDone } from "../src/lib/tuttles/study-plan";
+import { FORMULA_IDS } from "../src/lib/tuttles/formulas";
+import type { TimesFacts } from "../src/lib/tuttles/times";
 import { addDays } from "../src/lib/words/schedule";
 
-const none: StudyDone = { vocab: new Map(), formulas: { today: addDays(PLAN_START, 1), known: {}, days: [] }, sections: { today: addDays(PLAN_START, 1), taken: new Map(), next: null }, checks: new Set() };
+const none: StudyDone = { vocab: new Map(), formulas: { today: addDays(PLAN_START, 1), known: {}, days: [] }, times: { facts: {}, days: [] }, sections: { today: addDays(PLAN_START, 1), taken: new Map(), next: null }, checks: new Set() };
 const noDaysOff = { both: [], lower: [], middle: [] };
 const day = (n: number) => addDays(PLAN_START, n);
 
@@ -27,24 +29,48 @@ const did: StudyDone = {
     },
     days: [{ day: day(1), ms: 299_999, answered: 2, done: false }],
   },
+  times: { facts: {}, days: [{ day: day(1), correct: 30, goal: 25 }] },
   sections: none.sections,
   checks: new Set([checkKey(day(1), "section")]),
 };
 const one = studyDay("middle", day(1), did, noDaysOff);
-assert.deepEqual(one.items.map((i) => [i.id, i.goal, i.amount, i.met]), [["vocab", 50, 64, true], ["formulas", 15, 1, false], ["section", 1, 1, true]]);
+assert.deepEqual(one.items.map((i) => [i.id, i.goal, i.amount, i.met]), [["vocab", 50, 64, true], ["formulas", 15, 1, false], ["times", 25, 30, true], ["section", 1, 1, true]]);
 // One short isn't done; a day done by the ten minutes, as it was asked before, is. More than it asks is only suggested, to one kid.
 const vocab = (level: "lower" | "middle", n: number) => studyDay(level, day(n), did, noDaysOff).items[0];
 assert.deepEqual([vocab("middle", 2).amount, vocab("middle", 2).met, vocab("middle", 0).amount, vocab("middle", 0).met], [49, false, 50, true]);
 assert.deepEqual([vocab("middle", 1).detail, vocab("lower", 1).detail], ["Try for 80 if you can.", ""]);
-assert.match(one.items[2].title, /Quantitative Reasoning/);
-assert.match(one.items[2].detail, /^35 minutes, on Test/);
-assert.match(studyDay("lower", day(1), none, noDaysOff).items[2].detail, /^35 minutes, on Test/);
+assert.match(one.items[3].title, /Quantitative Reasoning/);
+assert.match(one.items[3].detail, /^35 minutes, on Test/);
+assert.match(studyDay("lower", day(1), none, noDaysOff).items[3].detail, /^35 minutes, on Test/);
 assert.ok(studyDay("middle", day(3), did, noDaysOff).items.every((i) => !i.met), "yesterday's doesn't count today");
+
+// Once they're all mastered, the day doesn't ask for any.
+const mastered = Object.fromEntries(FORMULA_IDS.lower.map((id) => [id, { right: 3, seen: 3, missed: 0, day: day(0), due: day(5), owed: false, at: 1 }]));
+const free = (n: number) => studyDay("lower", day(n), { ...none, formulas: { today: day(1), known: mastered, days: [] } }, noDaysOff).items.map((i) => i.id);
+assert.deepEqual([free(1), free(7)], [["vocab", "times", "section"], ["vocab", "times", "section"]]);
 
 // Formulas on days gone by: done if a device said so; five minutes' worth before mastery, and not since.
 const back = (d: string, ms: number, done: boolean) =>
   studyDay("lower", d, { ...none, formulas: { today: day(5), known: {}, days: [{ day: d, ms, answered: 20, done }] } }, noDaysOff).items[1].met;
 assert.deepEqual([back(day(0), 300_000, false), back(day(0), 200_000, false), back(day(2), 400_000, false), back(day(2), 90_000, true)], [true, false, false, true]);
+
+// Times Tables: not asked for on the plan's first day; more for Oscar, less as the facts are known, and gone once they are.
+const facts = (known: number): TimesFacts =>
+  Object.fromEntries(
+    Array.from({ length: 11 }, (_, a) => Array.from({ length: 11 - a }, (_, b) => `${a + 2}x${a + b + 2}`))
+      .flat()
+      .map((key, i) => [key, { stage: i < known ? 3 : 2, seen: 4, missed: 0, due: "", moved: "", ms: 2000, at: 1 }]),
+  );
+const tables = (level: "lower" | "middle", n: number, known: number, days: StudyDone["times"]["days"] = []) =>
+  studyDay(level, day(n), { ...none, times: { facts: facts(known), days } }, noDaysOff).items.find((i) => i.id === "times");
+assert.equal(tables("lower", 0, 0), undefined);
+assert.deepEqual([0, 20, 33, 50, 62].map((k) => tables("lower", 1, k)?.goal), [40, 30, 20, 10, 10]);
+assert.deepEqual([0, 20, 33, 50, 62].map((k) => tables("middle", 1, k)?.goal), [25, 15, 15, 10, 10]);
+assert.deepEqual([63, 66].map((k) => tables("lower", 1, k)), [undefined, undefined]);
+// What the day asked for is settled once it's started: facts slipping since don't undo it. Two devices add up.
+const both = tables("lower", 1, 0, [{ day: day(1), correct: 12, goal: 20 }, { day: day(1), correct: 8, goal: 20 }, { day: day(2), correct: 50, goal: 40 }]);
+assert.deepEqual([both?.goal, both?.amount, both?.met], [20, 20, true]);
+assert.equal(tables("lower", 1, 0, [{ day: day(1), correct: 9, goal: 0 }]), undefined, "a day that asked nothing");
 
 // The section is taken in the app. A day it was done says which and how it went, and the days ahead go down Practice Tests' own order.
 const slot = (kind: "verbal" | "quantitative" | "reading" | "math") => ({ kind, questions: 34, minutes: 20 });

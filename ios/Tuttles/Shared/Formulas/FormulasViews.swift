@@ -92,7 +92,7 @@ struct FormulasHomeView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
-                FormulaTodayCard(today: today)
+                if today.total > 0 { FormulaTodayCard(today: today) }
                 FormulaMasteryCard(level: level, known: formulas.known)
                 Button { showingSheet = true } label: {
                     HStack(spacing: 14) {
@@ -113,7 +113,7 @@ struct FormulasHomeView: View {
         }
         .scrollContentBackground(.hidden)
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            PracticeButton(today.isDone ? "Practice more" : today.done > 0 ? "Keep going" : "Start") { start(level) }
+            PracticeButton(today.total == 0 ? "Practice" : today.isDone ? "Practice more" : today.done > 0 ? "Keep going" : "Start") { start(level) }
         }
     }
 }
@@ -311,7 +311,8 @@ struct FormulaQuizView: View {
                     Text("\(right) of \(asked)").font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
                     Text("right on the first try").font(.title3).foregroundStyle(.secondary)
                 }
-                FormulaTodayCard(today: formulas.today(level))
+                let today = formulas.today(level)
+                if today.total > 0 { FormulaTodayCard(today: today) }
                 FormulaMasteryCard(level: level, known: formulas.known)
                 if !toReview.isEmpty {
                     Text("To look over").font(.title3.weight(.semibold))

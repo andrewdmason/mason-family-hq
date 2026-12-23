@@ -389,11 +389,13 @@ heart, a few minutes a day until they do. On the iPhone and the Mac.
 - A formula is mastered once it's right on the first try on three different
   days, with longer between them each time; a miss starts the count over
   (`FormulaMastery.swift`). Each day asks for the ones that are up again and
-  some not met yet, 15 at most and 3 at least, so it gets shorter as they're
-  mastered. A mastered one still comes back now and then. The website works
-  out the day's amount by the same rules (`formulaToday` in
-  `src/lib/tuttles/formulas.ts`) for Today and the Parent Dashboard, which
-  shows how many each kid has mastered and, behind that, every formula.
+  some not met yet, 15 at most. A mastered one is never asked for again, so
+  the days get shorter and once they're all mastered Formulas isn't on Today
+  at all; practice is still there for whoever wants it, and a miss there puts
+  that formula back in the count. The website works out the day's amount by
+  the same rules (`formulaToday` in `src/lib/tuttles/formulas.ts`) for Today
+  and the Parent Dashboard, which shows how many each kid has mastered and,
+  behind that, every formula.
 - The quiz is the day's formulas. The first time, it asks
   which formula is right; after that, mostly to use it, with new numbers every
   time (`FormulaMaker`). Every wrong choice is a mistake somebody makes and
@@ -410,7 +412,7 @@ heart, a few minutes a day until they do. On the iPhone and the Mac.
   (`tuttles_formula_known`), so their phone and the Mac agree. No coins.
 - `--demo --formulas` opens on it (`--formulas-lower` for the Lower Level's),
   `--formulas-start` straight into a quiz (with `--formulas-new`, before
-  any have been met), and `--formulas-sheet` on the sheet.
+  any have been met, or `--formulas-mastered`, once they all are), and `--formulas-sheet` on the sheet.
 
 ### Times Tables
 
@@ -422,7 +424,10 @@ time (made for Oscar, 2026-12-23). 7 × 8 and 8 × 7 are one fact: 66 in all.
   Tuttles. Ten right is a level: faster, more at once, harder tables. Like
   Tetris it can start at any of levels 1 to 10, where an answer is worth that
   many times as much, and twice as much again caught at the top. It goes on
-  until one lands. Unknown and slow facts come up most; one still being learned
+  until one lands. The facts they're worst at come up more
+  (`TimesRules.weakness`: how long each takes and how often it's missed,
+  against the rest of theirs), and one in five is one of their worst from a
+  table the level doesn't have. One still being learned
   gets a hint partway (and falls slower, up to level 5), for half the points; a wrong answer
   drops everything a little. Pay is `TimesPay` (`HousePay.swift`).
 - **Practice** (`TimesRound`) is 20 typed answers. A new fact is tried cold, so
@@ -433,10 +438,18 @@ time (made for Oscar, 2026-12-23). 7 × 8 and 8 × 7 are one fact: 66 in all.
 - **Known** (`TimesKnown`) is right and under three seconds on different days,
   going up once a day at most. A miss starts it over. Known facts come back
   after 3, 6 and 12 days, sometimes as 7 × ? = 56.
-- **Speed**: each fact keeps how long a right answer takes lately. The Parent
-  Dashboard names the slowest and the usual time.
-- Minutes count as Formulas' do (`Shared/DailyPractice.swift`, both of them),
-  five a day. `/tuttles/api/times` keeps the days and the facts, merging a
+- A fact they know that lands with less than three seconds to answer isn't
+  counted as a miss: every game ends with one landing.
+- **Speed**: each fact keeps how long a right answer takes lately (each new one
+  is a third of it). "Average times" lists them, the slowest first, on Times
+  Tables and on the Parent Dashboard (`TimesSpeeds.swift`).
+- **The day's amount** is right answers, not minutes (`timesGoal` in
+  `src/lib/tuttles/times.ts`): with nothing known, 40 for Oscar and 25 for
+  Sebastian, two or three minutes at most; fewer as facts are known,
+  10 at least, and none once all but three are. It's settled the first time the
+  website hears of a day (`tuttles_times_days.goal`), so a day that's done stays
+  done. It's on Today from 2026-12-24.
+- `/tuttles/api/times` keeps the days and the facts, merging a
   kid's devices by which answered a fact last. It all works offline.
 - It's for both kids, on the Parent Dashboard too.
 - `--demo --times` opens on it (`--times-new` with nothing learned),

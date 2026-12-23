@@ -38,6 +38,7 @@ enum DemoFamily {
     /// Opens what's kept for them, made up the first time.
     static func open(_ kid: Kid) {
         FormulasStore.shared.openDemo(kid)
+        TimesStore.shared.openDemo(kid)
         SectionStore.shared.openDemo(kid)
         ReadingStore.shared.openDemo(kid)
     }

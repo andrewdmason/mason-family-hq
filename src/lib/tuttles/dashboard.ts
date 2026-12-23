@@ -6,6 +6,7 @@
 // they run in a script (scripts/verify-tuttles-dashboard.mts); the reading is
 // in the route (src/app/(tuttles)/tuttles/api/parent/dashboard/route.ts).
 
+import { timesDay } from "@/lib/tuttles/times";
 import { FORMULAS_BY_MASTERY, FORMULAS_OLD_GOAL_MS } from "@/lib/tuttles/formulas";
 import { countDays, dayIn, type Answered, type KidSummary, type Miss, type TopicStat } from "@/lib/tuttles/math";
 import { addDays, dayDone, streak, totalsByDay, troubleScore, type SessionTotals } from "@/lib/words/schedule";
@@ -43,6 +44,8 @@ export type DashboardDay = {
   timesMs: number;
   timesAnswered: number;
   timesCorrect: number;
+  /** The day's right answers of it were all there (timesGoal); false on a day that asked for none. */
+  timesMet: boolean;
   /** Words mastered by the end of the day, all told. */
   mastered: number;
 };
@@ -113,7 +116,7 @@ export type VocabSessionDay = SessionTotals & { correct: number };
 export type ReadingResultDay = { done_at: string; correct: number; total: number; ms: number };
 
 /** A day of Formulas or Times tables on one device (tuttles_formula_days, tuttles_times_days). */
-export type FormulaDayRow = { day: string; ms: number; answered: number; correct: number; done?: boolean };
+export type FormulaDayRow = { day: string; ms: number; answered: number; correct: number; done?: boolean; goal?: number | null };
 
 /**
  * The most one passage counts for. Its clock runs from opening it to
@@ -170,6 +173,7 @@ export function dashboardDays(input: {
     const r = reading.get(day);
     const f = drills.get(day);
     const x = tables.get(day);
+    const asked = timesDay(times, day);
     return {
       day,
       vocabMs: totals?.ms ?? 0,
@@ -189,14 +193,15 @@ export function dashboardDays(input: {
       timesMs: x?.ms ?? 0,
       timesAnswered: x?.answered ?? 0,
       timesCorrect: x?.correct ?? 0,
+      timesMet: asked.goal !== null && asked.goal > 0 && asked.right >= asked.goal,
       mastered: m,
     };
   });
 }
 
 /** Each day over every device it was done on. */
-function addUp(rows: FormulaDayRow[]): Map<string, Omit<FormulaDayRow, "day" | "done">> {
-  const byDay = new Map<string, Omit<FormulaDayRow, "day" | "done">>();
+function addUp(rows: FormulaDayRow[]): Map<string, Omit<FormulaDayRow, "day" | "done" | "goal">> {
+  const byDay = new Map<string, Omit<FormulaDayRow, "day" | "done" | "goal">>();
   for (const r of rows) {
     const d = byDay.get(r.day) ?? { ms: 0, answered: 0, correct: 0 };
     byDay.set(r.day, { ms: d.ms + r.ms, answered: d.answered + r.answered, correct: d.correct + r.correct });

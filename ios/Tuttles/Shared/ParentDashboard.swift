@@ -35,13 +35,13 @@ struct DashboardPayload: Decodable {
         var timesMs: Int? = nil
         var timesAnswered: Int? = nil
         var timesCorrect: Int? = nil
+        /// The day's right answers were all there. Nil from an older website.
+        var timesMet: Bool? = nil
         var id: String { day }
         var date: Date { DashboardDates.date(day) }
         var vocabMinutes: Double { Double(vocabMs) / 60_000 }
         var passages: Int { readingDone ?? 0 }
         var formulasMinutes: Double { Double(formulasMs ?? 0) / 60_000 }
-        var timesMinutes: Double { Double(timesMs ?? 0) / 60_000 }
-        var timesDone: Bool { (timesMs ?? 0) >= TimesRules.dailyMs }
         var formulasDone: Bool { formulasMet ?? ((formulasMs ?? 0) >= FormulaRules.dailyMs) }
     }
     struct Week: Decodable, Hashable, Identifiable {
@@ -131,6 +131,8 @@ struct DashboardPayload: Decodable {
             let ms: Int
         }
         let slow: [Slow]
+        /// Every fact met, and how long a right answer takes, lately; 0 when there hasn't been one. Nil from an older website.
+        var speeds: [String: Int]? = nil
     }
     /// Today's formulas, and how well each one is known (FormulaMastery.swift).
     struct Formulas: Decodable, Hashable {
@@ -353,7 +355,7 @@ private struct DashboardMinutes: View {
         } header: {
             Text("Minutes a day, last 7 days")
         } footer: {
-            Text("The goal is \(VocabRuleSet.dayQuestions) questions of Vocab\(kids.contains(where: \.doesTimes) ? ", \(TimesRules.dailyMinutes) minutes of Times Tables" : "") and the day's Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
+            Text("The goal is \(VocabRuleSet.dayQuestions) questions of Vocab\(kids.contains(where: \.doesTimes) ? ", the day's Times Tables" : "") and the day's Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
         }
     }
 
@@ -468,11 +470,11 @@ private struct DashboardToday: View {
         Row(name: "Reading", goal: "\(ReadingRules.daily) passages", unit: "passages") {
             Done(amount: $0.passages, met: $0.passages >= ReadingRules.daily, right: $0.readingCorrect ?? 0, total: $0.readingAnswered ?? 0)
         },
-        Row(name: "Formulas", goal: "the day's set", unit: "minutes") {
+        Row(name: "Formulas", goal: "the day's set", unit: "minutes", isFor: { ($0.formulas?.today.total ?? 1) > 0 }) {
             Done(amount: Int($0.formulasMinutes), met: $0.formulasDone, right: $0.formulasCorrect ?? 0, total: $0.formulasAnswered ?? 0)
         },
-        Row(name: "Times Tables", goal: "\(TimesRules.dailyMinutes) minutes", unit: "minutes", isFor: \.doesTimes) {
-            Done(amount: Int($0.timesMinutes), met: $0.timesDone, right: $0.timesCorrect ?? 0, total: $0.timesAnswered ?? 0)
+        Row(name: "Times Tables", goal: "right answers", unit: "right answers", isFor: \.doesTimes) {
+            Done(amount: $0.timesCorrect ?? 0, met: $0.timesMet ?? false, right: $0.timesCorrect ?? 0, total: $0.timesAnswered ?? 0)
         },
         Row(name: "Math", goal: "\(mathGoal) questions", unit: "questions") {
             Done(amount: $0.mathAnswered, met: $0.mathAnswered >= mathGoal, right: $0.mathCorrect, total: $0.mathAnswered)
@@ -557,11 +559,9 @@ private struct DashboardToday: View {
 }
 
 /// Which times tables each kid who's doing them knows, on the same grid they
-/// see themselves, and the ones they keep missing.
+/// see themselves, the ones they keep missing, and how long each one takes them.
 private struct DashboardTimes: View {
     let kids: [DashboardPayload.Kid]
-
-    private func seconds(_ ms: Int) -> String { (Double(ms) / 1000).formatted(.number.precision(.fractionLength(1))) + "s" }
 
     var body: some View {
         ForEach(kids.filter(\.doesTimes)) { kid in
@@ -581,16 +581,7 @@ private struct DashboardTimes: View {
                             .font(.subheadline)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let slow = kid.times?.slow, !slow.isEmpty {
-                        Text("**Slowest:** \(slow.compactMap { s in TimesFact.fact(s.fact).map { "\($0.name) (\(seconds(s.ms)))" } }.joined(separator: ", "))")
-                            .font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let usual = kid.times?.usualMs {
-                        Text("**Usual answer:** \(seconds(usual)). By heart is under \(TimesRules.quickMs / 1000)s.")
-                            .font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    TimesSpeedsButton(title: "\(kid.name)'s average times", ms: kid.times?.speeds ?? [:])
                 }
                 .padding(.vertical, 6)
             } header: {
@@ -813,7 +804,6 @@ enum DemoDashboard {
             DemoFamily.open(who)
             let id = who.id.uuidString.lowercased(), name = who.name, level = who.level.rawValue
             var mastered = 40 + seed
-            let lowerKid = level == "lower"
             var days: [DashboardPayload.Day] = (0..<28).map { i in
                 let day = format.string(from: calendar.date(byAdding: .day, value: i - 27, to: .now) ?? .now)
                 let played = (i + seed) % 5 != 0
@@ -828,10 +818,10 @@ enum DemoDashboard {
                              readingMs: passages * (250 + (i * 37 + seed * 20) % 120) * 1000,
                              formulasMs: played ? (3 + (i * 5 + seed) % 4) * 60_000 + 20_000 : 0,
                              formulasAnswered: played ? 14 + (i + seed) % 8 : 0, formulasCorrect: played ? 11 + (i + seed) % 5 : 0,
-                             timesMs: lowerKid && i > 19 && played ? (3 + (i * 3) % 4) * 60_000 : 0,
-                             timesAnswered: lowerKid && i > 19 && played ? 48 + i : 0, timesCorrect: lowerKid && i > 19 && played ? 38 + i : 0)
+                             timesMs: i > 19 && played ? (3 + (i * 3) % 4) * 60_000 : 0,
+                             timesAnswered: i > 19 && played ? 48 + i : 0, timesCorrect: i > 19 && played ? 38 + i : 0)
             }
-            days[27] = today(who, mastered: mastered, times: days[27])
+            days[27] = today(who, mastered: mastered)
             let weeks: [DashboardPayload.Week] = stride(from: 0, to: 28, by: 7).map { at in
                 let slice = days[at..<at + 7]
                 return .init(start: slice.first!.day, vocabMs: slice.map(\.vocabMs).reduce(0, +), vocabAnswered: slice.map(\.vocabAnswered).reduce(0, +),
@@ -866,15 +856,15 @@ enum DemoDashboard {
                     .init(question: lower ? "L-0012" : "M-0021", topic: lower ? "patterns" : "ratios", section: "qr", at: "2026-11-24T18:00:00Z", timedOut: false),
                 ],
                 best: .init(score: 12_000 + seed * 2140, waves: 4 + seed, depth: 4 + seed, streak: 4 + seed), runs: 36 + seed, answeredTotal: 237, correctTotal: 166)
-            let formulas = FormulasStore.shared.known
+            let formulas = FormulasStore.shared.known, tables = TimesStore.shared.known
             let set = FormulaRules.today(lower ? .lower : .middle, known: formulas, on: MathStore.day())
             return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks,
                          practice: words.sorted { ($0.reason == "trouble" ? 1 : 0, $0.misses) > ($1.reason == "trouble" ? 1 : 0, $1.misses) },
                          study: DemoStudyPlan.days(who),
                          vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed),
-                         times: lower ? .init(known: 20, total: 66, best: 1_720, top: 4, stages: DemoTimes.known.mapValues(\.stage),
-                                              stuck: [.init(fact: "4x7", missed: 4), .init(fact: "9x9", missed: 3), .init(fact: "4x8", missed: 3)],
-                                              usualMs: 2900, slow: [.init(fact: "3x9", ms: 5200), .init(fact: "6x9", ms: 4600), .init(fact: "9x11", ms: 4100)]) : nil,
+                         times: .init(known: TimesRules.count(tables), total: 66, best: 1_720, top: 4, stages: tables.mapValues(\.stage),
+                                      stuck: [.init(fact: "4x7", missed: 4), .init(fact: "9x9", missed: 3), .init(fact: "4x8", missed: 3)],
+                                      usualMs: 2900, slow: [], speeds: tables.mapValues(\.ms)),
                          formulas: .init(today: .init(done: set.done, total: set.total), mastered: FormulaRules.mastered(lower ? .lower : .middle, known: formulas),
                                          total: FormulaSheet.formulas(lower ? .lower : .middle).count, known: formulas))
         }
@@ -885,15 +875,16 @@ enum DemoDashboard {
     }
 
     /// Today as it's gone in the demo. The kid's stores have to be open.
-    private static func today(_ kid: DemoFamily.Kid, mastered: Int, times: DashboardPayload.Day) -> DashboardPayload.Day {
+    private static func today(_ kid: DemoFamily.Kid, mastered: Int) -> DashboardPayload.Day {
         let day = MathStore.day(), answered = DemoVocab.answered(kid.id)
-        let formulas = FormulasStore.shared.day(day), read = ReadingStore.shared.done(on: day)
-        return .init(day: times.day, vocabMs: answered * 12_000, vocabAnswered: answered, vocabCorrect: answered * 4 / 5,
+        let formulas = FormulasStore.shared.day(day), times = TimesStore.shared.day(day), read = ReadingStore.shared.done(on: day)
+        return .init(day: day, vocabMs: answered * 12_000, vocabAnswered: answered, vocabCorrect: answered * 4 / 5,
                      vocabDone: answered >= VocabRuleSet.dayQuestions,
                      mathAnswered: 0, mathCorrect: 0, mastered: mastered,
                      readingDone: read.count, readingAnswered: read.map(\.total).reduce(0, +), readingCorrect: read.map(\.correct).reduce(0, +),
                      readingMs: read.map(\.ms).reduce(0, +), formulasMs: formulas.ms, formulasAnswered: formulas.answered,
                      formulasCorrect: formulas.correct, formulasMet: FormulasStore.shared.today.isDone,
-                     timesMs: times.timesMs, timesAnswered: times.timesAnswered, timesCorrect: times.timesCorrect)
+                     timesMs: times.ms, timesAnswered: times.answered, timesCorrect: times.correct,
+                     timesMet: times.correct >= DemoTimes.goal(kid.level, TimesStore.shared.known))
     }
 }

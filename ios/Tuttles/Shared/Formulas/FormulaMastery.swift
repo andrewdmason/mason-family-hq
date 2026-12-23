@@ -4,8 +4,10 @@ import Foundation
 // right on the first try on three different days, with more time between each,
 // and a miss starts the count over (Andrew, 2026-12-23: "over some period of
 // time, they're able to get the questions right reliably"). So one they know
-// already takes three questions over four days and then all but goes away, and
-// the day's amount shrinks as they're mastered.
+// already takes three questions over four days and then it's never required
+// again. The day's amount shrinks as they're mastered, down to nothing once
+// they all are ("eventually have it go away"). Practice is there for whoever
+// wants it, and one missed there isn't mastered any more, so it's asked for again.
 //
 // The website works out the day's amount too, for the Parent Dashboard
 // (formulaToday in src/lib/tuttles/formulas.ts): change one, change both.
@@ -28,7 +30,16 @@ struct FormulaKnown: Codable, Hashable {
     var standing: Standing { seen == 0 ? .new : right == 0 ? .missed : right < FormulaRules.masteredDays ? .learning : .mastered }
 
     /// Days until it's asked again, by how many in a row.
-    private static let wait = [1, 1, 2, 5, 7, 14]
+    static let wait = [1, 1, 2, 5, 7, 14]
+
+    /// Up on `today`, and required: not mastered, and not met yet or waited long enough.
+    func isDue(on today: String) -> Bool { standing != .mastered && (seen == 0 || due <= today) }
+
+    /// Asked on `today` as one of the day's. What was only extra (one that's
+    /// mastered, or wasn't due) didn't move its count that day, or took it past mastered.
+    func wasAsked(on today: String) -> Bool {
+        seen > 0 && day == today && right <= FormulaRules.masteredDays && due == VocabDay.add(today, Self.wait[right])
+    }
 
     mutating func answered(firstTry: Bool, on today: String, at now: Date = .now) {
         let again = owed && day == today
@@ -40,8 +51,7 @@ struct FormulaKnown: Codable, Hashable {
             owed = false
             return
         }
-        // Before it's due (a short day filled up, or extra practice): right
-        // counts toward the day but says nothing new; a miss does.
+        // Before it's due (extra practice): right says nothing new; a miss does.
         if firstTry, seen > 1, due > today {
             day = today
             return
@@ -90,10 +100,8 @@ struct FormulaToday: Hashable {
 enum FormulaRules {
     /// Different days in a row, right on the first try.
     static let masteredDays = 3
-    /// The most a day asks for, about five minutes' worth, and the fewest, so
-    /// the mastered ones stay that way.
+    /// The most a day asks for, about five minutes' worth. There's no fewest: with none due, there's nothing to do.
     static let mostADay = 15
-    static let fewestADay = 3
     /// Of those, how many are kept for ones not met yet, so what they don't
     /// know comes to light early.
     static let roomForNew = 7
@@ -105,10 +113,8 @@ enum FormulaRules {
 
     static func today(_ level: VocabLevel, known: [String: FormulaKnown], on today: String) -> FormulaToday {
         let states = FormulaSheet.formulas(level).map { known[$0.id] ?? FormulaKnown() }
-        let asked = states.filter { $0.seen > 0 && $0.day == today }
-        let open = states.filter { !($0.seen > 0 && $0.day == today) }
-        let due = open.filter { $0.seen == 0 || $0.due <= today }.count
-        let more = max(0, min(mostADay - asked.count, max(due, fewestADay - asked.count), open.count))
+        let asked = states.filter { $0.wasAsked(on: today) }
+        let more = max(0, min(mostADay - asked.count, states.filter { $0.isDue(on: today) }.count))
         return FormulaToday(done: asked.filter { !$0.owed }.count, total: asked.count + more)
     }
 
@@ -117,28 +123,31 @@ enum FormulaRules {
     static func quiz(_ level: VocabLevel, known: [String: FormulaKnown], on today: String, using dice: inout Dice) -> [FormulaQuestion] {
         let all = FormulaSheet.formulas(level).shuffled(using: &dice)
         func state(_ f: Formula) -> FormulaKnown { known[f.id] ?? FormulaKnown() }
-        let asked = all.filter { state($0).seen > 0 && state($0).day == today }
-        let open = all.filter { !(state($0).seen > 0 && state($0).day == today) }
-        let day = Self.today(level, known: known, on: today)
-        let room = day.total - asked.count
+        let asked = all.filter { state($0).wasAsked(on: today) }
+        let room = Self.today(level, known: known, on: today).total - asked.count
 
-        let fresh = open.filter { state($0).standing == .new }
+        let up = all.filter { state($0).isDue(on: today) }
+        let fresh = up.filter { state($0).standing == .new }
         // Longest waiting first, the missed ahead of the rest.
-        let met = open.filter { state($0).standing != .new }.sorted {
+        let met = up.filter { state($0).standing != .new }.sorted {
             (state($0).standing == .missed ? 0 : 1, state($0).due) < (state($1).standing == .missed ? 0 : 1, state($1).due)
         }
-        let due = met.filter { state($0).due <= today }
-        let news = min(fresh.count, max(room - due.count, min(room, roomForNew)))
+        let news = min(fresh.count, max(room - met.count, min(room, roomForNew)))
         let picked = Array(fresh.prefix(news)) + met.prefix(max(0, room - news))
         let again = asked.filter { state($0).owed }
         return (picked.shuffled(using: &dice) + again).map { question($0, state($0), using: &dice) }
     }
 
-    /// More, once the day's are done: whatever isn't mastered, the least known first.
+    /// More, for whoever wants it: whatever isn't mastered, the least known
+    /// first, and then the mastered ones, the longest since they were up first.
     static func extra(_ level: VocabLevel, known: [String: FormulaKnown], using dice: inout Dice) -> [FormulaQuestion] {
         func state(_ f: Formula) -> FormulaKnown { known[f.id] ?? FormulaKnown() }
         let all = FormulaSheet.formulas(level).shuffled(using: &dice)
-        let order = all.sorted { (state($0).right, state($0).at) < (state($1).right, state($1).at) }
+        func rank(_ f: Formula) -> (Int, String, Int) {
+            let k = state(f)
+            return (min(k.right, masteredDays), k.standing == .mastered ? k.due : "", k.at)
+        }
+        let order = all.sorted { rank($0) < rank($1) }
         return order.prefix(quizSize).map { question($0, state($0), using: &dice) }
     }
 

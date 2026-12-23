@@ -168,8 +168,6 @@ struct TimesCard: Equatable {
 }
 
 enum TimesRules {
-    static let dailyMinutes = 5
-    static let dailyMs = dailyMinutes * 60_000
     /// Questions to a round, before the last of the missed ones.
     static let roundSize = 20
     /// By heart, typing and all: any longer is working it out.
@@ -181,6 +179,19 @@ enum TimesRules {
 
     static func count(_ known: [String: TimesKnown]) -> Int {
         TimesFact.all.filter { known[$0.id]?.standing == .known }.count
+    }
+
+    /// How each fact they've met compares with the rest of theirs: 0 for their best, 1 for their
+    /// worst, by how long it takes and how often it's missed. Against their own, so there's always
+    /// something to work on, however quick they get; facts that are level come out level.
+    static func weakness(_ known: [String: TimesKnown]) -> [String: Double] {
+        let scores = known.filter { $0.value.seen > 0 }.mapValues { k in
+            Double(k.ms == 0 ? 8000 : k.ms) * (1 + Double(k.missed) / Double(k.seen))
+        }
+        let order = scores.values.sorted()
+        var below: [Double: Int] = [:]
+        for (i, score) in order.enumerated() where below[score] == nil { below[score] = i }
+        return scores.mapValues { Double(below[$0]!) / Double(max(1, order.count - 1)) }
     }
 }
 
@@ -206,7 +217,11 @@ struct TimesRound {
             return card(again[i].fact, known, isAgain: true, using: &dice)
         }
         func stage(_ f: TimesFact) -> Int { known[f.id]?.stage ?? 0 }
-        func order(_ x: TimesFact, _ y: TimesFact) -> Bool { (stage(x), known[x.id]?.at ?? 0) < (stage(y), known[y.id]?.at ?? 0) }
+        // The shakiest first, and of those the ones they're worst at.
+        let weak = TimesRules.weakness(known)
+        func order(_ x: TimesFact, _ y: TimesFact) -> Bool {
+            (stage(x), -(weak[x.id] ?? 0), known[x.id]?.at ?? 0) < (stage(y), -(weak[y.id] ?? 0), known[y.id]?.at ?? 0)
+        }
         let waiting = Set(again.map(\.fact))
         let met = TimesFact.all.filter { stage($0) > 0 && !waiting.contains($0) }
         let due = met.filter { !used.contains($0) && known[$0.id]!.due <= day }.sorted(by: order)
