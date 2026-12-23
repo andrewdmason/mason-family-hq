@@ -229,6 +229,10 @@ are in `src/lib/tuttles/prompt.ts`.
   straight in; `--live` is the real app there, sign-in and all, and so is
   `--website <url>`, which points the chat at another server.
 
+- `scripts/preview-on-phone.sh <udid>` puts the code as it is on a phone as
+  "Tuttles Preview", beside the real app: the demo's sample data, no sign-in
+  and no way to the family's records.
+
 ### Today
 
 `Shared/TodayView.swift` and `StudyPlan.swift`: what a kid opens Tuttles to,
