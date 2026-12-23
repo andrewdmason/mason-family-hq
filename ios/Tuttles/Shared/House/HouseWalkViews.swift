@@ -607,7 +607,7 @@ struct HouseBookSheet: View {
 
                     let found = HouseFinds.kinds.filter { (state.found[$0.id] ?? 0) > 0 }.count
                     houseWalkSection("Finds: \(found) of \(HouseFinds.kinds.count) kinds")
-                    Text("A few turn up around town every day, and more once Vocab's ten minutes and Math's goal are done. Every \(HouseFinds.prizeEvery) kinds is \(HouseFinds.prize) coins.")
+                    Text("A few turn up around town every day, and more once the day's Vocab and Math's goal are done. Every \(HouseFinds.prizeEvery) kinds is \(HouseFinds.prize) coins.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
                     ForEach(HouseFinds.Sort.allCases, id: \.self) { sort in
                         Text(sort.title + (sort.tool.map { tool in state.tools.contains(tool) ? "" : " (needs the \(HouseFinds.tools.first { $0.id == tool }?.name.lowercased() ?? tool))" } ?? ""))

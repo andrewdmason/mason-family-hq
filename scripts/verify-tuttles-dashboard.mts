@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { dashboardDays, dashboardHouse, dashboardMath, dashboardWeeks, practiceWords, vocabStreak } from "../src/lib/tuttles/dashboard";
 import { summarize, type Answered } from "../src/lib/tuttles/math";
+import { DAY_QUESTIONS_FROM, addDays } from "../src/lib/words/schedule";
 import type { Item, Progress } from "../src/lib/words/types";
 
 const tz = "America/Los_Angeles";
@@ -15,6 +16,7 @@ const today = "2026-11-26";
 
 // Days: Vocab sessions add up by day, Math answers by the day they were given on here, mastered words count from their day.
 const days = dashboardDays({
+  level: "lower",
   today,
   tz,
   n: 10,
@@ -108,16 +110,29 @@ assert.equal(practiceWords(items, progress, today, 1).length, 1);
 
 // Vocab's streak: days done in a row back from today, a day's sessions added up, and today not yet done doesn't break it.
 const ten = 600_000;
-const done = (day: string) => ({ day, elapsed_ms: ten, finished_at: `${day}T18:00:00Z` });
-assert.equal(vocabStreak([done("2026-11-26"), done("2026-11-25"), done("2026-11-24"), done("2026-11-22")], today), 3);
-assert.equal(vocabStreak([done("2026-11-25"), done("2026-11-24")], today), 2, "today still to do");
-assert.equal(vocabStreak([{ day: today, elapsed_ms: 200_000, finished_at: null }, done("2026-11-25")], today), 1, "four minutes isn't the day done");
+const done = (day: string) => ({ day, answered: 30, elapsed_ms: ten, finished_at: `${day}T18:00:00Z` });
+assert.equal(vocabStreak("lower", [done("2026-11-26"), done("2026-11-25"), done("2026-11-24"), done("2026-11-22")], today), 3);
+assert.equal(vocabStreak("lower", [done("2026-11-25"), done("2026-11-24")], today), 2, "today still to do");
+assert.equal(vocabStreak("lower", [{ day: today, answered: 10, elapsed_ms: 200_000, finished_at: null }, done("2026-11-25")], today), 1, "four minutes isn't the day done");
 assert.equal(
-  vocabStreak([{ day: today, elapsed_ms: 350_000, finished_at: null }, { day: today, elapsed_ms: 300_000, finished_at: null }], today),
+  vocabStreak("lower", [{ day: today, answered: 10, elapsed_ms: 350_000, finished_at: null }, { day: today, answered: 10, elapsed_ms: 300_000, finished_at: null }], today),
   1,
   "two sessions make the ten minutes",
 );
-assert.equal(vocabStreak([done("2026-11-20")], today), 0);
+assert.equal(vocabStreak("lower", [done("2026-11-20")], today), 0);
+// From DAY_QUESTIONS_FROM a day is fifty questions: time doesn't do it, and nor do taps. The day before, either does.
+const asked = (day: string, answered: number, counted: number | null, ms = 100_000) => ({ day, answered, counted, elapsed_ms: ms, finished_at: null });
+const before = addDays(DAY_QUESTIONS_FROM, -1);
+for (const [rows, streak, why] of [
+  [[asked(DAY_QUESTIONS_FROM, 49, 49, 900_000)], 0, "forty-nine, however long they took"],
+  [[asked(DAY_QUESTIONS_FROM, 30, 30), asked(DAY_QUESTIONS_FROM, 20, 20)], 1, "fifty over two sessions"],
+  [[asked(DAY_QUESTIONS_FROM, 55, 49)], 0, "the quick taps don't count"],
+  [[asked(DAY_QUESTIONS_FROM, 50, null)], 1, "answers from before they were told apart all count"],
+  [[asked(before, 50, 50)], 1, "fifty the day before"],
+  [[asked(before, 26, 26, ten)], 1, "ten minutes the day before"],
+] as const) {
+  assert.equal(vocabStreak("middle", [...rows], rows[0].day), streak, why);
+}
 
 // Math: the topics going worst that have enough answers behind them, and the latest misses.
 const answer = (n: number, topic: string, correct: boolean): Answered => ({
@@ -285,7 +300,7 @@ console.log("tuttles dashboard: ok");
 
   // A day counts once it's done on any device; before mastery it was five minutes.
   const row = (on: string, ms: number, done: boolean) => ({ day: on, ms, answered: 1, correct: 1, done });
-  const met = dashboardDays({ today: day, tz, sessions: [], answers: [], progress: [], n: 7,
+  const met = dashboardDays({ level: "lower", today: day, tz, sessions: [], answers: [], progress: [], n: 7,
     formulas: [row("2026-12-22", 300_000, false), row("2026-12-23", 200_000, false), row("2026-12-26", 400_000, false), row(day, 60_000, false), row(day, 50_000, true)] });
   assert.deepEqual(met.map((d) => d.formulasMet), [true, false, false, false, false, false, true]);
 }

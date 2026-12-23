@@ -13,7 +13,7 @@
 import { resolve } from "node:path";
 import { buildOverview } from "@/lib/words/overview";
 import { packItem } from "@/lib/words/pack";
-import { addDays, applyAnswer, isTestDaySession, pickForm, pickNext, pickWrong, rulesFor, sessionLimitMs } from "@/lib/words/schedule";
+import { ANSWER_MIN_MS, QUESTION_MAX_MS, addDays, applyAnswer, isTestDaySession, pickForm, pickNext, pickWrong, rulesFor, sessionLimitMs } from "@/lib/words/schedule";
 import type { Form, Item, PartItem, Progress, Result, WordItem } from "@/lib/words/types";
 
 /** Where it's kept, from the top of the repo (where npm runs scripts). */
@@ -105,7 +105,7 @@ function play(st: Student) {
     for (let round = 0; round < st.perDay; round++) {
       const asked: string[] = [];
       const steps = [];
-      const tally = { correct: 0, wrong: 0, dontknow: 0, newItems: 0, masteredGained: 0, elapsedMs: 0 };
+      const tally = { correct: 0, wrong: 0, dontknow: 0, newItems: 0, masteredGained: 0, elapsedMs: 0, counted: 0 };
       // The last session of the run is left part way through, to check one that's still open.
       const stopAt = d === st.days - 1 && round === st.perDay - 1 ? 5 : st.total;
       for (let position = 1; position <= stopAt; position++) {
@@ -120,7 +120,9 @@ function play(st: Student) {
         const chance = known.has(item.id) ? 0.93 : Math.min(0.9, times * st.learns);
         const roll = rand();
         const result: Result = roll < chance ? "correct" : roll < chance + (1 - chance) * 0.5 ? "dontknow" : "wrong";
-        const ms = 4000 + Math.floor(rand() * 16000);
+        // A few are taps, too quick to count, and a few run past the most a question adds to the time.
+        const pace = rand();
+        const ms = pace < 0.04 ? 400 : 4000 + Math.floor(pace * 30000);
         shown.set(item.id, times + 1);
         const after = applyAnswer(before, item.id, formKey, result, today, `${today}T20:00:00.000Z`);
         progress.set(item.id, after);
@@ -128,7 +130,8 @@ function play(st: Student) {
         tally[result] += 1;
         tally.newItems += before ? 0 : 1;
         tally.masteredGained += before && after.stage >= 3 && before.stage < 3 ? 1 : 0;
-        tally.elapsedMs += ms;
+        tally.elapsedMs += Math.min(ms, QUESTION_MAX_MS);
+        tally.counted += ms >= ANSWER_MIN_MS ? 1 : 0;
         steps.push({ item: item.id, form: formKey, choices, isNew: !before, result, ms });
       }
       sessions.push({
@@ -156,6 +159,7 @@ function play(st: Student) {
         day: s.day,
         total: s.total,
         answered: s.steps.length,
+        counted: s.counted,
         correct: s.correct,
         elapsed_ms: s.elapsedMs,
         limit_ms: sessionLimitMs(st.total),
@@ -172,7 +176,7 @@ export function parity(): string {
     // The ordinary weeks: several sessions a day, about half the words known going in.
     { name: "several-a-day", start: "2026-11-23", days: 7, perDay: 6, total: 12, knows: 0.5, learns: 0.3, skips: [], seed: 11 },
     // Runs out of new words, misses days, and goes through the last week (no new words, test-day sessions) and past the test.
-    { name: "to-the-test", start: "2026-12-27", days: 18, perDay: 4, total: 12, knows: 0.75, learns: 0.4, skips: [3, 4, 9], seed: 29 },
+    { name: "to-the-test", start: "2026-12-27", days: 18, perDay: 5, total: 12, knows: 0.75, learns: 0.4, skips: [3, 4, 9], seed: 29 },
     // Knows very little: the reviews pile up and crowd the new words out.
     { name: "knows-little", start: "2026-12-01", days: 8, perDay: 3, total: 12, knows: 0.05, learns: 0.2, skips: [5], seed: 5 },
   ];

@@ -151,20 +151,20 @@ final class MathTests: XCTestCase {
     }
 
     func testMathWaitsForTodaysVocab() {
-        // Sebastian hasn't done today's ten minutes; Oscar has.
+        // Sebastian hasn't done today's questions; Oscar has.
         let oscar = DemoVocab.home(parent: false, kid: "Oscar").overview
         let sebastian = DemoVocab.home(parent: false, kid: "Sebastian").overview
-        XCTAssertEqual(MathGate.from(sebastian), .locked(ms: 0, goalMs: sebastian!.day!.goalMs))
+        XCTAssertEqual(MathGate.from(sebastian), .locked(sebastian!.day!))
         XCTAssertEqual(MathGate.from(oscar), .open)
         // Not set up for Vocab: nothing to wait for.
         XCTAssertEqual(MathGate.from(nil), .open)
     }
 
-    func testMathGateCountsPartOfTheTenMinutes() {
+    func testMathGateCountsPartOfTheDay() {
         var overview = DemoVocab.home(parent: false, kid: "Oscar").overview!
-        overview.day = .init(ms: 372_000, goalMs: 600_000, done: false)
-        XCTAssertEqual(MathGate.from(overview), .locked(ms: 372_000, goalMs: 600_000))
-        overview.day = .init(ms: 600_000, goalMs: 600_000, done: true)
+        overview.day = .init(answered: 31, goal: 50, done: false)
+        XCTAssertEqual(MathGate.from(overview), .locked(.init(answered: 31, goal: 50, done: false)))
+        overview.day = .init(answered: 50, goal: 50, done: true)
         XCTAssertEqual(MathGate.from(overview), .open)
     }
 }

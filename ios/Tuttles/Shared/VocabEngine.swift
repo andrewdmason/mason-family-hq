@@ -77,6 +77,17 @@ struct VocabRuleSet: Codable, Hashable {
     let dayGoalMs: Int
     let questionMaxMs: Int
     let dayGoalFrom: String
+    /// A day's questions, how many would be better (nil where no more is
+    /// suggested), the first day that's only done by them, and how quick an
+    /// answer has to be to be a tap that doesn't count. Nil from a website
+    /// from when a day was ten minutes.
+    var dayQuestions: Int? = nil
+    var dayQuestionsBetter: Int? = nil
+    var dayQuestionsFrom: String? = nil
+    var answerMinMs: Int? = nil
+
+    /// The day's questions, for a website that doesn't say.
+    static let dayQuestions = 50
 }
 
 /// A word or word part with everything a question and its lesson need
@@ -232,6 +243,8 @@ struct VocabLocalSession: Codable, Hashable, Identifiable {
     var wrong = 0
     var dontknow = 0
     var elapsedMs = 0
+    /// Answers that count toward the day (VocabRuleSet.answerMinMs). Nil from before they were told apart, when they all do.
+    var counted: Int?
     var limitMs: Int
     var noDontKnow: Bool
     var newItems = 0
@@ -250,6 +263,7 @@ struct VocabLocalSession: Codable, Hashable, Identifiable {
     var lineup: [String]?
 
     var isFinished: Bool { finishedAt != nil }
+    var countedAnswers: Int { counted ?? answered }
 }
 
 // MARK: - The rules
@@ -452,9 +466,20 @@ enum VocabEngine {
         }.map(\.element)
     }
 
-    /// Whether a day's practice was done: `ms` answering in all, `finished` sessions seen to the end.
-    static func dayDone(_ day: String, ms: Int, finished: Int, rules: VocabRuleSet) -> Bool {
-        day < rules.dayGoalFrom ? finished > 0 : ms >= rules.dayGoalMs
+    /// Whether a day's practice was done: `counted` answers that count, `ms` answering in all, `finished` sessions seen to the end.
+    static func dayDone(_ day: String, counted: Int, ms: Int, finished: Int, rules: VocabRuleSet) -> Bool {
+        if day < rules.dayGoalFrom { return finished > 0 }
+        if counted >= rules.dayQuestions ?? VocabRuleSet.dayQuestions { return true }
+        // Days before the questions are done by the ten minutes too, as they were asked.
+        return rules.dayQuestionsFrom.map { day < $0 } == true && ms >= rules.dayGoalMs
+    }
+
+    /// A day against its questions, over every session started on it, finished or not. (dayGoal.)
+    static func goal(on day: String, sessions: [VocabLocalSession], rules: VocabRuleSet) -> VocabOverview.Goal {
+        let its = sessions.filter { $0.day == day }
+        let counted = its.reduce(0) { $0 + $1.countedAnswers }
+        return .init(answered: counted, goal: rules.dayQuestions ?? VocabRuleSet.dayQuestions, better: rules.dayQuestionsBetter,
+                     done: dayDone(day, counted: counted, ms: its.reduce(0) { $0 + $1.elapsedMs }, finished: its.filter(\.isFinished).count, rules: rules))
     }
 
     /// Days done in a row, counting back from today (or from yesterday if today's isn't done yet).
@@ -586,6 +611,7 @@ enum VocabEngine {
 
         let position = session.answered + 1
         if result != "correct", !session.missed.contains(current.item) { session.missed.append(current.item) }
+        session.counted = session.countedAnswers + (spent >= rules.answerMinMs ?? 1000 ? 1 : 0)
         session.answered = position
         session.correct += result == "correct" ? 1 : 0
         session.wrong += result == "wrong" ? 1 : 0
@@ -599,13 +625,13 @@ enum VocabEngine {
                         chosen: choice.map { current.choices[$0].text }, result: result, ms: spent, at: at)
     }
 
-    /// The end screen. `dayMs` is the time spent answering on the session's day, this session included.
-    static func summary(_ session: VocabLocalSession, content: VocabContent, dayMs: Int, rules: VocabRuleSet) -> VocabSummary {
+    /// The end screen. `day` is where the session's day stands, this session included.
+    static func summary(_ session: VocabLocalSession, content: VocabContent, day: VocabOverview.Goal) -> VocabSummary {
         VocabSummary(total: session.total, correct: session.correct, wrong: session.wrong, dontknow: session.dontknow,
                      elapsedMs: session.elapsedMs, limitMs: session.limitMs, newItems: session.newItems,
                      masteredGained: session.masteredGained,
                      missed: session.missed.compactMap { content.item($0) }.map { .init(title: $0.title, meaning: $0.meaning) },
-                     dayMs: dayMs, goalMs: rules.dayGoalMs)
+                     counted: session.countedAnswers, day: day)
     }
 
     // MARK: Where they stand (src/lib/words/overview.ts)
@@ -615,15 +641,7 @@ enum VocabEngine {
                          sessions: [VocabLocalSession], sortedThrough: Int, sortDone: Bool, rules: VocabRuleSet) -> VocabOverview {
         typealias Done = VocabOverview.Done
         let finished = sessions.filter(\.isFinished)
-        // Each day's answering time and finished sessions, which is what makes it done.
-        var byDay: [String: (ms: Int, finished: Int)] = [:]
-        for s in sessions {
-            var d = byDay[s.day] ?? (0, 0)
-            d.ms += s.elapsedMs
-            d.finished += s.isFinished ? 1 : 0
-            byDay[s.day] = d
-        }
-        let doneDays = Set(byDay.filter { dayDone($0.key, ms: $0.value.ms, finished: $0.value.finished, rules: rules) }.keys)
+        let doneDays = Set(Dictionary(grouping: sessions, by: \.day).filter { goal(on: $0.key, sessions: $0.value, rules: rules).done }.keys)
         let done = { (s: VocabLocalSession) in Done(elapsedMs: s.elapsedMs, limitMs: s.limitMs, correct: s.correct, total: s.total) }
         // Newest first as given: turned round, the day in the order it went.
         let doneToday = finished.filter { $0.day == today }.reversed().map(done)
@@ -661,7 +679,7 @@ enum VocabEngine {
             // Done once they've sat down to it at all, however far they got.
             sort: .init(done: sortDone || sortedThrough > 0,
                         left: content.words.filter { $0.rank > sortedThrough && progress[$0.id] == nil }.count),
-            day: .init(ms: byDay[today]?.ms ?? 0, goalMs: rules.dayGoalMs, done: doneDays.contains(today)))
+            day: goal(on: today, sessions: sessions, rules: rules))
     }
 }
 

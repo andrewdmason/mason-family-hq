@@ -64,12 +64,16 @@ enum DemoVocab {
                             correct: 1, why: [0: "Eager is the opposite.", 2: "It starts the same, but relaxed means calm.", 3: "A look-alike: reliable means you can count on it."])),
     ]
 
-    /// Whose Vocab is being played, and each one's time today. The demo's
-    /// session is a short one, so finishing it stands for the whole ten minutes.
+    /// Whose Vocab is being played, and each one's questions today. The demo's
+    /// session is a short one, so finishing it stands for the whole day.
     private static var player = DemoFamily.sebastian.id
-    private static var today: [UUID: Int] = [DemoFamily.oscar.id: 634_000]
+    private static var today: [UUID: Int] = [DemoFamily.oscar.id: 56]
 
-    static func ms(_ kid: UUID) -> Int { today[kid] ?? 0 }
+    static func answered(_ kid: UUID) -> Int { today[kid] ?? 0 }
+
+    static func goal(_ level: VocabLevel, _ answered: Int) -> VocabOverview.Goal {
+        .init(answered: answered, goal: VocabRuleSet.dayQuestions, better: level == .middle ? 80 : nil, done: answered >= VocabRuleSet.dayQuestions)
+    }
 
     private static var answered = 0
     private static var correct = 0
@@ -77,8 +81,6 @@ enum DemoVocab {
     private static var elapsed = 0
     /// A short session, to get through its screens quickly (the real one is 25).
     private static let total = 8
-    /// Answering time today before the session being played.
-    private static var before: Int { second ? 140_000 : 0 }
     private static let limit = 600_000
 
     private static var card: Card { cards[answered % cards.count] }
@@ -101,7 +103,7 @@ enum DemoVocab {
             return VocabState(sessionId: "demo", elapsedMs: elapsed, limitMs: limit, noDontKnow: false, question: nil,
                               summary: VocabSummary(total: total, correct: correct, wrong: total - correct, dontknow: 0, elapsedMs: elapsed,
                                                     limitMs: limit, newItems: total / 2, masteredGained: 2, missed: missed,
-                                                    dayMs: max(before + elapsed, ms(player)), goalMs: limit))
+                                                    counted: total, day: goal(player == DemoFamily.sebastian.id ? .middle : .lower, answered(player))))
         }
         return VocabState(sessionId: "demo", elapsedMs: elapsed, limitMs: limit, noDontKnow: false,
                           question: question(answered), summary: nil, nextIfRight: question(answered + 1))
@@ -136,22 +138,22 @@ enum DemoVocab {
         }
         answered += 1
         elapsed += ms
-        today[player, default: 0] += ms
-        if answered >= total { today[player] = max(limit, Self.ms(player)) }
+        today[player, default: 0] += 1
+        if answered >= total { today[player] = max(VocabRuleSet.dayQuestions, Self.answered(player)) }
         return VocabAnswer(feedback: feedback, state: state())
     }
 
-    private static func overview(_ level: VocabLevel, ms: Int, streak: Int, mastered: Int, almost: Int, learning: Int) -> VocabOverview {
+    private static func overview(_ level: VocabLevel, answered: Int, streak: Int, mastered: Int, almost: Int, learning: Int) -> VocabOverview {
         if second, level == .lower {
             let first = VocabOverview.Done(elapsedMs: 140_000, limitMs: limit, correct: total - 2, total: total)
             var it = overview(level, done: true, streak: streak, mastered: mastered, almost: almost, learning: learning, first: first)
             it.inProgress = .init(answered: 5, total: total)
             return it
         }
-        return overview(level, done: ms >= limit, ms: ms, streak: streak, mastered: mastered, almost: almost, learning: learning, first: nil)
+        return overview(level, done: goal(level, answered).done, answered: answered, streak: streak, mastered: mastered, almost: almost, learning: learning, first: nil)
     }
 
-    private static func overview(_ level: VocabLevel, done: Bool, ms: Int = 0, streak: Int, mastered: Int, almost: Int, learning: Int, first: VocabOverview.Done?) -> VocabOverview {
+    private static func overview(_ level: VocabLevel, done: Bool, answered: Int = 0, streak: Int, mastered: Int, almost: Int, learning: Int, first: VocabOverview.Done?) -> VocabOverview {
         let latest = first ?? VocabOverview.Done(elapsedMs: 470_000, limitMs: limit, correct: 18, total: 22)
         let days = (0..<14).map { i in
             VocabOverview.Day(day: "2026-11-\(String(format: "%02d", 7 + i))", done: i == 13 ? done : i > 13 - streak - (done ? 0 : 1) || i % 4 == 1)
@@ -170,7 +172,7 @@ enum DemoVocab {
             ],
             accuracy: level == .lower ? 0.78 : 0.84,
             sort: .init(done: level == .middle, left: sortWords.count),
-            day: .init(ms: first?.elapsedMs ?? ms, goalMs: limit, done: first == nil && ms >= limit))
+            day: goal(level, first?.total ?? answered))
     }
 
     /// Made-up words, commonest first, each with a near-synonym for its question.
@@ -202,7 +204,7 @@ enum DemoVocab {
         }
         let rules = VocabRuleSet(testDate: "2027-01-11", newWordsStopDays: 7, sessionNewUnknown: 3, dailyNewParts: 4, partEvery: 4,
                                  gapByStage: [1, 3, 7, 21], masteredGapMax: 30, retiredGap: 365,
-                                 dayGoalMs: limit, questionMaxMs: 60_000, dayGoalFrom: "2026-11-22")
+                                 dayGoalMs: limit, questionMaxMs: 30_000, dayGoalFrom: "2026-11-22")
         let climb = path && CommandLine.arguments.contains("--vocab-climb")
         let pack = VocabPack(content: VocabContent(version: "demo", level: .lower, words: climb ? Array(words.prefix(40)) : words, parts: []), contentVersion: "demo",
                              rules: rules, tz: "America/Los_Angeles", name: "Oscar", level: .lower, questions: 8, limitMs: limit,
@@ -258,8 +260,8 @@ enum DemoVocab {
     }
 
     static func home(parent: Bool, kid: String?) -> VocabHome {
-        let oscar = overview(.lower, ms: ms(DemoFamily.oscar.id), streak: 4, mastered: 31, almost: 46, learning: 22)
-        let sebastian = overview(.middle, ms: ms(DemoFamily.sebastian.id), streak: 6, mastered: 48, almost: 61, learning: 17)
+        let oscar = overview(.lower, answered: answered(DemoFamily.oscar.id), streak: 4, mastered: 31, almost: 46, learning: 22)
+        let sebastian = overview(.middle, answered: answered(DemoFamily.sebastian.id), streak: 6, mastered: 48, almost: 61, learning: 17)
         if parent {
             return VocabHome(view: "parent", name: nil, daysLeft: DemoFamily.daysLeft, overview: nil, kids: [
                 .init(id: UUID(uuidString: "00000000-0000-0000-0000-00000000000a")!, name: "Oscar", overview: oscar),

@@ -154,7 +154,7 @@ struct DashboardPayload: Decodable {
         let practice: [Word]
         /// What each day asks of them for the ISEE, the last week and the next (StudyPlan.swift). Nil from an older website.
         var study: [StudyDay]? = nil
-        /// Days in a row with Vocab's ten minutes done. These three are nil from an older website.
+        /// Days in a row with Vocab's questions done. These three are nil from an older website.
         var vocabStreak: Int? = nil
         var math: Math? = nil
         /// Nil too when they've never opened the house.
@@ -350,7 +350,7 @@ private struct DashboardMinutes: View {
         } header: {
             Text("Minutes a day, last 7 days")
         } footer: {
-            Text("The goal is 10 minutes of Vocab\(kids.contains(where: \.doesTimes) ? ", \(TimesRules.dailyMinutes) of Times Tables" : "") and the day's Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
+            Text("The goal is \(VocabRuleSet.dayQuestions) questions of Vocab\(kids.contains(where: \.doesTimes) ? ", \(TimesRules.dailyMinutes) minutes of Times Tables" : "") and the day's Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
         }
     }
 
@@ -459,8 +459,8 @@ private struct DashboardToday: View {
     }
 
     private static let rows: [Row] = [
-        Row(name: "Vocab", goal: "10 minutes", unit: "minutes") {
-            Done(amount: Int($0.vocabMinutes), met: $0.vocabDone, right: $0.vocabCorrect, total: $0.vocabAnswered)
+        Row(name: "Vocab", goal: "\(VocabRuleSet.dayQuestions) questions", unit: "questions") {
+            Done(amount: $0.vocabAnswered, met: $0.vocabDone, right: $0.vocabCorrect, total: $0.vocabAnswered)
         },
         Row(name: "Reading", goal: "\(ReadingRules.daily) passages", unit: "passages") {
             Done(amount: $0.passages, met: $0.passages >= ReadingRules.daily, right: $0.readingCorrect ?? 0, total: $0.readingAnswered ?? 0)
@@ -819,7 +819,7 @@ enum DemoDashboard {
                 let math = played ? 10 + (i * 3 + seed) % 18 : 0
                 let passages = played ? (i + seed) % 4 : 0
                 let questions = passages * (level == "lower" ? 5 : 6)
-                return .init(day: day, vocabMs: ms, vocabAnswered: ms / 20_000, vocabCorrect: ms / 26_000, vocabDone: ms >= 600_000,
+                return .init(day: day, vocabMs: ms, vocabAnswered: ms / 12_000, vocabCorrect: ms / 15_000, vocabDone: ms >= 600_000,
                              mathAnswered: math, mathCorrect: math * (2 + (i + seed) % 3) / 5, mastered: mastered,
                              readingDone: passages, readingAnswered: questions, readingCorrect: max(0, questions - (i + seed) % 4),
                              readingMs: passages * (250 + (i * 37 + seed * 20) % 120) * 1000,
@@ -883,9 +883,10 @@ enum DemoDashboard {
 
     /// Today as it's gone in the demo. The kid's stores have to be open.
     private static func today(_ kid: DemoFamily.Kid, mastered: Int, times: DashboardPayload.Day) -> DashboardPayload.Day {
-        let day = MathStore.day(), ms = DemoVocab.ms(kid.id)
+        let day = MathStore.day(), answered = DemoVocab.answered(kid.id)
         let formulas = FormulasStore.shared.day(day), read = ReadingStore.shared.done(on: day)
-        return .init(day: times.day, vocabMs: ms, vocabAnswered: ms / 20_000, vocabCorrect: ms / 26_000, vocabDone: ms >= 600_000,
+        return .init(day: times.day, vocabMs: answered * 12_000, vocabAnswered: answered, vocabCorrect: answered * 4 / 5,
+                     vocabDone: answered >= VocabRuleSet.dayQuestions,
                      mathAnswered: 0, mathCorrect: 0, mastered: mastered,
                      readingDone: read.count, readingAnswered: read.map(\.total).reduce(0, +), readingCorrect: read.map(\.correct).reduce(0, +),
                      readingMs: read.map(\.ms).reduce(0, +), formulasMs: formulas.ms, formulasAnswered: formulas.answered,

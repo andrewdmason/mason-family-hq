@@ -764,7 +764,7 @@ final class HouseStore {
         return true
     }
 
-    /// Take what Vocab has won, once today's ten minutes are done. Until then
+    /// Take what Vocab has won, once today's questions are done. Until then
     /// it waits in Vocab. A chest from a day that ended without them is lost;
     /// a boss waits for whichever day they're done next.
     func collect(from vocab: VocabLocal?) {
@@ -775,7 +775,7 @@ final class HouseStore {
         let overview = vocab.home().overview
         let today = overview?.today ?? vocab.today()
         let lost = earnings.filter { !VocabPay.stillGood($0, today: today) }
-        // Whoever isn't set up for Vocab has no ten minutes to wait for.
+        // Whoever isn't set up for Vocab has no questions to wait for.
         let done = overview.map(\.isDoneToday) ?? true
         let paying = done ? earnings.filter { VocabPay.stillGood($0, today: today) } : []
         var coins = 0, gems = 0
@@ -785,7 +785,7 @@ final class HouseStore {
             gems += e.gems
             saved.pending.append(.pay(key: e.key, coins: e.coins, gems: e.gems, from: "vocab", day: day))
         }
-        // The ten minutes done with the day's chests gold (one silver allowed): a golden day.
+        // The day's questions done with the day's chests gold (one silver allowed): a golden day.
         if done, VocabPay.golden(vocab.prizes.filter { $0.day == today }.map(\.chest)),
            saved.state.pay(key: VocabPay.goldenKey(today), coins: VocabPay.goldenCoins, gems: 1, from: "vocab", day: day) {
             coins += VocabPay.goldenCoins

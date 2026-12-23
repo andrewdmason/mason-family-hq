@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Check, ChevronRight, Flame } from "lucide-react";
-import { clock, DayDots, WordsBar } from "@/components/words/progress-bits";
+import { DayDots, WordsBar } from "@/components/words/progress-bits";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { getIsAdult, requireUserId } from "@/lib/members/auth";
 import { MATH_DAY_GOAL, type KidSummary } from "@/lib/tuttles/math";
@@ -185,9 +185,9 @@ function countdown(today: string): string {
   return "ISEE vocabulary practice.";
 }
 
-/** "6:40 of 10 minutes" */
+/** "32 of 50 questions" */
 function dayLine(day: Overview["day"]): string {
-  return `${clock(Math.min(day.ms, day.goalMs))} of ${Math.round(day.goalMs / 60000)} minutes`;
+  return `${Math.min(day.answered, day.goal)} of ${day.goal} questions`;
 }
 
 function Mine({ overview, startHref, listHref }: { overview: Overview; startHref: string; listHref: string }) {
@@ -214,7 +214,7 @@ function Mine({ overview, startHref, listHref }: { overview: Overview; startHref
               <span className="font-medium">Done today</span>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              {clock(day.ms)} of practice in {sessions} {sessions === 1 ? "session" : "sessions"}.
+              {day.answered} questions in {sessions} {sessions === 1 ? "session" : "sessions"}.
             </p>
             <Link href={startHref} className={cn(buttonVariants({ variant: "outline" }), "mt-4 w-full")}>
               {overview.inProgress ? "Keep going" : "Do another"}
@@ -224,12 +224,12 @@ function Mine({ overview, startHref, listHref }: { overview: Overview; startHref
           <>
             <div className="font-medium text-foreground">Today: {dayLine(day)}</div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-emerald-600" style={{ width: `${Math.min(100, (day.ms / day.goalMs) * 100)}%` }} />
+              <div className="h-full rounded-full bg-emerald-600" style={{ width: `${Math.min(100, (day.answered / day.goal) * 100)}%` }} />
             </div>
             <p className="mt-2 text-sm text-muted-foreground">
               {overview.inProgress
                 ? `Session ${sessions + 1}: ${overview.inProgress.answered} of ${overview.inProgress.total} answered so far.`
-                : `${overview.questions} questions a session. Keep going until the ten minutes are done.`}
+                : `${overview.questions} questions a session. Keep going until the ${day.goal} are done.`}
             </p>
             <Link href={startHref} className={cn(buttonVariants({ size: "lg" }), "mt-4 h-12 w-full text-base")}>
               {overview.inProgress ? "Keep going" : sessions > 0 ? `Start session ${sessions + 1}` : "Start"}
@@ -299,7 +299,7 @@ function KidCard({ name, userId, overview }: { name: string; userId: string; ove
       </div>
       <p className={cn("mt-1 text-sm", day.done ? "text-emerald-700" : "text-muted-foreground")}>
         {day.done
-          ? `Done today: ${clock(day.ms)} in ${sessions} ${sessions === 1 ? "session" : "sessions"}.`
+          ? `Done today: ${day.answered} questions in ${sessions} ${sessions === 1 ? "session" : "sessions"}.`
           : day.ms > 0
             ? `${dayLine(day)} so far today.`
             : "Not started yet today."}

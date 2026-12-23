@@ -6,10 +6,10 @@
  */
 
 import assert from "node:assert/strict";
-import { DAYS_AHEAD, DAYS_BACK, PLAN_END, PLAN_START, checkKey, msByDay, parseCheck, sectionFor, studyDay, studyDays, type SectionsDone, type StudyDone } from "../src/lib/tuttles/study-plan";
+import { DAYS_AHEAD, DAYS_BACK, PLAN_END, PLAN_START, checkKey, parseCheck, sectionFor, studyDay, studyDays, type SectionsDone, type StudyDone } from "../src/lib/tuttles/study-plan";
 import { addDays } from "../src/lib/words/schedule";
 
-const none: StudyDone = { vocabMs: new Map(), formulas: { today: addDays(PLAN_START, 1), known: {}, days: [] }, sections: { today: addDays(PLAN_START, 1), taken: new Map(), next: null }, checks: new Set() };
+const none: StudyDone = { vocab: new Map(), formulas: { today: addDays(PLAN_START, 1), known: {}, days: [] }, sections: { today: addDays(PLAN_START, 1), taken: new Map(), next: null }, checks: new Set() };
 const noDaysOff = { both: [], lower: [], middle: [] };
 const day = (n: number) => addDays(PLAN_START, n);
 
@@ -17,7 +17,7 @@ assert.equal(PLAN_END, "2027-01-10");
 
 // A day asks for vocab, formulas and a section, and each is met on its own.
 const did: StudyDone = {
-  vocabMs: msByDay([{ day: day(1), ms: 400_000 }, { day: day(1), ms: 200_000 }]),
+  vocab: new Map([[day(1), { answered: 64, done: true }], [day(2), { answered: 49, done: false }], [day(0), { answered: 26, done: true }]]),
   formulas: {
     today: day(1),
     // Asked today: one right, and one missed that's still to do again.
@@ -31,7 +31,11 @@ const did: StudyDone = {
   checks: new Set([checkKey(day(1), "section")]),
 };
 const one = studyDay("middle", day(1), did, noDaysOff);
-assert.deepEqual(one.items.map((i) => [i.id, i.goal, i.amount, i.met]), [["vocab", 600_000, 600_000, true], ["formulas", 15, 1, false], ["section", 1, 1, true]]);
+assert.deepEqual(one.items.map((i) => [i.id, i.goal, i.amount, i.met]), [["vocab", 50, 64, true], ["formulas", 15, 1, false], ["section", 1, 1, true]]);
+// One short isn't done; a day done by the ten minutes, as it was asked before, is. More than it asks is only suggested, to one kid.
+const vocab = (level: "lower" | "middle", n: number) => studyDay(level, day(n), did, noDaysOff).items[0];
+assert.deepEqual([vocab("middle", 2).amount, vocab("middle", 2).met, vocab("middle", 0).amount, vocab("middle", 0).met], [49, false, 50, true]);
+assert.deepEqual([vocab("middle", 1).detail, vocab("lower", 1).detail], ["Try for 80 if you can.", ""]);
 assert.match(one.items[2].title, /Quantitative Reasoning/);
 assert.match(one.items[2].detail, /37 questions in 35 minutes/);
 assert.match(studyDay("lower", day(1), none, noDaysOff).items[2].detail, /38 questions in 35 minutes/);

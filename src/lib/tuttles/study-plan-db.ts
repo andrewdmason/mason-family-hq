@@ -5,15 +5,15 @@ import { parseKnown } from "@/lib/tuttles/formulas";
 import { dayIn } from "@/lib/tuttles/math";
 import { SECTION_FORMAT } from "@/lib/tuttles/sections";
 import { loadBank, loadPlan, sectionOf } from "@/lib/tuttles/sections-db";
-import { DAYS_BACK, checkKey, msByDay, studyDays, type SectionsDone, type StudyDay, type StudyLevel } from "@/lib/tuttles/study-plan";
+import { DAYS_BACK, checkKey, studyDays, type SectionsDone, type StudyDay, type StudyLevel } from "@/lib/tuttles/study-plan";
 import { WORDS_TZ } from "@/lib/words/day";
-import { addDays } from "@/lib/words/schedule";
+import { addDays, dayDone, totalsByDay } from "@/lib/words/schedule";
 
 /** A kid's days around today: what's asked (study-plan.ts), and what's done of it on every device. */
 export async function loadStudyDays(admin: ReturnType<typeof createAdminClient>, userId: string, level: StudyLevel, today: string): Promise<StudyDay[]> {
   const from = addDays(today, -DAYS_BACK);
   const [vocab, formulas, mastery, sections, checks] = await Promise.all([
-    admin.from("words_sessions").select("day, elapsed_ms").eq("user_id", userId).eq("level", level).gte("day", from),
+    admin.from("words_sessions").select("day, answered, counted, elapsed_ms, finished_at").eq("user_id", userId).eq("level", level).gte("day", from),
     admin.from("tuttles_formula_days").select("day, ms, answered, done").eq("user_id", userId).gte("day", from),
     admin.from("tuttles_formula_known").select("known").eq("user_id", userId).maybeSingle(),
     loadSections(admin, userId, level, today),
@@ -22,7 +22,7 @@ export async function loadStudyDays(admin: ReturnType<typeof createAdminClient>,
   const failed = vocab.error ?? formulas.error ?? mastery.error ?? checks.error;
   if (failed) throw new Error(failed.message);
   return studyDays(level, today, {
-    vocabMs: msByDay((vocab.data ?? []).map((s) => ({ day: s.day, ms: s.elapsed_ms }))),
+    vocab: new Map([...totalsByDay(vocab.data ?? [])].map(([day, d]) => [day, { answered: d.counted, done: dayDone(level, day, d) }])),
     formulas: { today, known: parseKnown(mastery.data?.known), days: formulas.data ?? [] },
     sections,
     checks: new Set((checks.data ?? []).map((c) => checkKey(c.day, c.item))),

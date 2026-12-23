@@ -49,7 +49,7 @@ export async function GET(request: Request) {
         // The newest first, as far back as the streak needs: a thousand is months of them.
         admin
           .from("words_sessions")
-          .select("day, answered, correct, elapsed_ms, finished_at")
+          .select("day, answered, counted, correct, elapsed_ms, finished_at")
           .eq("user_id", s.userId)
           .eq("level", level)
           .order("day", { ascending: false })
@@ -114,7 +114,7 @@ export async function GET(request: Request) {
       ]);
       const words = wordsFor(level);
       // One day more than shown: the words mastered before the first week, so it says what that week gained.
-      const all = dashboardDays({ today, tz: WORDS_TZ, sessions, answers, progress: [...progress.values()], readings, formulas, times, n: DASHBOARD_DAYS + 1 });
+      const all = dashboardDays({ level, today, tz: WORDS_TZ, sessions, answers, progress: [...progress.values()], readings, formulas, times, n: DASHBOARD_DAYS + 1 });
       const days = all.slice(1);
       return {
         id: s.userId,
@@ -126,7 +126,7 @@ export async function GET(request: Request) {
         days,
         weeks: dashboardWeeks(days, all[0]?.mastered ?? 0),
         practice: practiceWords([...words, ...allParts()], progress, today),
-        vocabStreak: vocabStreak(sessions, today),
+        vocabStreak: vocabStreak(level, sessions, today),
         math: dashboardMath(summarize({ kid: s.userId, name: s.name, level, today, tz: WORDS_TZ, answers, runs })),
         times: dashboardTimes(facts),
         formulas: level === "adult" ? null : dashboardFormulas(level, mastery, today),

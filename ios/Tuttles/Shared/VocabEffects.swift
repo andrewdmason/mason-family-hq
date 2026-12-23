@@ -77,7 +77,7 @@ struct VocabBurst: View {
     }
 }
 
-/// Confetti coming down the whole screen, once: the day's ten minutes done, a
+/// Confetti coming down the whole screen, once: the day's questions done, a
 /// stage cleared, a boss beaten.
 struct VocabConfetti: View {
     @State private var start = Date()

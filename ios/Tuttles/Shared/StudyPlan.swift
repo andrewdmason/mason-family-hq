@@ -107,7 +107,7 @@ extension ChatStore {
             if item.kind == "section" { return item.byHand ? item : sectionHere(item, on: today) }
             let unit = switch item.kind {
             case "reading": "count"
-            case "formulas": item.unit
+            case "formulas", "vocab": item.unit
             default: "ms"
             }
             return item.with(atLeast: studiedHere(item, on: today), in: unit)
@@ -127,13 +127,14 @@ extension ChatStore {
         return item
     }
 
-    /// Milliseconds of Vocab, a number of Reading passages, or Formulas in whichever the item asks for.
+    /// Questions of Vocab, a number of Reading passages, or Formulas in whichever the item asks for.
     private func studiedHere(_ item: StudyItem, on day: String) -> Int? {
         guard !isDemo, let ownerID else { return nil }
         switch item.kind {
         case "vocab":
-            guard let overview = vocab?.overview, overview.today == day else { return nil }
-            return overview.day?.ms
+            // (Minutes from a website from before Vocab was counted in questions.)
+            guard !item.isTimed, let overview = vocab?.overview, overview.today == day, let goal = overview.day else { return nil }
+            return goal.done ? max(item.goal, goal.answered) : min(goal.answered, item.goal - 1)
         case "formulas":
             guard FormulasStore.shared.owner == ownerID, day == MathStore.day() else { return nil }
             // (Minutes from a website from before mastery.)
@@ -219,7 +220,7 @@ enum DemoStudyPlan {
             if back == 0, !args.contains("--today-done") { return StudyDay(day: day, off: false, items: now(kid, today)) }
             let missed = back == -5
             return StudyDay(day: day, off: false, items: [
-                vocab(622_000), formulas(done: missed ? 5 : 12, of: 12),
+                vocab(kid, 54), formulas(done: missed ? 5 : 12, of: 12),
                 section("Quantitative Reasoning section", missed ? "" : "30 of 37 right.", done: !missed),
             ])
         }
@@ -227,14 +228,16 @@ enum DemoStudyPlan {
 
     private static func now(_ kid: DemoFamily.Kid, _ today: String) -> [StudyItem] {
         let set = FormulasStore.shared.today
-        let known = [vocab(DemoVocab.ms(kid.id)), formulas(done: set.done, of: set.total)]
+        let known = [vocab(kid, DemoVocab.answered(kid.id)), formulas(done: set.done, of: set.total)]
         if let last = SectionStore.shared.done(on: today).first { return known + [section("", "", done: false).finished(last)] }
         guard let next = SectionStore.shared.next else { return known }
         return known + [section("\(next.kind.name) section", "\(next.questions.count) questions in \(next.minutes) minutes.", done: false)]
     }
 
-    private static func vocab(_ ms: Int) -> StudyItem {
-        .init(id: "vocab", kind: "vocab", title: "Vocab", detail: "", unit: "ms", goal: 600_000, amount: ms, met: ms >= 600_000, byHand: false)
+    private static func vocab(_ kid: DemoFamily.Kid, _ answered: Int) -> StudyItem {
+        let goal = DemoVocab.goal(kid.level, answered)
+        return .init(id: "vocab", kind: "vocab", title: "Vocab", detail: goal.suggestion ?? "", unit: "count", goal: goal.goal, amount: answered,
+                     met: goal.done, byHand: false)
     }
 
     private static func formulas(done: Int, of total: Int) -> StudyItem {

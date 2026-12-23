@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 // Vocab: the website's ISEE Verbal Reasoning practice (src/lib/words, /words),
-// played natively. A day is ten minutes of answering, over as many sessions
+// played natively. A day is fifty questions, over as many sessions
 // as that takes: twelve questions each, reviews and new words mixed and no
 // word asked twice, against a five-minute clock they finish far inside.
 //
@@ -118,18 +118,22 @@ struct VocabOverview: Decodable, Hashable {
         let left: Int
     }
     var sort: Sort? = nil
-    /// Today against the ten minutes: time spent answering over every session,
-    /// and whether that's the day done. Nil from an older website.
+    /// Today against its questions: how many answered over every session (but
+    /// for taps too quick to count), and whether that's the day done. Nil from an older website.
     struct Goal: Decodable, Hashable {
-        let ms: Int
-        let goalMs: Int
+        let answered: Int
+        let goal: Int
+        /// How many would be better, for a kid with more to learn: suggested, never required.
+        var better: Int? = nil
         let done: Bool
 
-        var fraction: Double { min(1, Double(ms) / Double(max(1, goalMs))) }
-        var leftMs: Int { max(0, goalMs - ms) }
+        var fraction: Double { done ? 1 : min(1, Double(answered) / Double(max(1, goal))) }
+        var left: Int { max(0, goal - answered) }
+        /// "Try for 80 if you can.", until they've done that many.
+        var suggestion: String? { better.flatMap { answered < $0 ? "Try for \($0) if you can." : nil } }
     }
     var day: Goal? = nil
-    /// Coins won today and waiting for the ten minutes to be done (HousePay.swift).
+    /// Coins won today and waiting for the day's questions to be done (HousePay.swift).
     /// Only worked out on the phone.
     var waitingCoins: Int? = nil
 
@@ -252,6 +256,18 @@ struct VocabFeedback: Decodable, Hashable {
     var isWord: Bool { !["prefix", "root", "suffix"].contains(pos ?? "") }
 }
 
+extension VocabOverview.Goal {
+    private enum Key: String, CodingKey { case answered, goal, better, done }
+
+    /// (A website from when a day was ten minutes says only whether it's done.)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        self.init(answered: try c.decodeIfPresent(Int.self, forKey: .answered) ?? 0,
+                  goal: try c.decodeIfPresent(Int.self, forKey: .goal) ?? VocabRuleSet.dayQuestions,
+                  better: try c.decodeIfPresent(Int.self, forKey: .better), done: try c.decode(Bool.self, forKey: .done))
+    }
+}
+
 struct VocabSummary: Decodable, Hashable {
     struct Missed: Decodable, Hashable {
         let title: String
@@ -268,10 +284,10 @@ struct VocabSummary: Decodable, Hashable {
     let masteredGained: Int
     /// What was missed, to look over at the end.
     let missed: [Missed]
-    /// Time spent answering today, this session included, and the day's ten
-    /// minutes. Nil from an older website.
-    var dayMs: Int? = nil
-    var goalMs: Int? = nil
+    /// Answers in it that count toward the day, and where the day stands now
+    /// this session is over. Nil from an older website.
+    var counted: Int? = nil
+    var day: VocabOverview.Goal? = nil
     /// How far the session took them along the path. Only for one played on the phone.
     var climb: VocabClimb? = nil
     /// How a boss round came out; nil for an ordinary session.
@@ -283,10 +299,12 @@ struct VocabSummary: Decodable, Hashable {
     /// The coins and gems the session paid into the house's purse. Only for one played on the phone.
     var pay: VocabEarning? = nil
 
-    /// Where the day stands now this session is over.
-    var day: VocabOverview.Goal? {
-        guard let dayMs, let goalMs else { return nil }
-        return .init(ms: dayMs, goalMs: goalMs, done: dayMs >= goalMs)
+    /// Where the day stood before this session.
+    var dayBefore: VocabOverview.Goal? {
+        day.map { day in
+            let before = max(0, day.answered - (counted ?? 0))
+            return .init(answered: before, goal: day.goal, done: before >= day.goal)
+        }
     }
 }
 
@@ -645,8 +663,8 @@ final class VocabRun: Identifiable {
     /// up, to be shown without waiting for its reply.
     private func lookAhead() {
         guard pending == nil, feedback?.isCorrect == true, let next = state.nextIfRight else { return }
-        // The website counts at most a minute for a question.
-        let spent = min(max(tookMs ?? 0, 0), 60_000)
+        // The website counts at most half a minute for a question.
+        let spent = min(max(tookMs ?? 0, 0), 30_000)
         pending = VocabState(sessionId: state.sessionId, elapsedMs: state.elapsedMs + spent, limitMs: state.limitMs,
                              noDontKnow: state.noDontKnow, question: next, summary: nil)
     }

@@ -139,7 +139,7 @@ enum HuzzScript {
             "The pier at sunset. The roof for the stars. The fire once it's dark. Timing, dear. It's all timing. That, and not eating beans beforehand.",
             "Every one of them has a birthday. It's in your book once you've met her. A present on the day counts three times over. I don't make the rules. I DO make the rules. It's my house.",
             "When you've a sweetheart, you bring her home to meet your mother and father. Then we'll talk about anybody moving anywhere. I'll need to inspect your bathroom.",
-            "Done your ten minutes and your math? Then there's more of them free to talk today. They like a boy who does his work. So do I. I once dumped a man over long division.",
+            "Done your Vocab and your math? Then there's more of them free to talk today. They like a boy who does his work. So do I. I once dumped a man over long division.",
         ]
         return tips[Int(HouseFinds.seed(who, day + ":nana") % UInt64(tips.count))]
     }

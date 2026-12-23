@@ -37,7 +37,7 @@ export const NEW_WORDS_STOP_DAYS = 7;
 /**
  * Questions in a session, reviews and new words mixed, each word asked once.
  * Twelve is a couple of minutes at the kids' pace, so a day is as many
- * sessions as ten minutes of answering takes (DAY_GOAL_MS), not one. (Andrew,
+ * sessions as its questions take (DAY_QUESTIONS), not one. (Andrew,
  * 2026-12-04: twelve, down from 25.)
  */
 export const SESSION_QUESTIONS = 12;
@@ -345,16 +345,54 @@ export function pickNext(ctx: PickContext): Pick | null {
   return met[0] ? { item: met[0].id, why: "known" } : null;
 }
 
-/** A day's practice: ten minutes of answering, over as many sessions as that takes. */
+/**
+ * A day's practice: this many questions answered, right or wrong, over as many
+ * sessions as that takes. (Andrew, 2026-12-23: fifty for each kid, in place of
+ * ten minutes, which a clock left running could fill.)
+ */
+export const DAY_QUESTIONS: Record<Level, number> = { lower: 50, middle: 50, adult: 50 };
+/** More than that, where it would help: suggested, never required. */
+export const DAY_QUESTIONS_BETTER: Record<Level, number | null> = { lower: null, middle: 80, adult: null };
+/** An answer quicker than this is a tap, not an answer: it doesn't count toward the day. */
+export const ANSWER_MIN_MS = 1000;
+/** The first day that's only done by questions. Days before it are done by the ten minutes too, as they were asked. */
+export const DAY_QUESTIONS_FROM = "2026-12-24";
+/** What a day was before: ten minutes of answering. */
 export const DAY_GOAL_MS = 10 * 60 * 1000;
-/** The most one question adds to the clock, so a phone left open doesn't fill the day. */
-export const QUESTION_MAX_MS = 60 * 1000;
+/** The most one question adds to the time spent, so a phone left open doesn't run it up. */
+export const QUESTION_MAX_MS = 30 * 1000;
 /** Days before this were done by finishing one session, which is how they still count. */
 export const DAY_GOAL_FROM = "2026-11-22";
 
-/** Whether a day's practice was done: `ms` answering in all, `finished` sessions seen to the end. */
-export function dayDone(day: string, ms: number, finished: number): boolean {
-  return day < DAY_GOAL_FROM ? finished > 0 : ms >= DAY_GOAL_MS;
+/** A day's sessions added up: time answering, answers that count, and sessions seen to the end. */
+export type DayTotals = { ms: number; counted: number; finished: number };
+
+/** What a session needs for it. `counted` is null on a session from before answers were timed for it: they all count. */
+export type SessionTotals = { day: string; answered: number; counted?: number | null; elapsed_ms: number; finished_at: string | null };
+
+export function totalsByDay(sessions: SessionTotals[]): Map<string, DayTotals> {
+  const out = new Map<string, DayTotals>();
+  for (const s of sessions) {
+    const d = out.get(s.day) ?? { ms: 0, counted: 0, finished: 0 };
+    d.ms += s.elapsed_ms;
+    d.counted += s.counted ?? s.answered;
+    d.finished += s.finished_at ? 1 : 0;
+    out.set(s.day, d);
+  }
+  return out;
+}
+
+/** Whether a day's practice was done. */
+export function dayDone(level: Level, day: string, d: DayTotals): boolean {
+  if (day < DAY_GOAL_FROM) return d.finished > 0;
+  return d.counted >= DAY_QUESTIONS[level] || (day < DAY_QUESTIONS_FROM && d.ms >= DAY_GOAL_MS);
+}
+
+/** A day against its goal, as it's shown. `goalMs` is only for an app from before the day was counted in questions. */
+export type DayGoal = { ms: number; goalMs: number; answered: number; goal: number; better: number | null; done: boolean };
+
+export function dayGoal(level: Level, day: string, d: DayTotals = { ms: 0, counted: 0, finished: 0 }): DayGoal {
+  return { ms: d.ms, goalMs: DAY_GOAL_MS, answered: d.counted, goal: DAY_QUESTIONS[level], better: DAY_QUESTIONS_BETTER[level], done: dayDone(level, day, d) };
 }
 
 /** Days done in a row, counting back from today (or from yesterday if today's isn't done yet). */
@@ -392,13 +430,18 @@ export const RULES = {
   dayGoalMs: DAY_GOAL_MS,
   questionMaxMs: QUESTION_MAX_MS,
   dayGoalFrom: DAY_GOAL_FROM,
+  dayQuestions: DAY_QUESTIONS.lower,
+  dayQuestionsBetter: DAY_QUESTIONS_BETTER.lower,
+  dayQuestionsFrom: DAY_QUESTIONS_FROM,
+  answerMinMs: ANSWER_MIN_MS,
 };
 export type Rules = typeof RULES;
 
 /**
  * The numbers for a level, and for sessions of `questions`: the same for
- * everyone but the day of the test and how many new words a session takes.
+ * everyone but the day of the test, how many new words a session takes and
+ * the day's questions.
  */
 export function rulesFor(level: Level, questions: number): Rules {
-  return { ...RULES, testDate: testDateFor(level), sessionNewUnknown: newUnknownFor(questions) };
+  return { ...RULES, testDate: testDateFor(level), sessionNewUnknown: newUnknownFor(questions), dayQuestions: DAY_QUESTIONS[level], dayQuestionsBetter: DAY_QUESTIONS_BETTER[level] };
 }

@@ -9,7 +9,7 @@
 
 import { FORMULAS_BY_MASTERY, FORMULAS_MOST, FORMULAS_OLD_GOAL_MS, formulaToday, type FormulasKnown } from "@/lib/tuttles/formulas";
 import { SECTION_FORMAT, type SectionKind } from "@/lib/tuttles/sections";
-import { TEST_DATE, addDays, daysBetween } from "@/lib/words/schedule";
+import { DAY_QUESTIONS, DAY_QUESTIONS_BETTER, TEST_DATE, addDays, daysBetween } from "@/lib/words/schedule";
 
 export type StudyLevel = "lower" | "middle";
 
@@ -28,12 +28,6 @@ export const DAYS_OFF: { both: string[] } & Record<StudyLevel, string[]> = {
   lower: [],
   middle: [],
 };
-
-/** Minutes a day, by level. (Formulas ask for a number of questions instead, fewer as they're mastered: formulaToday in formulas.ts.) A change goes on as a new line with the day it starts, so the days before stay as they were asked. */
-const MINUTES: { from: string; lower: Minutes; middle: Minutes }[] = [
-  { from: PLAN_START, lower: { vocab: 10 }, middle: { vocab: 10 } },
-];
-type Minutes = { vocab: number };
 
 const ROUND: SectionKind[] = ["verbal", "quantitative", "reading", "math"];
 
@@ -66,8 +60,8 @@ export type StudyDay = { day: string; off: boolean; items: StudyItem[] };
 
 /** What's been done, as the database has it. */
 export type StudyDone = {
-  /** Time on Vocab, by day. */
-  vocabMs: Map<string, number>;
+  /** Vocab, by day: the questions answered, and whether that was the day done (dayDone in schedule.ts). */
+  vocab: Map<string, { answered: number; done: boolean }>;
   formulas: FormulasDone;
   sections: SectionsDone;
   /** Things checked off by hand, as "2026-12-23 section". */
@@ -107,22 +101,26 @@ export function sectionFor(level: StudyLevel, day: string, off = DAYS_OFF): Sect
 export function studyDay(level: StudyLevel, day: string, done: StudyDone, off = DAYS_OFF): StudyDay {
   if (!inPlan(day)) return { day, off: false, items: [] };
   if (isDayOff(level, day, off)) return { day, off: true, items: [] };
-  const minutes = MINUTES.filter((m) => m.from <= day).at(-1)![level];
   return {
     day,
     off: false,
     items: [
-      timed("vocab", "Vocab", minutes.vocab, done.vocabMs.get(day) ?? 0),
+      vocabItem(level, done.vocab.get(day)),
       formulasItem(level, day, done.formulas),
       sectionItem(level, day, done, off),
-      // (No minutes of something, or no sections left: not asked for that day.)
+      // (No sections left: not asked for that day.)
     ].filter((i): i is StudyItem => i !== null && i.goal > 0),
   };
 }
 
-function timed(kind: "vocab", title: string, minutes: number, amount: number): StudyItem {
-  const goal = minutes * 60_000;
-  return { id: kind, kind, title, detail: "", unit: "ms", goal, amount, met: amount >= goal, byHand: false };
+/** The day's questions of Vocab (DAY_QUESTIONS), and how many would be better for a kid with more to learn. */
+function vocabItem(level: StudyLevel, did = { answered: 0, done: false }): StudyItem {
+  const goal = DAY_QUESTIONS[level], better = DAY_QUESTIONS_BETTER[level];
+  return {
+    id: "vocab", kind: "vocab", title: "Vocab", detail: better && did.answered < better ? `Try for ${better} if you can.` : "", unit: "count",
+    // (A day done by the ten minutes, as it was asked before, is all of it.)
+    goal, amount: did.done ? Math.max(goal, did.answered) : did.answered, met: did.done, byHand: false,
+  };
 }
 
 /** The day's formulas, in questions. What a day gone by asked isn't kept, only whether it was all done. */
@@ -185,20 +183,13 @@ export function studyDays(level: StudyLevel, today: string, done: StudyDone, off
   return Array.from({ length: DAYS_BACK + 1 + DAYS_AHEAD }, (_, i) => studyDay(level, addDays(today, i - DAYS_BACK), done, off));
 }
 
-/** Milliseconds by day, over every session or device. */
-export function msByDay(rows: { day: string; ms: number }[]): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const r of rows) out.set(r.day, (out.get(r.day) ?? 0) + r.ms);
-  return out;
-}
-
 /** `{ day, item, done }`: something checked off, or unchecked. Only what that day asks to be, today or in the week before. */
 export function parseCheck(body: unknown, level: StudyLevel, today: string): { day: string; item: string; done: boolean } | { error: string } {
   if (typeof body !== "object" || body === null) return { error: "the body must be a JSON object" };
   const { day, item, done } = body as Record<string, unknown>;
   if (typeof day !== "string" || typeof item !== "string" || typeof done !== "boolean") return { error: "day, item and done are needed" };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today || day < addDays(today, -DAYS_BACK)) return { error: "that day can't be changed" };
-  const nothing: StudyDone = { vocabMs: new Map(), formulas: { today, known: {}, days: [] }, sections: { today, taken: new Map(), next: null }, checks: new Set() };
+  const nothing: StudyDone = { vocab: new Map(), formulas: { today, known: {}, days: [] }, sections: { today, taken: new Map(), next: null }, checks: new Set() };
   if (!studyDay(level, day, nothing).items.some((i) => i.id === item && i.byHand)) return { error: "that isn't something to check off" };
   return { day, item, done };
 }

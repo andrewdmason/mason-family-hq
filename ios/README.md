@@ -180,7 +180,7 @@ are in `src/lib/tuttles/prompt.ts`.
   `--vocab-late` starts a session two questions from its end,
   `--vocab-slow` makes every answer take two seconds to save,
   `--vocab-second` has one session done and a second under way (with
-  `--vocab-late`, finishing it fills the day's ten minutes), and
+  `--vocab-late`, finishing it fills the day's questions), and
   `--vocab-sort` opens on sorting out the words known already
   (`VocabSortView.swift`).
   An ordinary session played on the phone opens on the stage's boss with
@@ -251,7 +251,7 @@ starts there too.
   (`DashboardStudy`). No more than that: Andrew asked for it plain.
 - The demo is one app (`DemoFamily.swift`): what's done as Oscar or Sebastian
   shows on their Today and the Parent Dashboard until it's closed. Its Vocab
-  session is a short one that counts as the whole ten minutes.
+  session is a short one that counts as the whole day.
 - `--demo` opens on it: `--today-done` and `--today-off` are its other days, and `--chat` opens on a new chat instead. On the Mac,
   `--demo --render-study=<file.png>` draws it with no window.
 
@@ -459,12 +459,12 @@ in each room fixed spots, each with its own things to choose between.
   300 coins for a good day of both): Vocab pays by the chest at the end of a
   session and for bosses, and Math by a run's stars, its only score, 10 to a
   coin; a gem for a boss beaten, and for a day's 20 Math questions with 15
-  right. Vocab's winnings wait in its own store until the day's ten minutes
-  are done (a chest not banked by midnight is lost, a boss waits), each under
+  right. Vocab's winnings wait in its own store until the day's fifty
+  questions are done (a chest not banked by midnight is lost, a boss waits), each under
   a key so nothing is paid twice. A house kept under the first economy
   (`HouseState.economy` 1, with back pay) starts again empty.
   The best of it pays the most: a Vocab session with every answer right is a
-  perfect chest (60, not gold's 40); the ten minutes done with every chest of
+  perfect chest (60, not gold's 40); the day's questions done with every chest of
   the day gold (at least three) is a golden day, a gem and 100 coins; in Math
   right answers in a row multiply up to ×3 (the ninth), the day's first 20 all
   right is a perfect day (a second gem and 100 coins), and a run with the most
@@ -473,11 +473,11 @@ in each room fixed spots, each with its own things to choose between.
 - Every house is given 1,500 coins to start with (`HouseState.startingCoins`,
   kept in `gifts` so it's never given twice), shown to the parents as "To start".
 - Vocab and Math have the same button at the top right (`HouseStatusButton`
-  in `HouseViews.swift`): today's Vocab time against the ten minutes (a ring,
+  in `HouseViews.swift`): today's Vocab questions against the day's fifty (a ring,
   then a tick), the coins and the gems. Tapping it slides the house up over
   the game, with an X at the top left to put it away. Vocab's
-  first screen opens the purse too, so its winnings are in as soon as the ten
-  minutes are done. (The Mac, with no house, keeps the streak there.)
+  first screen opens the purse too, so its winnings are in as soon as the
+  day's questions are done. (The Mac, with no house, keeps the streak there.)
 - Math's end screen has a stars top 10 of runs, today's and of all time
   (`top` from `/tuttles/api/math/sync`, `topRuns` in `src/lib/tuttles/math.ts`):
   the kids' runs since stars were the score, and a parent's own when they play.

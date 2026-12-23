@@ -7,7 +7,7 @@ final class StudyPlanTests: XCTestCase {
     {"today":"2026-12-24","daysLeft":18,"days":[
       {"day":"2026-12-23","off":true,"items":[]},
       {"day":"2026-12-24","off":false,"items":[
-        {"id":"vocab","kind":"vocab","title":"Vocab","detail":"","unit":"ms","goal":600000,"amount":372000,"met":false,"byHand":false},
+        {"id":"vocab","kind":"vocab","title":"Vocab","detail":"","unit":"count","goal":50,"amount":31,"met":false,"byHand":false},
         {"id":"formulas","kind":"formulas","title":"Formulas","detail":"","unit":"ms","goal":300000,"amount":300000,"met":true,"byHand":false},
         {"id":"section","kind":"section","title":"Verbal Reasoning section","detail":"On Test Innovators","unit":"count","goal":1,"amount":0,"met":false,"byHand":true},
         {"id":"poem","kind":"poetry","title":"A poem","detail":"","unit":"count","goal":3,"amount":1,"met":false,"byHand":false}]},
@@ -19,7 +19,7 @@ final class StudyPlanTests: XCTestCase {
     func testDecodesTheWebsitesPlan() throws {
         let plan = try plan()
         let today = try XCTUnwrap(plan.day("2026-12-24"))
-        XCTAssertEqual(today.items.map(\.progress), ["6:12 of 10:00", "5:00 of 5:00", nil, "1 of 3"])
+        XCTAssertEqual(today.items.map(\.progress), ["31 of 50", "5:00 of 5:00", nil, "1 of 3"])
         // Something this app hasn't heard of is listed, with nowhere to go.
         XCTAssertEqual(today.items.map(\.route), [.vocab, .formulas, nil, nil])
         XCTAssertEqual(today.left, 3)
@@ -37,10 +37,10 @@ final class StudyPlanTests: XCTestCase {
     /// This device's own count is used when it's ahead of the website's, and never takes any away.
     func testTheDevicesOwnCount() throws {
         let vocab = try XCTUnwrap(plan().day("2026-12-24")?.items.first)
-        XCTAssertEqual(vocab.with(atLeast: 100, in: "ms").amount, 372_000)
-        XCTAssertEqual(vocab.with(atLeast: nil, in: "ms"), vocab)
-        XCTAssertEqual(vocab.with(atLeast: 400_000, in: "ms").met, false)
-        XCTAssertEqual(vocab.with(atLeast: 600_000, in: "ms").met, true)
+        XCTAssertEqual(vocab.with(atLeast: 10, in: "count").amount, 31)
+        XCTAssertEqual(vocab.with(atLeast: nil, in: "count"), vocab)
+        XCTAssertEqual(vocab.with(atLeast: 49, in: "count").met, false)
+        XCTAssertEqual(vocab.with(atLeast: 50, in: "count").met, true)
     }
 
     /// Time kept here says nothing about a goal the website has come to count in questions.
