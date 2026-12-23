@@ -91,6 +91,10 @@ Required: `title`, `assignee_email`. Optional:
   assignee isn't a project member yet they're added automatically.
 - `notes` — plain text (line breaks preserved).
 - `snoozed_until` — ISO datetime; hides it until then.
+- `position` — `top` or `bottom` (default) of the list it lands in.
+- `key` — a stable id for this to-do, if you might send it twice. Each key adds
+  one task, ever; sending it again returns that task with
+  `"already_existed": true` and changes nothing.
 
 ## Editing tasks
 
