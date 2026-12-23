@@ -4,6 +4,7 @@
 // no project, reassignment lands in the new assignee's Inbox unseen — so a
 // task behaves the same whether a person or the family assistant touched it.
 
+import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { type TodoBucket, type TodoTaskRow } from "@/lib/todos/types";
 
@@ -106,32 +107,18 @@ export async function getSectionNames(
   );
 }
 
-/** Append to the bottom of the list the task will render in: the project's
- * task list when it has one, else the assignee's bucket (the same edge query
- * as createTask in actions.ts, bottom position). */
-export async function appendSortOrder(
-  admin: AdminClient,
-  target: {
-    projectId: string | null;
-    assigneeEmail: string;
-    bucket: TodoBucket;
-  },
-): Promise<number> {
-  let edgeQuery = admin
-    .from("todo_tasks")
-    .select("sort_order")
-    .is("completed_at", null)
-    .is("deleted_at", null);
-  edgeQuery = target.projectId
-    ? edgeQuery.eq("project_id", target.projectId)
-    : edgeQuery
-        .eq("assignee_email", target.assigneeEmail)
-        .eq("bucket", target.bucket);
-  const { data: edge } = await edgeQuery
-    .order("sort_order", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return edge ? (edge.sort_order as number) + 1 : 1;
+/**
+ * The task id a caller's idempotency key stands for: md5(key) as a uuid, the
+ * same as Postgres's md5(key)::uuid. The primary key then guarantees one task
+ * per key, ever — even across completes and soft deletes. It also has to stay
+ * exactly this: the Plaud to-dos inserted before the connector had a tool took
+ * their ids from md5('plaud:<recording id>:<n>').
+ */
+export function taskIdFromKey(key: string): string {
+  return createHash("md5")
+    .update(key, "utf8")
+    .digest("hex")
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 }
 
 /** Does this email belong to a family member? (Friendlier than letting the

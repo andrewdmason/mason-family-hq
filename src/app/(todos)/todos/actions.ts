@@ -11,6 +11,7 @@ import {
   markInboxSeen,
 } from "@/lib/todos/queries";
 import { loadShellData, type TodosShellData } from "@/lib/todos/shell-data";
+import { edgeSortOrder } from "@/lib/todos/sort-order";
 import {
   TASK_COLUMNS,
   taskFromRow,
@@ -101,26 +102,17 @@ export async function createTask(input: {
 
   const sectionId = input.projectId ? (input.sectionId ?? null) : null;
 
-  // Top wants the list's MIN (ascending), bottom its MAX (descending). The
-  // list is the one the task will render in: the project's task list when it
-  // has a project (ordered across all assignees), else the assignee's bucket.
-  let sortOrder = input.sortOrder;
-  if (sortOrder == null) {
-    const top = input.position === "top";
-    let edgeQuery = supabase
-      .from("todo_tasks")
-      .select("sort_order")
-      .is("completed_at", null)
-      .is("deleted_at", null);
-    edgeQuery = input.projectId
-      ? edgeQuery.eq("project_id", input.projectId)
-      : edgeQuery.eq("assignee_email", input.assigneeEmail).eq("bucket", input.bucket);
-    const { data: edge } = await edgeQuery
-      .order("sort_order", { ascending: top })
-      .limit(1)
-      .maybeSingle();
-    sortOrder = edge ? (top ? edge.sort_order - 1 : edge.sort_order + 1) : 1;
-  }
+  const sortOrder =
+    input.sortOrder ??
+    (await edgeSortOrder(
+      supabase,
+      {
+        projectId: input.projectId ?? null,
+        assigneeEmail: input.assigneeEmail,
+        bucket: input.bucket,
+      },
+      input.position ?? "bottom",
+    ));
 
   const { data, error } = await supabase
     .from("todo_tasks")

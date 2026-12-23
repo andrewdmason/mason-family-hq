@@ -1,5 +1,6 @@
-// MCP tool definitions for the agent calendar API. Each tool is a thin adapter
-// over the matching HTTP route handler in ../calendar/* — it builds a request,
+// MCP tool definitions for the agent API: the calendar, and adding to-dos. Each
+// tool is a thin adapter over the matching HTTP route handler in ../calendar/*
+// or ../todos/* — it builds a request,
 // calls the handler in-process, and returns the handler's JSON as the tool
 // result. Validation, error messages, Google writes and drive-block
 // reconciliation therefore stay in one place and behave identically whether
@@ -28,6 +29,7 @@ import { POST as setRsvp } from "@/app/api/agent/calendar/events/[id]/rsvp/route
 import { GET as getAvailability } from "@/app/api/agent/calendar/events/[id]/availability/route";
 import { GET as getReview } from "@/app/api/agent/calendar/review/route";
 import { POST as syncCalendar } from "@/app/api/agent/calendar/sync/route";
+import { POST as createTodo } from "@/app/api/agent/todos/tasks/route";
 
 type RouteHandler = (
   req: NextRequest,
@@ -35,6 +37,8 @@ type RouteHandler = (
 ) => Promise<Response>;
 
 interface CallOptions {
+  /** Which part of /api/agent the path is under. Default calendar. */
+  api?: "calendar" | "todos";
   id?: string;
   query?: Record<string, string | number | undefined>;
   body?: Record<string, unknown>;
@@ -50,7 +54,9 @@ Times: the family's timezone is ${FAMILY_TZ}. Send datetimes as ISO 8601 with an
 
 To put an event on more than one person's calendar, create it once and pass the others in create_event's going (or mark them with set_parent_going on an event that exists). Never create a copy per person: copies are unrelated events that show twice.
 
-Call get_family_context once per conversation to map names to emails. Parents are the members with role "owner" or "parent".`;
+Call get_family_context once per conversation to map names to emails. Parents are the members with role "owner" or "parent".
+
+Family HQ also holds everyone's to-dos, in its Todos app. add_todo puts one in a family member's inbox. It is the only to-do tool here: to-dos can't be read, changed, completed or deleted through this connector.`;
 
 const eventId = z.string().describe("The event's id, from list_events or get_review.");
 
@@ -63,15 +69,15 @@ export function buildCalendarMcpServer(opts: {
     { instructions: INSTRUCTIONS },
   );
 
-  // Runs a calendar route handler in-process. The handlers re-check the bearer
+  // Runs a route handler in-process. The handlers re-check the bearer
   // secret themselves, so the caller's Authorization header is passed through.
   async function call(
     handler: RouteHandler,
     method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
-    { id = "", query = {}, body }: CallOptions = {},
+    { api = "calendar", id = "", query = {}, body }: CallOptions = {},
   ): Promise<CallToolResult> {
-    const url = new URL(`/api/agent/calendar${path}`, opts.origin);
+    const url = new URL(`/api/agent/${api}${path}`, opts.origin);
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) url.searchParams.set(key, String(value));
     }
@@ -421,6 +427,70 @@ export function buildCalendarMcpServer(opts: {
     },
     ({ id, status }) =>
       call(setRsvp, "POST", `/events/${id}/rsvp`, { id, body: { status } }),
+  );
+
+  // ── To-dos ─────────────────────────────────────────────────────────────
+
+  server.registerTool(
+    "add_todo",
+    {
+      title: "Add a to-do",
+      description:
+        "Add one to-do to the top of a family member's inbox in the Todos app. Pass a key when the same to-do might be sent again, such as from a job that re-reads its source: each key adds one to-do, ever, even if it has since been completed or deleted. Returns the to-do's id and title, and already_existed: true when the key had been used, in which case nothing was added or changed.",
+      inputSchema: {
+        title: z.string(),
+        member_email: z
+          .string()
+          .describe(
+            "Whose inbox: the email of the family member you're working for.",
+          ),
+        notes: z
+          .string()
+          .optional()
+          .describe("Plain text; line breaks are kept."),
+        key: z
+          .string()
+          .optional()
+          .describe(
+            "A stable id for this to-do, the same every time it's sent and different for every other to-do and person, such as plaud:<recording id>:<n>.",
+          ),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ title, member_email, notes, key }) => {
+      const result = await call(createTodo as RouteHandler, "POST", "/tasks", {
+        api: "todos",
+        body: {
+          title,
+          assignee_email: member_email,
+          notes,
+          key,
+          bucket: "inbox",
+          position: "top",
+        },
+      });
+      const [content] = result.content;
+      if (result.isError || content?.type !== "text") return result;
+      // The route returns the whole task. This tool only adds, so it doesn't
+      // pass on what has become of one that was already there.
+      const { task, already_existed } = JSON.parse(content.text);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              id: task.id,
+              title: task.title,
+              already_existed,
+            }),
+          },
+        ],
+      };
+    },
   );
 
   return server;

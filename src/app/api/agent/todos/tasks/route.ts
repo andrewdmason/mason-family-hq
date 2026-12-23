@@ -8,7 +8,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { agentAuthorized, agentUnauthorized } from "@/lib/agent/auth";
 import {
   AGENT_TASK_COLUMNS,
-  appendSortOrder,
   ensureProjectMember,
   getProjectNames,
   getSectionNames,
@@ -16,9 +15,11 @@ import {
   isTodoBucket,
   serializeTask,
   sweepElapsedSnoozes,
+  taskIdFromKey,
   type AgentTaskRow,
 } from "@/lib/agent/todos";
 import { plainTextToNotesHtml } from "@/lib/todos/notes";
+import { edgeSortOrder } from "@/lib/todos/sort-order";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,47 @@ const VIEWS = [
 type View = (typeof VIEWS)[number];
 
 const LOGBOOK_LIMIT = 100;
+
+const UNIQUE_VIOLATION = "23505";
+
+/** The reply when a key's task is already there, or null when it isn't.
+ * Completed and deleted tasks count: sending one again must not bring it back. */
+async function existingTaskResponse(
+  admin: ReturnType<typeof createAdminClient>,
+  id: string,
+  assigneeEmail: string,
+): Promise<Response | null> {
+  const { data, error } = await admin
+    .from("todo_tasks")
+    .select(AGENT_TASK_COLUMNS)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+  if (!data) return null;
+  const task = data as AgentTaskRow;
+  // Saying "already there" would lose this person's to-do without a word.
+  // (Creator counts too: they may have handed the task to someone since.)
+  if (
+    task.assignee_email !== assigneeEmail &&
+    task.creator_email !== assigneeEmail
+  ) {
+    return NextResponse.json(
+      { error: "That key was already used for someone else's to-do. Use a different key for each person." },
+      { status: 409 },
+    );
+  }
+  const [projectNames, sectionNames] = await Promise.all([
+    getProjectNames(admin),
+    getSectionNames(admin),
+  ]);
+  return NextResponse.json({
+    ok: true,
+    already_existed: true,
+    task: serializeTask(task, projectNames, sectionNames),
+  });
+}
 
 export async function GET(req: NextRequest) {
   if (!agentAuthorized(req)) return agentUnauthorized();
@@ -120,6 +162,8 @@ export async function POST(req: NextRequest) {
     project_id?: unknown;
     notes?: unknown;
     snoozed_until?: unknown;
+    position?: unknown;
+    key?: unknown;
   };
   try {
     body = await req.json();
@@ -152,6 +196,28 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
+  if (
+    body.position !== undefined &&
+    body.position !== "top" &&
+    body.position !== "bottom"
+  ) {
+    return NextResponse.json(
+      { error: "position must be top or bottom." },
+      { status: 400 },
+    );
+  }
+  // Refuse a blank key rather than ignore it: the caller is counting on it.
+  if (
+    body.key !== undefined &&
+    (typeof body.key !== "string" || !body.key.trim())
+  ) {
+    return NextResponse.json(
+      { error: "key must be a non-empty string." },
+      { status: 400 },
+    );
+  }
+  const keyedId =
+    typeof body.key === "string" ? taskIdFromKey(body.key) : null;
 
   const admin = createAdminClient();
 
@@ -168,6 +234,12 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
+  }
+
+  // Sent before: hand back that task and change nothing.
+  if (keyedId) {
+    const existing = await existingTaskResponse(admin, keyedId, assigneeEmail);
+    if (existing) return existing;
   }
 
   const projectId =
@@ -195,14 +267,15 @@ export async function POST(req: NextRequest) {
   let bucket = isTodoBucket(body.bucket) ? body.bucket : "inbox";
   if (projectId && bucket === "inbox") bucket = "anytime";
 
-  const sortOrder = await appendSortOrder(admin, {
-    projectId,
-    assigneeEmail,
-    bucket,
-  });
+  const sortOrder = await edgeSortOrder(
+    admin,
+    { projectId, assigneeEmail, bucket },
+    body.position === "top" ? "top" : "bottom",
+  );
   const { data, error } = await admin
     .from("todo_tasks")
     .insert({
+      ...(keyedId ? { id: keyedId } : {}),
       title,
       notes_html:
         typeof body.notes === "string" ? plainTextToNotesHtml(body.notes) : null,
@@ -219,6 +292,11 @@ export async function POST(req: NextRequest) {
     })
     .select(AGENT_TASK_COLUMNS)
     .single();
+  // The same key arrived twice at once and the other request won.
+  if (keyedId && error?.code === UNIQUE_VIOLATION) {
+    const existing = await existingTaskResponse(admin, keyedId, assigneeEmail);
+    if (existing) return existing;
+  }
   if (error || !data) {
     return NextResponse.json(
       { error: error?.message ?? "Couldn't create the task." },
@@ -233,6 +311,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json(
     {
       ok: true,
+      already_existed: false,
       task: serializeTask(data as AgentTaskRow, projectNames, sectionNames),
       ...(addedProjectMember
         ? { note: `Added ${assigneeEmail} to the project's members.` }

@@ -21,6 +21,7 @@
     "verify:clips": "tsx --tsconfig scripts/tsconfig.json scripts/verify-clips-reel.mts",
     "verify:calendar": "tsx --tsconfig scripts/tsconfig.json scripts/verify-calendar-place.mts && tsx --tsconfig scripts/tsconfig.json scripts/verify-calendar-guests.mts",
     "verify:todos": "tsx --tsconfig scripts/tsconfig.json scripts/verify-todos-week.mts",
+    "verify:todos-connector": "tsx --tsconfig scripts/tsconfig.json scripts/verify-todos-connector-e2e.mts",
     "verify:workouts": "tsx --tsconfig scripts/tsconfig.json scripts/verify-workout-sets.mts",
     "verify:words": "tsx --tsconfig scripts/tsconfig.json scripts/verify-words.mts",
     "verify:words-known": "tsx --tsconfig scripts/tsconfig.json scripts/verify-words-known.mts",
