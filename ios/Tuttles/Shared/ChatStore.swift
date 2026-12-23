@@ -82,6 +82,8 @@ final class ChatStore {
     var planLoaded = false
     /// Vocab's first screen (Vocab.swift); nil until loaded.
     var vocab: VocabHome?
+    /// How many of the most important words they know (Vocab.swift); nil until loaded, or with no test to be ready for.
+    var vocabKnown: VocabKnown?
     /// Why Vocab has nothing to show: no connection, the first time on this phone.
     var vocabProblem: String?
     /// Answers given on this phone that the website hasn't had yet.
@@ -272,6 +274,7 @@ final class ChatStore {
         classesLoaded = false
         study = nil
         plan = nil
+        vocabKnown = nil
         planLoaded = false
         vocab = nil
         vocabProblem = nil
@@ -360,6 +363,9 @@ final class ChatStore {
         settleViewer()
         if plan == nil, let userID = ownerID, let data = try? Data(contentsOf: Self.savedFile("plan", userID)) {
             plan = try? JSONDecoder().decode(StudyPlan.self, from: data)
+        }
+        if vocabKnown == nil, let userID = ownerID, let data = try? Data(contentsOf: Self.savedFile("vocab-known", userID)) {
+            vocabKnown = try? JSONDecoder().decode(VocabKnown.self, from: data)
         }
     }
 

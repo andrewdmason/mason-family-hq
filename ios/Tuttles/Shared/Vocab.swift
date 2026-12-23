@@ -268,6 +268,21 @@ extension VocabOverview.Goal {
     }
 }
 
+/// How far along a kid is with the words that matter most: the website's
+/// estimate, from every answer they've given (src/lib/words/known.ts).
+struct VocabKnown: Codable, Hashable {
+    let known: Int
+    /// How many when they began.
+    let started: Int
+    /// How many to be comfortable on the test.
+    let ready: Int
+    let total: Int
+
+    var isReady: Bool { known >= ready }
+    var left: Int { max(0, ready - known) }
+    func share(_ n: Int) -> Double { min(1, Double(n) / Double(max(1, total))) }
+}
+
 struct VocabSummary: Decodable, Hashable {
     struct Missed: Decodable, Hashable {
         let title: String
@@ -453,6 +468,24 @@ extension ChatStore {
               // Unless the view changed meanwhile: then this isn't its page.
               using == asked else { return }
         vocab = home
+    }
+
+    /// How far along they are, as the website has it now. With no connection, what was kept last time stays.
+    func refreshVocabKnown() async {
+        guard !showingParentView, vocab?.overview?.level.hasTest == true else {
+            vocabKnown = nil
+            return
+        }
+        if isDemo {
+            vocabKnown = DemoVocab.known(DemoFamily.using(self).level)
+            return
+        }
+        struct Reply: Decodable { let known: VocabKnown? }
+        let asked = using
+        guard let (data, status) = try? await vocabCall("GET", "tuttles/api/vocab/known"), status == 200,
+              let reply = try? JSONDecoder().decode(Reply.self, from: data), using == asked else { return }
+        vocabKnown = reply.known
+        if let known = reply.known, let data = try? JSONEncoder().encode(known) { save(data, as: "vocab-known") }
     }
 
     /// Today's session: the one under way, or a new one.

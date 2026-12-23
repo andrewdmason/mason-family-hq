@@ -165,8 +165,8 @@ are in `src/lib/tuttles/prompt.ts`.
 - Archiving tidies a chat out of the list; parents still read every chat at
   family.mason.io/tuttles.
 - **Vocab** (in the menu beside Classes and Study) is the website's ISEE
-  Verbal Reasoning practice (`src/lib/words`, /words), native: a day is ten
-  minutes of answering (a ring on the home card), over as many 25-question
+  Verbal Reasoning practice (`src/lib/words`, /words), native: a day is
+  fifty questions (a ring on the home card), over as many 12-question
   sessions as that takes, each with reviews and new words mixed.
   The words, the schedule and the grading stay on the website; the phone goes
   through `/tuttles/api/vocab` (`src/lib/tuttles/vocab.ts`) and never holds a
@@ -195,6 +195,12 @@ are in `src/lib/tuttles/prompt.ts`.
   The map of stages is drawn on a landscape (`VocabLandscape.swift`): each
   stage's ground and scenery in code, moving a little, with the stages still
   ahead under a haze. `--vocab-path --vocab-climb` shows all twenty.
+  The Progress screen says how far along a kid is (`VocabKnownMeter`): about how
+  many of the 200 most important words they know, where they began, and the 160
+  that would be ready. It's the website's estimate from every answer they've
+  given (`src/lib/words/known.ts`, `/tuttles/api/vocab/known`), kept on the
+  device for when there's no connection. On the Mac,
+  `--demo --render-known=<file.png>` draws it with no window.
 - A parent's account menu picks who the phone is being used as: one of the
   kids, or the parent themselves ("Andrew", `ChatStore.Viewer.parent`). As
   themselves a parent has one menu with two groups. The first is about the

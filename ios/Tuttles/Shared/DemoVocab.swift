@@ -75,6 +75,10 @@ enum DemoVocab {
         .init(answered: answered, goal: VocabRuleSet.dayQuestions, better: level == .middle ? 80 : nil, done: answered >= VocabRuleSet.dayQuestions)
     }
 
+    static func known(_ level: VocabLevel) -> VocabKnown {
+        level == .middle ? .init(known: 80, started: 55, ready: 160, total: 200) : .init(known: 165, started: 100, ready: 160, total: 200)
+    }
+
     private static var answered = 0
     private static var correct = 0
     private static var missed: [VocabSummary.Missed] = []
