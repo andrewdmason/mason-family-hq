@@ -14,7 +14,10 @@ struct TodayView: View {
         ScrollView {
             Group {
                 if let plan = store.plan, let day {
-                    TodayPage(plan: plan, day: day)
+                    VStack(spacing: 16) {
+                        TodayPage(plan: plan, day: day)
+                        ReadinessCard()
+                    }
                 } else if store.planLoaded {
                     ContentUnavailableView {
                         Label("Couldn't load today", systemImage: "wifi.slash")
@@ -59,7 +62,7 @@ private extension View {
     func onBackInApp(_ action: @escaping () -> Void) -> some View { modifier(BackInApp(action: action)) }
 }
 
-private extension View {
+extension View {
     @ViewBuilder func studyCard(plain: Bool) -> some View {
         if plain { background(Color.tuttlesCard, in: .rect(cornerRadius: 22, style: .continuous)) } else { vocabGlass(radius: 22) }
     }

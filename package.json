@@ -30,6 +30,7 @@
     "verify:tuttles-town": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-town.mts",
     "verify:tuttles-dashboard": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-dashboard.mts",
     "verify:tuttles-sections": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-sections.mts",
+    "verify:tuttles-readiness": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-readiness.mts",
     "verify:tuttles-study-plan": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-study-plan.mts"
   },
   "dependencies": {
