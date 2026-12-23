@@ -54,6 +54,13 @@ struct MathText: View {
             .font(.system(size: size, weight: weight, design: .rounded))
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
+            // (Maths read out roughly, as in TypedMath.)
+            .accessibilityLabel(Self.split(text).map { run in
+                switch run {
+                case .words(let words): words
+                case .math(let latex): latex.replacingOccurrences(of: "\\", with: " ")
+                }
+            }.joined())
     }
 
     private var composed: Text {

@@ -50,7 +50,11 @@ struct RootView: View {
         // Vocab answered with no connection goes up the next time the app's
         // opened somewhere with one, whatever screen it's on.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, session.userID != nil { Task { await store.vocabSendWaiting() } }
+            if phase == .active, session.userID != nil {
+                Task { await store.vocabSendWaiting() }
+                Task { await store.formulasSendWaiting() }
+            }
+            if phase == .background { store.formulasSendLeaving() }
         }
     }
 }
@@ -84,6 +88,7 @@ struct ChatsView: View {
         let mine = args.contains("--mine")
         if args.contains("--vocab") { return (mine ? .myVocab : .vocab, [], false) }
         if args.contains("--reading") { return (mine ? .myReading : .reading, [], false) }
+        if args.contains("--formulas") { return (mine ? .myFormulas : .formulas, [], false) }
         if args.contains("--math") { return (mine ? .myMath : .math, [], false) }
         if args.contains("--house") { return (mine ? .myHouse : .house, [], false) }
         if args.contains("--dashboard") { return (.dashboard, [], false) }
@@ -146,7 +151,7 @@ struct ChatsView: View {
             open(store.asParent ? .dashboard : .chat(UUID(), isNew: true), closingMenu: false)
         }
         .onAppear {
-            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myMath, .myHouse].contains(root) {
+            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myFormulas, .myMath, .myHouse].contains(root) {
                 // For a parent the kids' Vocab and Math are on the dashboard, and their houses a page off it (`--house`).
                 path = root == .house ? [.house] : []
                 root = .dashboard
@@ -204,6 +209,8 @@ struct ChatsView: View {
             VocabProgressView().menuButton(isRoot)
         case .reading, .myReading:
             ReadingHomeView().menuButton(isRoot)
+        case .formulas, .myFormulas:
+            FormulasHomeView().menuButton(isRoot)
         case .math, .myMath:
             MathHomeView().menuButton(isRoot)
         case .house, .myHouse:

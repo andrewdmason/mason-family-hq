@@ -32,6 +32,10 @@ export type DashboardDay = {
   readingCorrect: number;
   /** Time spent on those passages and their questions, READING_MAX_MS at most for each. */
   readingMs: number;
+  /** Time on Formulas over every device, and its questions, right on the first try. */
+  formulasMs: number;
+  formulasAnswered: number;
+  formulasCorrect: number;
   /** Words mastered by the end of the day, all told. */
   mastered: number;
 };
@@ -101,6 +105,9 @@ export type VocabSessionDay = { day: string; answered: number; correct: number; 
 /** A Reading passage done (tuttles_reading_results): when, its score, and how long it took. */
 export type ReadingResultDay = { done_at: string; correct: number; total: number; ms: number };
 
+/** A day of Formulas on one device (tuttles_formula_days). */
+export type FormulaDayRow = { day: string; ms: number; answered: number; correct: number };
+
 /**
  * The most one passage counts for. Its clock runs from opening it to
  * finishing it, whatever else happened in between, so one left open over
@@ -109,7 +116,7 @@ export type ReadingResultDay = { done_at: string; correct: number; total: number
  */
 export const READING_MAX_MS = 20 * 60 * 1000;
 
-/** Each of the last `n` days, oldest first: what was done in Vocab, Reading and Math, and the words mastered so far. */
+/** Each of the last `n` days, oldest first: what was done in Vocab, Reading, Formulas and Math, and the words mastered so far. */
 export function dashboardDays(input: {
   today: string;
   tz: string;
@@ -117,9 +124,10 @@ export function dashboardDays(input: {
   answers: Pick<Answered, "at" | "correct">[];
   progress: Pick<Progress, "mastered_at" | "stage" | "removed_at">[];
   readings?: ReadingResultDay[];
+  formulas?: FormulaDayRow[];
   n?: number;
 }): DashboardDay[] {
-  const { today, tz, sessions, answers, progress, readings = [], n = DASHBOARD_DAYS } = input;
+  const { today, tz, sessions, answers, progress, readings = [], formulas = [], n = DASHBOARD_DAYS } = input;
   const vocab = new Map<string, { ms: number; answered: number; correct: number; finished: number }>();
   for (const s of sessions) {
     const d = vocab.get(s.day) ?? { ms: 0, answered: 0, correct: 0, finished: 0 };
@@ -142,6 +150,14 @@ export function dashboardDays(input: {
     d.correct += r.correct;
     reading.set(day, d);
   }
+  const drills = new Map<string, { ms: number; answered: number; correct: number }>();
+  for (const f of formulas) {
+    const d = drills.get(f.day) ?? { ms: 0, answered: 0, correct: 0 };
+    d.ms += f.ms;
+    d.answered += f.answered;
+    d.correct += f.correct;
+    drills.set(f.day, d);
+  }
   const masteredOn = progress.filter((p) => p.mastered_at && p.stage >= 3 && !p.removed_at).map((p) => dayOf(p.mastered_at!)).sort();
 
   let m = 0;
@@ -151,6 +167,7 @@ export function dashboardDays(input: {
     const v = vocab.get(day);
     const a = math.get(day);
     const r = reading.get(day);
+    const f = drills.get(day);
     return {
       day,
       vocabMs: v?.ms ?? 0,
@@ -163,6 +180,9 @@ export function dashboardDays(input: {
       readingAnswered: r?.answered ?? 0,
       readingCorrect: r?.correct ?? 0,
       readingMs: r?.ms ?? 0,
+      formulasMs: f?.ms ?? 0,
+      formulasAnswered: f?.answered ?? 0,
+      formulasCorrect: f?.correct ?? 0,
       mastered: m,
     };
   });

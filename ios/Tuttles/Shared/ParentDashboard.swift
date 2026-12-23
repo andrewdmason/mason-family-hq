@@ -4,9 +4,8 @@ import SwiftUI
 // The Parent Dashboard: the parents' one look at how the kids are doing
 // (/tuttles/api/parent/dashboard, src/lib/tuttles/dashboard.ts). Both kids at
 // once, no picking between them (Andrew, 2026-11-30): first the minutes each
-// spent on Vocab and Reading on each of the last seven days (Andrew,
-// 2026-12-17), then today's Vocab minutes, Reading passages and Math questions
-// and how many were right, then the last four weeks of each as charts, then the words each kid needs to work on, a
+// spent on Vocab, Reading and Formulas on each of the last seven days (Andrew,
+// 2026-12-17 and 23), then today's against each one's goal and how many were right, then the last four weeks of each as charts, then the words each kid needs to work on, a
 // line a word. Only This week sits beside it in the menu.
 
 struct DashboardPayload: Decodable {
@@ -25,10 +24,16 @@ struct DashboardPayload: Decodable {
         var readingCorrect: Int? = nil
         /// Time spent on those passages. Nil from an older website.
         var readingMs: Int? = nil
+        /// Time on Formulas (the quiz and the sheet), and its questions, right on the first try. Nil from an older website.
+        var formulasMs: Int? = nil
+        var formulasAnswered: Int? = nil
+        var formulasCorrect: Int? = nil
         var id: String { day }
         var date: Date { DashboardDates.date(day) }
         var vocabMinutes: Double { Double(vocabMs) / 60_000 }
         var passages: Int { readingDone ?? 0 }
+        var formulasMinutes: Double { Double(formulasMs ?? 0) / 60_000 }
+        var formulasDone: Bool { (formulasMs ?? 0) >= FormulaRules.dailyMs }
     }
     struct Week: Decodable, Hashable, Identifiable {
         let start: String
@@ -223,10 +228,10 @@ enum DashboardScore {
     }
 }
 
-/// Vocab and Reading, where a chart tells the two apart by color: not the kids'
+/// Vocab, Reading and Formulas, where a chart tells them apart by color: not the kids'
 /// colors, which the other charts use.
 enum DashboardSubject: String, CaseIterable, Identifiable {
-    case vocab = "Vocab", reading = "Reading"
+    case vocab = "Vocab", reading = "Reading", formulas = "Formulas"
     var id: String { rawValue }
 
     /// Nil when an older website doesn't send it.
@@ -234,6 +239,7 @@ enum DashboardSubject: String, CaseIterable, Identifiable {
         switch self {
         case .vocab: day.vocabMs
         case .reading: day.readingMs
+        case .formulas: day.formulasMs
         }
     }
 
@@ -244,6 +250,8 @@ enum DashboardSubject: String, CaseIterable, Identifiable {
         case (.vocab, _): Color(red: 0x58 / 255, green: 0x56 / 255, blue: 0xD6 / 255)
         case (.reading, .dark): Color(red: 0x1F / 255, green: 0xA3 / 255, blue: 0xB8 / 255)
         case (.reading, _): Color(red: 0x1A / 255, green: 0x93 / 255, blue: 0xA8 / 255)
+        case (.formulas, .dark): Color(red: 0xD9 / 255, green: 0x82 / 255, blue: 0x2B / 255)
+        case (.formulas, _): Color(red: 0xC2 / 255, green: 0x57 / 255, blue: 0x0C / 255)
         }
     }
 
@@ -260,8 +268,8 @@ enum DashboardSubject: String, CaseIterable, Identifiable {
     }
 }
 
-/// The top of the page: how long each kid spent on Vocab and on Reading on each
-/// of the last seven days. A chart a kid, to the same scale, the minutes
+/// The top of the page: how long each kid spent on Vocab, Reading and
+/// Formulas on each of the last seven days. A chart a kid, to the same scale, the minutes
 /// written over every bar so there's no axis to read them off.
 private struct DashboardMinutes: View {
     let kids: [DashboardPayload.Kid]
@@ -278,7 +286,7 @@ private struct DashboardMinutes: View {
         } header: {
             Text("Minutes a day, last 7 days")
         } footer: {
-            Text("Reading counts once a passage is finished, 20 minutes at most for each.")
+            Text("The goal is 10 minutes of Vocab and \(FormulaRules.dailyMinutes) of Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
         }
     }
 
@@ -295,14 +303,16 @@ private struct DashboardMinutes: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(kid.name).font(.headline)
             // Which color is which, with the seven days' total of each.
-            HStack(spacing: 16) {
+            HStack(alignment: .top, spacing: 20) {
                 ForEach(DashboardSubject.allCases) { subject in
-                    HStack(spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         RoundedRectangle(cornerRadius: 2).fill(subject.color(scheme)).frame(width: 10, height: 10)
-                        Text(subject.rawValue).fontWeight(.medium)
-                        let spent = days.compactMap(subject.ms)
-                        if !spent.isEmpty {
-                            Text(DashboardSubject.total(spent.reduce(0, +))).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(subject.rawValue).fontWeight(.medium)
+                            let spent = days.compactMap(subject.ms)
+                            if !spent.isEmpty {
+                                Text(DashboardSubject.total(spent.reduce(0, +))).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -310,19 +320,19 @@ private struct DashboardMinutes: View {
             }
             .font(.footnote.monospacedDigit())
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
             .padding(.bottom, 6)
             Chart {
                 ForEach(days) { day in
                     ForEach(DashboardSubject.allCases) { subject in
                         if let ms = subject.ms(day) {
                             BarMark(x: .value("Day", day.day), y: .value("Minutes", Double(ms) / 60_000))
-                                .position(by: .value("Subject", subject.rawValue), axis: .horizontal, span: .ratio(0.8))
+                                .position(by: .value("Subject", subject.rawValue), axis: .horizontal, span: .ratio(0.86))
                                 .foregroundStyle(subject.color(scheme))
                                 .clipShape(.rect(topLeadingRadius: 4, topTrailingRadius: 4))
                                 .annotation(position: .top, spacing: 2) {
                                     Text(DashboardSubject.minutes(ms))
-                                        .font(.caption.weight(ms > 0 ? .semibold : .regular).monospacedDigit())
+                                        .font(.caption2.weight(ms > 0 ? .semibold : .regular).monospacedDigit())
+                                        .fontWidth(.condensed)
                                         .foregroundStyle(ms > 0 ? Color.primary : Color.secondary)
                                         .fixedSize()
                                 }
@@ -356,40 +366,74 @@ private struct DashboardMinutes: View {
     }
 }
 
-/// Today, both kids in one table: Vocab's minutes, Reading's passages and
-/// Math's questions, and how many of each one's answers were right.
+/// Today, both kids in one table: a row for each thing they do, with its goal,
+/// and how much of it each kid did and how many of the answers were right.
 private struct DashboardToday: View {
     let payload: DashboardPayload
 
     /// Math's questions a day (MathStore.dayGoal).
     static let mathGoal = 20
 
+    private struct Done {
+        let amount: Int
+        let met: Bool
+        let right: Int
+        let total: Int
+    }
+
+    private struct Row: Identifiable {
+        let name: String
+        let goal: String
+        let unit: String
+        let done: (DashboardPayload.Day) -> Done
+        var id: String { name }
+    }
+
+    private static let rows: [Row] = [
+        Row(name: "Vocab", goal: "10 minutes", unit: "minutes") {
+            Done(amount: Int($0.vocabMinutes), met: $0.vocabDone, right: $0.vocabCorrect, total: $0.vocabAnswered)
+        },
+        Row(name: "Reading", goal: "\(ReadingRules.daily) passages", unit: "passages") {
+            Done(amount: $0.passages, met: $0.passages >= ReadingRules.daily, right: $0.readingCorrect ?? 0, total: $0.readingAnswered ?? 0)
+        },
+        Row(name: "Formulas", goal: "\(FormulaRules.dailyMinutes) minutes", unit: "minutes") {
+            Done(amount: Int($0.formulasMinutes), met: $0.formulasDone, right: $0.formulasCorrect ?? 0, total: $0.formulasAnswered ?? 0)
+        },
+        Row(name: "Math", goal: "\(mathGoal) questions", unit: "questions") {
+            Done(amount: $0.mathAnswered, met: $0.mathAnswered >= mathGoal, right: $0.mathCorrect, total: $0.mathAnswered)
+        },
+    ]
+
     var body: some View {
         Section {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 14) {
-                GridRow(alignment: .bottom) {
+                GridRow {
                     Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    header("Vocab", "minutes")
-                    header("Reading", "passages")
-                    header("Math", "questions")
-                }
-                ForEach(Array(payload.kids.enumerated()), id: \.element.id) { index, kid in
-                    let day = kid.days.last.flatMap { $0.day == payload.today ? $0 : nil }
-                    GridRow(alignment: .top) {
+                    ForEach(Array(payload.kids.enumerated()), id: \.element.id) { index, kid in
                         HStack(spacing: 6) {
                             Circle().fill(DashboardKids.color(index)).frame(width: 8, height: 8)
                             Text(kid.name).font(.body.weight(.semibold)).lineLimit(1)
                         }
-                        .padding(.top, 4)
-                        cell(Int((day?.vocabMinutes ?? 0).rounded(.down)), met: day?.vocabDone == true,
-                             right: day?.vocabCorrect ?? 0, of: day?.vocabAnswered ?? 0)
-                        cell(day?.passages ?? 0, met: (day?.passages ?? 0) >= ReadingRules.daily,
-                             right: day?.readingCorrect ?? 0, of: day?.readingAnswered ?? 0)
-                        cell(day?.mathAnswered ?? 0, met: (day?.mathAnswered ?? 0) >= Self.mathGoal,
-                             right: day?.mathCorrect ?? 0, of: day?.mathAnswered ?? 0)
+                        .accessibilityHidden(true)
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(spoken(kid, day))
+                }
+                ForEach(Self.rows) { row in
+                    GridRow(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(row.name).font(.subheadline.weight(.semibold))
+                            Text(row.goal).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(.top, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityHidden(true)
+                        ForEach(payload.kids) { kid in
+                            let done = kid.days.last { $0.day == payload.today }.map(row.done)
+                                ?? Done(amount: 0, met: false, right: 0, total: 0)
+                            cell(done)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(spoken(kid, row, done))
+                        }
+                    }
                 }
             }
             .padding(.vertical, 4)
@@ -397,34 +441,26 @@ private struct DashboardToday: View {
             Text("Today")
         } footer: {
             VStack(alignment: .leading, spacing: 2) {
-                Text("A check is the day's goal met: 10 minutes of Vocab, \(ReadingRules.daily) Reading passages, \(Self.mathGoal) Math questions. Under each, how many were right.")
+                Text("A check is the day's goal met. Under each, how many were right; for Formulas, on the first try.")
                 if let daysLeft = payload.daysLeft, daysLeft >= 0 { Text(VocabRules.countdown(daysLeft: daysLeft)) }
             }
         }
     }
 
-    private func header(_ title: String, _ unit: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(unit).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func cell(_ amount: Int, met: Bool, right: Int, of total: Int) -> some View {
+    private func cell(_ done: Done) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Text("\(amount)")
+                Text("\(done.amount)")
                     .font(.system(.title2, design: .rounded).weight(.semibold).monospacedDigit())
-                    .foregroundStyle(amount > 0 ? Color.primary : Color.secondary)
-                if met {
+                    .foregroundStyle(done.amount > 0 ? Color.primary : Color.secondary)
+                if done.met {
                     Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(.green)
                 }
             }
             Group {
-                if total > 0 {
-                    Text("\(DashboardScore.percent(right, of: total))% · \(right)/\(total)")
-                        .foregroundStyle(DashboardScore.color(right, of: total))
+                if done.total > 0 {
+                    Text("\(DashboardScore.percent(done.right, of: done.total))% · \(done.right)/\(done.total)")
+                        .foregroundStyle(DashboardScore.color(done.right, of: done.total))
                 } else {
                     Text("–").foregroundStyle(.secondary)
                 }
@@ -435,12 +471,9 @@ private struct DashboardToday: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func spoken(_ kid: DashboardPayload.Kid, _ day: DashboardPayload.Day?) -> String {
-        func right(_ r: Int, _ t: Int) -> String { t > 0 ? ", \(r) of \(t) right" : "" }
-        let minutes = Int((day?.vocabMinutes ?? 0).rounded(.down))
-        return "\(kid.name): Vocab \(minutes) minutes\(right(day?.vocabCorrect ?? 0, day?.vocabAnswered ?? 0)). "
-            + "Reading \(day?.passages ?? 0) passages\(right(day?.readingCorrect ?? 0, day?.readingAnswered ?? 0)). "
-            + "Math \(day?.mathAnswered ?? 0) questions\(right(day?.mathCorrect ?? 0, day?.mathAnswered ?? 0))."
+    private func spoken(_ kid: DashboardPayload.Kid, _ row: Row, _ done: Done) -> String {
+        "\(kid.name), \(row.name): \(done.amount) \(row.unit)\(done.met ? ", goal met" : "")"
+            + (done.total > 0 ? ", \(done.right) of \(done.total) right" : "")
     }
 }
 
@@ -468,6 +501,12 @@ private struct DashboardCharts: View {
             accuracy { ($0.readingCorrect ?? 0, $0.readingAnswered ?? 0) }
         } header: {
             Text("Reading, last four weeks")
+        }
+        Section {
+            amount("Minutes a day", goal: Double(FormulaRules.dailyMinutes)) { $0.formulasMinutes }
+            accuracy { ($0.formulasCorrect ?? 0, $0.formulasAnswered ?? 0) }
+        } header: {
+            Text("Formulas, last four weeks")
         }
         Section {
             amount("Questions a day", goal: Double(DashboardToday.mathGoal)) { Double($0.mathAnswered) }
@@ -655,7 +694,9 @@ enum DemoDashboard {
                 return .init(day: day, vocabMs: ms, vocabAnswered: ms / 20_000, vocabCorrect: ms / 26_000, vocabDone: ms >= 600_000,
                              mathAnswered: math, mathCorrect: math * (2 + (i + seed) % 3) / 5, mastered: mastered,
                              readingDone: passages, readingAnswered: questions, readingCorrect: max(0, questions - (i + seed) % 4),
-                             readingMs: passages * (250 + (i * 37 + seed * 20) % 120) * 1000)
+                             readingMs: passages * (250 + (i * 37 + seed * 20) % 120) * 1000,
+                             formulasMs: played ? (3 + (i * 5 + seed) % 4) * 60_000 + 20_000 : 0,
+                             formulasAnswered: played ? 14 + (i + seed) % 8 : 0, formulasCorrect: played ? 11 + (i + seed) % 5 : 0)
             }
             let weeks: [DashboardPayload.Week] = stride(from: 0, to: 28, by: 7).map { at in
                 let slice = days[at..<at + 7]

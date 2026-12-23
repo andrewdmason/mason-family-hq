@@ -13,7 +13,7 @@ struct MacSidebar: View {
 
     /// A row that can be the one open.
     private enum Item: Hashable {
-        case dashboard, week, classes, study, vocab, reading, math, house, myVocab, myReading, myMath, myHouse
+        case dashboard, week, classes, study, vocab, reading, formulas, math, house, myVocab, myReading, myFormulas, myMath, myHouse
         case thread(UUID)
     }
 
@@ -28,6 +28,8 @@ struct MacSidebar: View {
             case .myVocab: .myVocab
             case .reading: .reading
             case .myReading: .myReading
+            case .formulas: .formulas
+            case .myFormulas: .myFormulas
             case .math: .math
             case .house: .house
             case .myMath: .myMath
@@ -45,6 +47,8 @@ struct MacSidebar: View {
             case .myVocab: open(.myVocab)
             case .reading: open(.reading)
             case .myReading: open(.myReading)
+            case .formulas: open(.formulas)
+            case .myFormulas: open(.myFormulas)
             case .math: open(.math)
             case .house: open(.house)
             case .myMath: open(.myMath)
@@ -66,6 +70,7 @@ struct MacSidebar: View {
                     place("Study", "checklist").tag(Item.study)
                     place("Vocab", "character.book.closed").tag(Item.vocab)
                     place("Reading", "text.book.closed").tag(Item.reading)
+                    place("Formulas", "function").tag(Item.formulas)
                     place("Math", "figure.run").tag(Item.math)
                     place("Tuttle Town", "house").tag(Item.house)
                 }
@@ -75,6 +80,7 @@ struct MacSidebar: View {
                 Section("Yours") {
                     place("Vocab", "character.book.closed").tag(Item.myVocab)
                     place("Reading", "text.book.closed").tag(Item.myReading)
+                    place("Formulas", "function").tag(Item.myFormulas)
                     place("Math", "figure.run").tag(Item.myMath)
                     place("Tuttle Town", "house").tag(Item.myHouse)
                 }

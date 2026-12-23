@@ -43,6 +43,12 @@ const days = dashboardDays({
     // 3am UTC on the 26th is still the 25th in California.
     { done_at: "2026-11-26T03:00:00Z", correct: 3, total: 5, ms: 240_000 },
   ],
+  formulas: [
+    // The phone and the Mac on one day add up.
+    { day: "2026-11-26", ms: 200_000, answered: 10, correct: 8 },
+    { day: "2026-11-26", ms: 130_000, answered: 5, correct: 5 },
+    { day: "2026-11-24", ms: 60_000, answered: 2, correct: 1 },
+  ],
 });
 assert.equal(days.length, 10);
 assert.equal(days[0].day, "2026-11-17");
@@ -56,6 +62,8 @@ assert.equal(days[8].mathAnswered, 1);
 assert.deepEqual([t.readingDone, t.readingAnswered, t.readingCorrect], [2, 12, 10]);
 assert.deepEqual([days[8].readingDone, days[8].readingCorrect], [1, 3]);
 assert.deepEqual([t.readingMs, days[8].readingMs, days[0].readingMs], [1_500_000, 240_000, 0]);
+assert.deepEqual([t.formulasMs, t.formulasAnswered, t.formulasCorrect], [330_000, 15, 13]);
+assert.deepEqual([days[7].formulasMs, days[8].formulasMs], [60_000, 0]);
 assert.equal(days[0].mastered, 0);
 assert.equal(days[1].mastered, 1);
 assert.equal(days[7].mastered, 2);
@@ -158,4 +166,33 @@ console.log("tuttles dashboard: ok");
   }
   assert.ok("error" in parseReadingResults({ results: "no" }));
   assert.ok("error" in parseReadingResults([]));
+}
+
+// Formulas' days as a device sends them, and the time its others have.
+{
+  const { parseFormulaDays, timeElsewhere } = await import("../src/lib/tuttles/formulas");
+  const device = "0b9f8c1e-1111-4222-8333-444455556666";
+  const parsed = parseFormulaDays({
+    device: device.toUpperCase(),
+    level: "lower",
+    days: [
+      { day: "2026-12-23", ms: 310_000, answered: 20, correct: 17 },
+      { day: "2026-02-30", ms: 1, answered: 0, correct: 0 },
+      { day: "2026-12-22", ms: 1, answered: 1, correct: 2 },
+      { day: "2026-12-21", ms: 90_000_000, answered: 1, correct: 1 },
+    ],
+  });
+  assert.ok(!("error" in parsed));
+  if (!("error" in parsed)) {
+    assert.equal(parsed.device, device);
+    assert.deepEqual(parsed.days, [{ day: "2026-12-23", ms: 310_000, answered: 20, correct: 17 }]);
+    assert.equal(parsed.dropped, 3);
+  }
+  assert.ok(!("error" in parseFormulaDays({ device, level: "middle", days: [] })));
+  assert.ok("error" in parseFormulaDays({ device: "phone", level: "lower", days: [] }));
+  assert.ok("error" in parseFormulaDays({ device, level: "upper", days: [] }));
+  assert.deepEqual(
+    timeElsewhere([{ day: "2026-12-23", device, ms: 5 }, { day: "2026-12-23", device: "mac", ms: 7 }, { day: "2026-12-23", device: "pad", ms: 3 }], device),
+    { "2026-12-23": 10 },
+  );
 }

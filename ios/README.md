@@ -278,6 +278,34 @@ at the top counting up from nothing.
   `--render-reading=<file.png>` draws a passage to a picture without opening a
   window (`Mac/DebugRender.swift`).
 
+### Formulas
+
+`Tuttles/Shared/Formulas`: the math formulas the ISEE expects them to know by
+heart, for five minutes a day. On the iPhone and the Mac.
+
+- The test gives out no formula sheet, and ERB, which makes it, publishes no
+  list of what to memorize. `FormulaSheet` is put together from the standards
+  and samples in ERB's "What to Expect on the ISEE" for each level, the kinds
+  of question in Math's bank, and the published prep lists. Each formula says
+  which levels it's for. Cones, spheres, the distance and midpoint formulas
+  and the quadratic formula are left out: the bank never uses them, and the
+  prep lists disagree about them.
+- The quiz is ten questions, each a different formula. The first time, it asks
+  which formula is right; after that, mostly to use it, with new numbers every
+  time (`FormulaMaker`). Every wrong choice is a mistake somebody makes and
+  says what the mistake was. A miss stays on the question, with why, until
+  they get it right. The ones missed last time come first in the next quiz.
+- The sheet has every formula for their level, with a picture, an example and
+  what to look out for.
+- The time is counted while the quiz or the sheet is open (`FormulasStore`),
+  90 seconds at most between touches. It's kept on the device, a file for each
+  person, and each day's total goes to `/tuttles/api/formulas/days`
+  (`tuttles_formula_days`), a row for each device, which the Parent Dashboard
+  adds up. How well each formula is known stays on the device. No coins.
+- `--demo --formulas` opens on it (`--formulas-lower` for the Lower Level's),
+  `--formulas-start` straight into a quiz (with `--formulas-met`, on using the
+  formulas), and `--formulas-sheet` on the sheet.
+
 ### Math (iPhone only)
 
 `Tuttles/Shared/Math`: ISEE math practice as an endless runner in the manner of
