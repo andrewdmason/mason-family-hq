@@ -196,6 +196,8 @@ struct MacShell: View {
             VocabProgressView()
         case .reading, .myReading:
             ReadingHomeView()
+        case .formulaProgress(let progress):
+            FormulaProgressView(progress: progress)
         case .formulas, .myFormulas:
             FormulasHomeView()
         case .times, .myTimes:

@@ -210,6 +210,8 @@ struct ChatsView: View {
             VocabProgressView().menuButton(isRoot)
         case .reading, .myReading:
             ReadingHomeView().menuButton(isRoot)
+        case .formulaProgress(let progress):
+            FormulaProgressView(progress: progress)
         case .formulas, .myFormulas:
             FormulasHomeView().menuButton(isRoot)
         case .times, .myTimes:

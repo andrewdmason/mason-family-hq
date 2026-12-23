@@ -88,6 +88,8 @@ enum Route: Hashable {
     case reading
     /// The ISEE's math formulas: a sheet of them and a quiz on it (Shared/Formulas), for a kid.
     case formulas
+    /// How well one of the kids knows each formula, from the parents' dashboard.
+    case formulaProgress(FormulaProgress)
     /// The times tables, taught a few facts at a time (Shared/Times), for a kid.
     case times
     /// ISEE math practice as an endless runner (Shared/Math), for a kid.

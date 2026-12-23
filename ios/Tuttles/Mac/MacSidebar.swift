@@ -20,7 +20,7 @@ struct MacSidebar: View {
     private var selection: Binding<Item?> {
         Binding {
             switch current {
-            case .dashboard: .dashboard
+            case .dashboard, .formulaProgress: .dashboard
             case .week: .week
             case .classes, .classPage: .classes
             case .study, .studySet: .study
