@@ -55,7 +55,7 @@ export function mergeFacts(a: TimesFacts, b: TimesFacts): TimesFacts {
 // MARK: What a day asks for
 
 /** The first day some Times Tables is asked for. */
-export const TIMES_START = "2026-12-24";
+export const TIMES_START = "2026-12-23";
 
 /**
  * The right answers a day asks for with nothing known yet: two or three
