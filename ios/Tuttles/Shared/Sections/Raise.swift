@@ -4,15 +4,16 @@ import SwiftUI
 // 2026-12-23): the whole app gives way to a celebration (RaiseCelebration.swift),
 // and that's what pays a gem and some coins (RaisePay).
 //
-// Raised means past the best it's ever been, so a dip and a recovery is
-// nothing new. The best is kept with their house (HouseStore.note(best:)),
+// The website only ever raises what it sends, a stanine at a time. The best
+// celebrated is kept with their house (HouseStore.note(best:)),
 // which every device shares, so it's celebrated once wherever they are.
 
 /// The best a section's likely stanine has been.
 struct StanineMark: Hashable {
     var low: Int
     var high: Int
-    /// The middle of the range, in thousandths of the section right.
+    /// The middle of the range, in thousandths of the section right. Older builds go by it, and so does where the
+    /// website starts from.
     var share: Int
 
     init(low: Int, high: Int, share: Int) { (self.low, self.high, self.share) = (low, high, share) }
@@ -32,10 +33,10 @@ struct StanineMark: Hashable {
 
     func feats(_ key: String) -> [String: Int] { [key + ".low": low, key + ".high": high, key + ".share": share] }
 
-    /// Whether this is up on `best`: a higher number at one end, neither lower, and the middle up too. (A range
-    /// also closes in when there's more to go on, and widens when there's less, with nothing having got better.)
+    /// Whether this is up on `best`: a higher number at one end, and neither lower. (What's sent only goes up, and
+    /// only when the middle of the real estimate has: src/lib/tuttles/stanine-steps.ts.)
     func isUp(on best: StanineMark) -> Bool {
-        low >= best.low && high >= best.high && (low > best.low || high > best.high) && share > best.share
+        low >= best.low && high >= best.high && (low > best.low || high > best.high)
     }
 
     var text: String { low == high ? "\(low)" : "\(low)–\(high)" }

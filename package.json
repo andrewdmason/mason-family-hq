@@ -32,6 +32,7 @@
     "verify:tuttles-dashboard": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-dashboard.mts",
     "verify:tuttles-sections": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-sections.mts",
     "verify:tuttles-readiness": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-readiness.mts",
+    "verify:tuttles-stanine-steps": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-stanine-steps.mts",
     "verify:tuttles-study-plan": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-study-plan.mts"
   },
   "dependencies": {
