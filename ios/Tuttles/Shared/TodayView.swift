@@ -39,6 +39,8 @@ struct TodayView: View {
         // Every time it's come back to, from a session or from the menu.
         .onAppear { Task { await store.refreshPlan() } }
         .onBackInApp { Task { await store.refreshPlan() } }
+        // Handed from one kid to the other while it's open.
+        .onChange(of: store.using) { Task { await store.refreshPlan() } }
         .refreshable { await store.refreshPlan() }
     }
 }
