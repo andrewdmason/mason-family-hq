@@ -229,12 +229,19 @@ are in `src/lib/tuttles/prompt.ts`.
   straight in; `--live` is the real app there, sign-in and all, and so is
   `--website <url>`, which points the chat at another server.
 
-### Reading (Mac only, so far)
+### Reading
 
 `Tuttles/Shared/Reading`: ISEE Reading Comprehension practice, one passage at a
-time. A passage has the window to itself (the sidebar goes, as for a Math
-run): the passage down the left, its questions down the right, and a clock at
-the top counting up from nothing.
+time. On the Mac a passage has the window to itself (the sidebar goes, as for a
+Math run): the passage down the left, its questions down the right, and a clock
+at the top counting up from nothing.
+
+- On the iPhone the passage has the whole screen, with the questions in a panel
+  over the bottom of it (`ReadingPanel`): down to read, pulled up to answer
+  with some of the passage still showing, or up nearly all the way. The big
+  button goes to the next question not answered. Going over it, the pick and
+  the answer come first with the lesson under them. The clock leaves out time
+  away from the app, and the screen stays on.
 
 - The two levels follow the real section (`ReadingRules`): Lower Level asks 5
   questions of a shorter passage and has about 5:00 for each, Middle Level 6
@@ -242,7 +249,9 @@ the top counting up from nothing.
   the test's six kinds (`ReadingKind`). The level is the kid's Vocab level.
 - The highlighter is on from the start: dragging across the passage marks
   whole words, clicking a mark takes it off (`ReadingPassageText.swift`, a text
-  view on the Mac). Choices are crossed off as in Vocab. Any question can be
+  view on each). On the iPhone a finger moving across the words marks them, up
+  or down scrolls, and held still a moment it marks whichever way it goes; a
+  tap on a mark takes it off. Choices are crossed off as in Vocab. Any question can be
   opened at any time from the numbers above it, or with the arrow keys; 1 to 4
   pick a choice, and a pick can be changed or put down again.
 - Nothing is marked until every question is answered ("Finish and mark it").
@@ -258,11 +267,14 @@ the top counting up from nothing.
   passages can't be added to these files: this repository is public.
 - What's done is kept on the device, a file per kid (`ReadingStore`), and each
   passage's score is sent to `/tuttles/api/reading/results`
-  (`tuttles_reading_results`) so the Parent Dashboard can count it. Its chest
-  pays into the house's purse.
+  (`tuttles_reading_results`) so the Parent Dashboard can count it. The
+  scores come back down to the kid's other devices, so a passage done on the
+  Mac isn't given out again on the phone; the picks don't, so it can only be
+  looked over where it was done. Its chest pays into the house's purse.
 - `--demo --reading` opens on it (`--reading-lower` for the Lower Level's),
   `--reading-start` straight into the next passage, and `--reading-review` on
-  one already marked, with two misses. In a debug build
+  one already marked, with two misses (`--reading-questions` has the iPhone's
+  questions already up). In a debug build
   `--render-reading=<file.png>` draws a passage to a picture without opening a
   window (`Mac/DebugRender.swift`).
 
