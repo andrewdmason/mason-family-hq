@@ -97,7 +97,12 @@ struct TimesFallView: View {
                 .background(alignment: .bottom) { Capsule().fill(.secondary).frame(height: 3) }
                 .padding(.vertical, 4)
                 .accessibilityLabel(typed.isEmpty ? "Nothing typed" : typed)
+            #if os(macOS)
+            // The keyboard's right there: the room's better spent on the fall.
+            Text("Type the answer").font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 16)
+            #else
             TimesPad { press($0) } delete: { delete() } enter: { enter() }
+            #endif
         }
         .vocabColumn()
         .timesKeys { press($0) } delete: { delete() } enter: { enter() }

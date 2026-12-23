@@ -372,6 +372,35 @@ private struct TimesKeys: ViewModifier {
     let press: (Character) -> Void
     let delete: () -> Void
     let enter: () -> Void
+
+    #if os(macOS)
+    @State private var monitor: Any?
+
+    /// Heard whatever has the focus, as the other games' keys are (GameKeyMonitor): there's no pad to
+    /// fall back on in the falling game.
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard monitor == nil else { return }
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    guard event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+                          !(event.window?.firstResponder is NSText), event.window?.attachedSheet == nil else { return event }
+                    let code = event.keyCode, c = event.charactersIgnoringModifiers?.first
+                    return MainActor.assumeIsolated {
+                        if code == 36 || code == 76 { enter(); return true }
+                        if code == 51 || code == 117 { delete(); return true }
+                        guard let c, ("0"..."9").contains(c) else { return false }
+                        if !event.isARepeat { press(c) }
+                        return true
+                    } ? nil : event
+                }
+            }
+            .onDisappear {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
+            }
+    }
+    #else
     @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
@@ -388,6 +417,7 @@ private struct TimesKeys: ViewModifier {
                 return .handled
             }
     }
+    #endif
 }
 
 /// "7 × 8 = 56", with what they've typed where the answer goes.
