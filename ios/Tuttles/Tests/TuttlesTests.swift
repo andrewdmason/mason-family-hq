@@ -420,11 +420,11 @@ final class ParentDashboardTests: XCTestCase {
         XCTAssertNil(payload.kids.last?.house)
     }
 
-    /// Reading's passages a day, which a website from before them doesn't send.
+    /// Reading's passages and Formulas' minutes a day, which a website from before them doesn't send.
     func testDecodesReadingDays() throws {
         let json = """
         [{"day":"2026-11-30","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":0,"mathCorrect":0,"mastered":0,
-          "readingDone":2,"readingAnswered":12,"readingCorrect":10,"readingMs":540000},
+          "readingDone":2,"readingAnswered":12,"readingCorrect":10,"readingMs":540000,"formulasMs":310000,"formulasAnswered":20,"formulasCorrect":17},
          {"day":"2026-11-29","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":0,"mathCorrect":0,"mastered":0}]
         """
         let days = try JSONDecoder().decode([DashboardPayload.Day].self, from: Data(json.utf8))
@@ -432,6 +432,9 @@ final class ParentDashboardTests: XCTestCase {
         XCTAssertEqual(days.first?.readingCorrect, 10)
         XCTAssertNil(days.last?.readingAnswered)
         XCTAssertEqual(days.map(DashboardSubject.reading.ms), [540_000, nil])
+        XCTAssertEqual(days.map(DashboardSubject.formulas.ms), [310_000, nil])
+        XCTAssertEqual(days.map(\.formulasDone), [true, false])
+        XCTAssertEqual(days.first?.formulasCorrect, 17)
     }
 
     /// Minutes as the top chart writes them: whole, rounded down, and never "0" for a day that was started.

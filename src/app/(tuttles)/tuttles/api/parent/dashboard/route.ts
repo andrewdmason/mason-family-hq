@@ -8,13 +8,13 @@ import { NO_STORE, vocabCaller } from "@/lib/tuttles/vocab";
 import { allParts, wordsFor } from "@/lib/words/content";
 import { WORDS_TZ, wordsToday } from "@/lib/words/day";
 import { loadProgress, loadStudents } from "@/lib/words/session";
-import { TEST_DATE, daysBetween } from "@/lib/words/schedule";
+import { TEST_DATE, addDays, daysBetween } from "@/lib/words/schedule";
 
 export const runtime = "nodejs";
 
 /**
  * The Parent Dashboard in the Tuttles app (src/lib/tuttles/dashboard.ts): for
- * each kid, the last four weeks of Vocab, Reading and Math by day and by week, the
+ * each kid, the last four weeks of Vocab, Reading, Formulas and Math by day and by week, the
  * words worth practicing with them at home today, their streaks, where Math
  * is going wrong, and what's in their purse. It's all the parents see of the
  * kids' Vocab, Math and houses short of the houses themselves.
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
   const kids = await Promise.all(
     students.map(async (s) => {
       const level = s.profile.level;
-      const [progress, sessions, answers, runs, readings] = await Promise.all([
+      const [progress, sessions, answers, runs, readings, formulas] = await Promise.all([
         loadProgress(s.userId, level, admin),
         // The newest first, as far back as the streak needs: a thousand is months of them.
         admin
@@ -67,10 +67,20 @@ export async function GET(request: Request) {
             if (error) throw new Error(error.message);
             return data ?? [];
           }),
+        // Formulas' minutes, a row for each device a day.
+        admin
+          .from("tuttles_formula_days")
+          .select("day, ms, answered, correct")
+          .eq("user_id", s.userId)
+          .gte("day", addDays(today, -(DASHBOARD_DAYS + 1)))
+          .then(({ data, error }) => {
+            if (error) throw new Error(error.message);
+            return data ?? [];
+          }),
       ]);
       const words = wordsFor(level);
       // One day more than shown: the words mastered before the first week, so it says what that week gained.
-      const all = dashboardDays({ today, tz: WORDS_TZ, sessions, answers, progress: [...progress.values()], readings, n: DASHBOARD_DAYS + 1 });
+      const all = dashboardDays({ today, tz: WORDS_TZ, sessions, answers, progress: [...progress.values()], readings, formulas, n: DASHBOARD_DAYS + 1 });
       const days = all.slice(1);
       return {
         id: s.userId,

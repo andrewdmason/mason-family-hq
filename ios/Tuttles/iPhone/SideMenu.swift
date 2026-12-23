@@ -49,6 +49,7 @@ struct SideMenu: View {
                     place("Classes", systemImage: "books.vertical", .classes)
                     place("Study", systemImage: "checklist", .study)
                     place("Vocab", systemImage: "character.book.closed", .vocab)
+                    place("Formulas", systemImage: "function", .formulas)
                     place("Math", systemImage: "figure.run", .math)
                     place("Tuttle Town", systemImage: "house", .house)
                 }
@@ -57,6 +58,7 @@ struct SideMenu: View {
                 // A parent's own practice, played as themselves, apart from the kids'.
                 Section {
                     place("Vocab", systemImage: "character.book.closed", .myVocab)
+                    place("Formulas", systemImage: "function", .myFormulas)
                     place("Math", systemImage: "figure.run", .myMath)
                     place("Tuttle Town", systemImage: "house", .myHouse)
                 } header: {
