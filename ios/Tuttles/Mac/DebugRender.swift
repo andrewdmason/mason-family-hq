@@ -18,10 +18,11 @@ enum DebugRender {
         let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
         let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal"), today = Launch.value("render-today")
         let dashboard = Launch.value("render-dashboard"), study = Launch.value("render-study"), known = Launch.value("render-known")
+        let raise = Launch.value("render-raise")
         if let folder = Launch.value("render-music") { renderMusic(to: folder) }
         if let folder = Launch.value("render-babble") { renderBabble(to: folder) }
         let sections = Launch.value("render-sections")
-        guard sections != nil || run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil || study != nil || known != nil else { return }
+        guard raise != nil || sections != nil || run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil || study != nil || known != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
         let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1440, height: 900)
@@ -35,6 +36,7 @@ enum DebugRender {
         if let dashboard { renderDashboard(to: dashboard) }
         if let study { renderStudy(to: study) }
         if let known { renderKnown(to: known) }
+        if let raise { renderRaise(to: raise, size: size) }
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
         if let walk { renderWalk(to: walk, size: size) }
@@ -195,6 +197,15 @@ enum DebugRender {
         .background(dark ? Color(white: 0.12) : .white)
         .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// `--render-raise=<file.png>`: a likely stanine's celebration, at the height of it.
+    private static func renderRaise(to path: String, size: CGSize) {
+        let renderer = ImageRenderer(content: RaiseCelebration(raise: .demo, done: {}, finished: true).frame(width: size.width, height: size.height))
         renderer.scale = 2
         guard let image = renderer.cgImage,
               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }

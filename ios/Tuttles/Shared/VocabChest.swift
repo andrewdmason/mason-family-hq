@@ -222,11 +222,11 @@ struct VocabChestOpening: View {
     private var sound: VocabChestSound { .shared }
 
     /// A coin's flight: thrown up out of the chest, then drawn into the count.
-    fileprivate static let thrown = 0.8, drawn = 0.42
+    static let thrown = 0.8, drawn = 0.42
 
     /// When each coin leaves the chest, in seconds after it bursts: a longer
     /// pour for a bigger chest.
-    fileprivate static func leaves(_ coin: Int, of all: Int) -> Double {
+    static func leaves(_ coin: Int, of all: Int) -> Double {
         0.08 + (0.5 + 0.03 * Double(all)) * Double(coin) / Double(max(1, all))
     }
 
@@ -456,14 +456,14 @@ struct VocabChestOpening: View {
     }
 
     /// The same "random" number every time for a piece and what it's for.
-    fileprivate static func scatter(_ piece: Int, _ salt: Int) -> Double {
+    static func scatter(_ piece: Int, _ salt: Int) -> Double {
         let x = sin(Double(piece) * 127.1 + Double(salt) * 311.7) * 43_758.5453
         return x - x.rounded(.down)
     }
 
     /// Where a coin is `life` seconds after it left the chest, and how far
     /// through being drawn into the count (0 until then).
-    fileprivate static func flight(_ coin: Int, life: Double, from: CGPoint, to: CGPoint, in size: CGSize) -> (at: CGPoint, drawn: Double) {
+    static func flight(_ coin: Int, life: Double, from: CGPoint, to: CGPoint, in size: CGSize) -> (at: CGPoint, drawn: Double) {
         func thrownTo(_ t: Double) -> CGPoint {
             let across = (scatter(coin, 1) - 0.5) * size.width * 1.05
             let up = (0.95 + scatter(coin, 2) * 0.4) * size.height
@@ -493,7 +493,7 @@ struct VocabCoin: View {
 }
 
 /// The light behind the chest: rays turning slowly, and glints rising off it.
-private struct VocabChestLight: View {
+struct VocabChestLight: View {
     let tint: Color
     let centre: CGPoint
     let open: Bool
@@ -548,7 +548,7 @@ private struct VocabChestLight: View {
 
 /// What comes out of the chest when it bursts: sparks every way at once, and
 /// the coins, thrown up turning over and then drawn into the count.
-private struct VocabChestCoins: View {
+struct VocabChestCoins: View {
     let coins: Int
     let from: CGPoint
     let to: CGPoint

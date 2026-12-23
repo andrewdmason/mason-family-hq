@@ -144,6 +144,7 @@ struct MacShell: View {
             }
             .environment(\.navigate, TuttlesNavigate { path.append($0) })
         }
+        .celebratesRaises(menu)
         .environment(menu)
         .onChange(of: menu.running) { _, running in
             withAnimation(.snappy(duration: 0.3)) { columns = running ? .detailOnly : .all }

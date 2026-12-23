@@ -373,6 +373,14 @@ moved, day by day (`Sections/Readiness.swift`).
 - Nothing about it is red or green, a low one least of all.
 - `npm run verify:tuttles-readiness` checks the rules. `--demo`'s ranges are
   made up and don't follow what's done in it.
+- When one goes up, a celebration takes over the app and pays 250 coins and a
+  gem (`Sections/Raise.swift`, `RaiseCelebration.swift`). Up means past the best
+  it's been: a higher number at one end, neither end lower, and the middle
+  higher too. The best is kept with the house, so it's once for all their
+  devices, and a dip and a recovery is nothing new. The first estimate is only
+  where it starts. It waits for any game or section to be over, and on a
+  parent's device used as a kid it shows only what went up during that use.
+  `--demo --raise` shows it.
 
 ### Formulas
 

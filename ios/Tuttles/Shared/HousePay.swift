@@ -108,6 +108,13 @@ enum ReadingPay {
     static let dayCoins = 50
 }
 
+/// A likely stanine raised (Sections/Raise.swift): two or three times a kid between now and the test, going by how
+/// they've done, so more than any one day's prize (Andrew, 2026-12-23: a gem and some coins).
+enum RaisePay {
+    static let coins = 250
+    static let gems = 1
+}
+
 enum MathPay {
     /// Right answers, of the day's 20, that make it a strong day.
     static let strongDay = 15

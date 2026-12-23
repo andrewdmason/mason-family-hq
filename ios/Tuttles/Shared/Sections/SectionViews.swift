@@ -28,7 +28,10 @@ struct SectionsHomeView: View {
                     sections.retry(opened, question: question, choice: choice)
                 }, close: {
                     self.opened = nil
-                    Task { await sections.sync(store, level: asked) }
+                    Task {
+                        await sections.sync(store, level: asked)
+                        await Readiness.shared.practiced(store)
+                    }
                 })
                 .id(opened)
             } else {

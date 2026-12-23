@@ -149,6 +149,7 @@ struct ChatsView: View {
                onDismiss: { store.play(own: root.isMine) }) {
             HouseHomeView(close: { town = nil })
         }
+        .celebratesRaises(menu)
         .environment(menu)
         .sheet(isPresented: $showingMemory) {
             MemorySheet(memory: store.classes?.memory, name: store.classes?.student.name ?? "")

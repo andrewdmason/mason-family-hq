@@ -28,6 +28,8 @@ final class VocabChestSound: @unchecked Sendable {
         case right(Int)
         /// Times tables' answer right: one of `climbSteps` round a Shepard scale, so it can go up for ever.
         case climb(Int)
+        /// A likely stanine raised (Sections/RaiseCelebration.swift). Long, so it's only made when it's wanted: `make(_:)`.
+        case triumph
 
         static let coinSteps = 6
         static let climbSteps = 6
@@ -72,6 +74,13 @@ final class VocabChestSound: @unchecked Sendable {
                 ready = true
             }
             if !engine.isRunning { try? engine.start() }
+        }
+    }
+
+    /// Makes a sound that `prepare` doesn't.
+    func make(_ sound: Sound) {
+        queue.async { [self] in
+            if buffers[sound] == nil { buffers[sound] = Self.buffer(Self.samples(sound)) }
         }
     }
 
@@ -131,6 +140,7 @@ final class VocabChestSound: @unchecked Sendable {
         case .fanfare: fanfare()
         case .right(let step): right(step: step)
         case .climb(let step): climb(step: step)
+        case .triumph: triumph()
         }
     }
 
@@ -389,25 +399,27 @@ final class VocabChestSound: @unchecked Sendable {
         }, peak: 0.9)
     }
 
+    /// Adds a brass note.
+    private static func horn(_ out: inout [Double], at start: Double, hz: Double, length: Double, gain: Double) {
+        let from = Int(start * rate)
+        guard from < out.count else { return }
+        var phase = 0.0, vibrato = 0.0
+        for i in from..<min(out.count, from + Int((length + 0.5) * rate)) {
+            let t = Double(i - from) / rate
+            vibrato += 2 * .pi * 5.5 / rate
+            phase += 2 * .pi * hz * (1 + 0.004 * sin(vibrato) * min(1, t / 0.3)) / rate
+            let attack = min(1, t / 0.025)
+            let body = t < length ? 1 : exp(-(t - length) / 0.12)
+            // Brassy: a stack of harmonics, the upper ones coming in as it swells.
+            var tone = 0.0
+            for h in 1...7 { tone += sin(Double(h) * phase) / Double(h) * (h > 3 ? min(1, t / 0.08) : 1) }
+            out[i] += gain * attack * body * tone
+        }
+    }
+
     /// Every one right: a brass-ish call, three short and one long, then the chord held.
     private static func fanfare() -> [Float] {
         make(2.6, { out in
-            func horn(_ out: inout [Double], at start: Double, hz: Double, length: Double, gain: Double) {
-                let from = Int(start * rate)
-                guard from < out.count else { return }
-                var phase = 0.0, vibrato = 0.0
-                for i in from..<min(out.count, from + Int((length + 0.5) * rate)) {
-                    let t = Double(i - from) / rate
-                    vibrato += 2 * .pi * 5.5 / rate
-                    phase += 2 * .pi * hz * (1 + 0.004 * sin(vibrato) * min(1, t / 0.3)) / rate
-                    let attack = min(1, t / 0.025)
-                    let body = t < length ? 1 : exp(-(t - length) / 0.12)
-                    // Brassy: a stack of harmonics, the upper ones coming in as it swells.
-                    var tone = 0.0
-                    for h in 1...7 { tone += sin(Double(h) * phase) / Double(h) * (h > 3 ? min(1, t / 0.08) : 1) }
-                    out[i] += gain * attack * body * tone
-                }
-            }
             let g: Double = 392, c: Double = 523.25, e: Double = 659.25, hiG: Double = 783.99
             horn(&out, at: 0.00, hz: g, length: 0.11, gain: 0.5)
             horn(&out, at: 0.15, hz: g, length: 0.11, gain: 0.5)
@@ -417,5 +429,26 @@ final class VocabChestSound: @unchecked Sendable {
             for hz in [c, e, hiG, c * 2] { horn(&out, at: 1.25, hz: hz, length: 0.9, gain: 0.32) }
             ring(&out, at: 1.25, hz: c * 4, decay: 0.6, gain: 0.3)
         }, peak: 0.85)
+    }
+
+    /// A score raised: the call, answered higher, and a last chord held with bells running up over it.
+    private static func triumph() -> [Float] {
+        make(5.4, { out in
+            let g = 392.0, a = 440.0, b = 493.88, c = 523.25, d = 587.33, e = 659.25, f = 698.46, hiG = 783.99, hiC = 1046.5
+            let tune: [(at: Double, hz: Double, length: Double)] = [
+                (0.00, g, 0.10), (0.14, g, 0.10), (0.28, g, 0.10), (0.42, c, 0.46), (0.94, d, 0.12), (1.10, e, 0.46),
+                (1.62, e, 0.10), (1.76, f, 0.10), (1.90, hiG, 0.60), (2.56, e, 0.12), (2.72, hiG, 0.12), (2.88, hiC, 1.5),
+            ]
+            for note in tune { horn(&out, at: note.at, hz: note.hz, length: note.length, gain: 0.5) }
+            // The rest of the band under it: C, G, then F, G and home.
+            for (at, chord, length) in [(0.42, [c / 2, e / 2, g], 0.6), (1.10, [c / 2, g, c], 0.5), (1.90, [f / 2, a, c], 0.55), (2.50, [g / 2, b, d], 0.32), (2.88, [c / 2, g, c, e, hiG], 1.5)] {
+                for hz in chord { horn(&out, at: at, hz: hz, length: length, gain: 0.2) }
+            }
+            var noise = Noise()
+            for at in [0.42, 1.10, 1.90, 2.50, 2.88] { knock(&out, at: at, hz: 90, length: 0.09, gain: 1.1, noise: &noise) }
+            for (index, hz) in [1046.5, 1318.5, 1568, 2093, 2637, 3136, 4186].enumerated() {
+                ring(&out, at: 2.95 + 0.08 * Double(index), hz: hz, decay: 0.7, gain: 0.3)
+            }
+        }, peak: 0.88)
     }
 }
