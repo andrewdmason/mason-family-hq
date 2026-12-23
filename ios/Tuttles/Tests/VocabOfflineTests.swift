@@ -30,6 +30,7 @@ private struct Parity: Decodable {
         let newItems: Int
         let masteredGained: Int
         let elapsedMs: Int
+        let counted: Int
     }
 
     struct Run: Decodable {
@@ -102,6 +103,7 @@ final class VocabParityTests: XCTestCase {
                 XCTAssertEqual(session.newItems, theirs.newItems, place)
                 XCTAssertEqual(session.masteredGained, theirs.masteredGained, place)
                 XCTAssertEqual(session.elapsedMs, theirs.elapsedMs, place)
+                XCTAssertEqual(session.countedAnswers, theirs.counted, place)
                 played.append(session)
             }
 
@@ -201,7 +203,7 @@ final class VocabLocalTests: XCTestCase {
         while let question = state.question {
             // The first is a miss; the rest are right.
             let choice = position == 1 ? nil : question.key?.correctIndex
-            state = try XCTUnwrap(local.answer(session: state.sessionId, position: position, choice: choice, ms: 150_000, now: noon))
+            state = try XCTUnwrap(local.answer(session: state.sessionId, position: position, choice: choice, ms: position == 2 ? 400 : 150_000, now: noon))
             position += 1
         }
         let summary = try XCTUnwrap(state.summary)
@@ -209,13 +211,16 @@ final class VocabLocalTests: XCTestCase {
         XCTAssertEqual(summary.correct, 4)
         XCTAssertEqual(summary.dontknow, 1)
         XCTAssertEqual(summary.missed.count, 1)
-        // A question counts for a minute at most: five of them is half the day's ten.
-        XCTAssertEqual(summary.dayMs, 300_000)
+        // Four toward the day: the second was a tap, too quick to count.
+        XCTAssertEqual(summary.day, .init(answered: 4, goal: 50, done: false))
+        XCTAssertEqual(summary.dayBefore?.answered, 0)
+        // However long it's left on screen, a question adds half a minute at most to the time.
+        XCTAssertEqual(state.elapsedMs, 4 * 30_000 + 400)
         XCTAssertEqual(local.waiting, 5)
 
         let home = try XCTUnwrap(local.home(now: noon).overview)
         XCTAssertEqual(home.sessionsToday, 1)
-        XCTAssertEqual(home.day?.ms, 300_000)
+        XCTAssertEqual(home.day?.answered, 4)
         XCTAssertNil(home.inProgress)
         XCTAssertEqual(home.nextSession, 2)
 
@@ -226,6 +231,33 @@ final class VocabLocalTests: XCTestCase {
         XCTAssertEqual(again.home(now: noon).overview, home)
         // And the next session is a new one, not the one that's done.
         XCTAssertNotEqual(again.begin(now: noon).sessionId, state.sessionId)
+    }
+
+    /// Fifty questions are the day, whatever they took; ten minutes only was, up to the change.
+    func testADayIsItsQuestions() throws {
+        let rules = try Parity.load().rules
+        let from = try XCTUnwrap(rules.dayQuestionsFrom)
+        func goal(_ day: String, _ sessions: [(answered: Int, counted: Int?, ms: Int)]) -> VocabOverview.Goal {
+            VocabEngine.goal(on: day, sessions: sessions.map {
+                var s = VocabLocalSession(id: UUID().uuidString, day: day, total: 60, limitMs: 600_000, noDontKnow: false, startedAt: "\(day)T20:00:00.000Z")
+                (s.answered, s.counted, s.elapsedMs) = ($0.answered, $0.counted, $0.ms)
+                return s
+            }, rules: rules)
+        }
+        XCTAssertFalse(goal(from, [(49, 49, 900_000)]).done)
+        XCTAssertTrue(goal(from, [(30, 30, 60_000), (20, 20, 60_000)]).done)
+        XCTAssertFalse(goal(from, [(55, 49, 60_000)]).done, "taps don't count")
+        XCTAssertTrue(goal(from, [(50, nil, 60_000)]).done, "from before they were told apart: they all count")
+        XCTAssertTrue(goal(VocabDay.add(from, -1), [(26, 26, 600_000)]).done, "the ten minutes, as it was asked")
+    }
+
+    /// More than the day asks is suggested until it's done, and never holds the day back.
+    func testTheSuggestionIsOnlyThat() {
+        let goal = { VocabOverview.Goal(answered: $0, goal: 50, better: 80, done: $0 >= 50) }
+        XCTAssertTrue(goal(50).done)
+        XCTAssertEqual(goal(50).suggestion, "Try for 80 if you can.")
+        XCTAssertNil(goal(80).suggestion)
+        XCTAssertNil(VocabOverview.Goal(answered: 5, goal: 50, done: false).suggestion)
     }
 
     /// The website has it: nothing's left waiting, and the phone's picture is the same as before.
@@ -360,8 +392,8 @@ final class VocabLocalTests: XCTestCase {
         let sent = local.sending()
         XCTAssertEqual(sent.sessions.map(\.boss), [1])
         XCTAssertEqual(sent.answers.count, 2)
-        // Its time counts toward the day like any other session's.
-        XCTAssertEqual(local.home(now: noon).overview?.day?.ms, 8_000)
+        // Its questions count toward the day like any other session's.
+        XCTAssertEqual(local.home(now: noon).overview?.day?.answered, 2)
 
         // Still beaten once the website's copy of the session is all there is.
         local.took(sent, reply: try reply(to: sent, from: local))

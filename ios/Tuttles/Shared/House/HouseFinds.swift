@@ -10,7 +10,7 @@ import simd
 // is kept with the house (HouseState.done, .found, .pockets).
 //
 // There are a few every day whatever happens, and more for the day's
-// practice: three when Vocab's ten minutes are done and three when Math's
+// practice: three when the day's Vocab is done and three when Math's
 // goal is reached. So the town is fullest for whoever's done both, and
 // picking something up takes a few seconds, not a few minutes.
 //

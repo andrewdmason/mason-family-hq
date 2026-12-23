@@ -107,7 +107,10 @@ struct MacShell: View {
     @State private var menu = SideMenuState(isOpen: true)
     @State private var columns = NavigationSplitViewVisibility.all
 
-    /// A new chat, or with `--demo --open=<n>`, the nth canned one.
+    /// The family's day when the app was last in front: a kid's next one starts back at Today.
+    @State private var lastDay = MathStore.day()
+
+    /// Today, or with `--demo --open=<n>`, the nth canned chat; `--chat` is a new one.
     private static var launch: (root: Route, path: [Route]) {
         if let n = Launch.value("open").flatMap(Int.init), DemoChats.threads.indices.contains(n) {
             return (.chat(DemoChats.threads[n].id, isNew: false), [])
@@ -121,9 +124,12 @@ struct MacShell: View {
         if CommandLine.arguments.contains("--reading") { return (mine ? .myReading : .reading, []) }
         if CommandLine.arguments.contains("--formulas") { return (mine ? .myFormulas : .formulas, []) }
         if CommandLine.arguments.contains("--times") { return (mine ? .myTimes : .times, []) }
+        if CommandLine.arguments.contains("--sections") { return (mine ? .mySections : .sections, []) }
+        if CommandLine.arguments.contains("--section-review") { return (.sectionReview, []) }
         if CommandLine.arguments.contains("--math") { return (mine ? .myMath : .math, []) }
         if CommandLine.arguments.contains("--house") { return (mine ? .myHouse : .house, []) }
-        return (.chat(UUID(), isNew: true), [])
+        if CommandLine.arguments.contains("--chat") { return (.chat(UUID(), isNew: true), []) }
+        return (.today, [])
     }
 
     var body: some View {
@@ -147,11 +153,11 @@ struct MacShell: View {
                 .frame(minWidth: 460, minHeight: 420)
         }
         .onChange(of: store.viewer) {
-            // A view starts at its home: the Parent Dashboard for a parent, or a new chat for a kid.
-            open(store.asParent ? .dashboard : .chat(UUID(), isNew: true))
+            // A view starts at its home: the Parent Dashboard for a parent, or Today for a kid.
+            open(store.asParent ? .dashboard : .today)
         }
         .onAppear {
-            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myFormulas, .myTimes, .myMath, .myHouse].contains(root) {
+            if store.asParent, ![Route.dashboard, .week, .sectionReview, .mySections, .myVocab, .myReading, .myFormulas, .myTimes, .myMath, .myHouse].contains(root) {
                 // For a parent the kids' Vocab and Math are on the dashboard, and their houses a page off it (`--house`).
                 path = root == .house ? [.house] : []
                 root = .dashboard
@@ -166,6 +172,11 @@ struct MacShell: View {
             if phase == .active {
                 Task { await store.refreshAll() }
                 Task { await store.practiceSendWaiting() }
+                if lastDay != MathStore.day() {
+                    lastDay = MathStore.day()
+                    // Not out from under a run or a passage left open overnight.
+                    if !store.asParent, !menu.running, !menu.locked { open(.today) }
+                }
             }
         }
     }
@@ -182,6 +193,8 @@ struct MacShell: View {
             TopicView(topic: topic, week: week, path: $path).macPage()
         case .classPage(let id):
             ClassPageView(courseID: id, path: $path).macPage()
+        case .today:
+            TodayView()
         case .classes:
             ClassesListView(path: $path).macPage()
         case .study:
@@ -196,10 +209,18 @@ struct MacShell: View {
             VocabProgressView()
         case .reading, .myReading:
             ReadingHomeView()
+        case .formulaProgress(let progress):
+            FormulaProgressView(progress: progress)
         case .formulas, .myFormulas:
             FormulasHomeView()
         case .times, .myTimes:
             TimesHomeView()
+        case .sections, .mySections:
+            SectionsHomeView()
+        case .sectionReview:
+            ParentSectionsView().macPage()
+        case .sectionResult(let kid, let section):
+            ParentSectionView(kid: kid, id: section)
         case .math, .myMath:
             MathHomeView()
         case .house, .myHouse:

@@ -2,6 +2,8 @@
 // word parts are files in ./content (written once by scripts/words); these are
 // the shapes of that content and of what each person has done with it.
 
+import type { DayGoal } from "@/lib/words/schedule";
+
 /**
  * Whose words: the two ISEE levels the kids are sitting, and "adult", the
  * parents' own bank (harder words, no word parts and no test to count down to).
@@ -191,7 +193,11 @@ export type SessionSummary = {
   masteredGained: number;
   /** What was missed, to look over at the end. */
   missed: { title: string; meaning: string }[];
-  /** Time spent answering today, this session included, and the day's ten minutes. */
+  /** Answers in it that count toward the day. */
+  counted: number;
+  /** Where the day stands, this session included. */
+  day: DayGoal;
+  /** The same in time, for an app from before the day was counted in questions. */
   dayMs: number;
   goalMs: number;
 };

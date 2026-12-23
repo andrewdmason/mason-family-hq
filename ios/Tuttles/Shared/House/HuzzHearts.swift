@@ -384,7 +384,7 @@ enum HuzzOp: Codable, Equatable {
     /// A real conversation: one of her own (`talk`), or something he told her about himself (`told`).
     case talk(girl: String, talk: String?, told: [String]?, learned: String?, points: Int, taken: Bool, day: String)
     /// She said something with one of his words in it, and he answered: at the start of the day's talk with her, or
-    /// (`second`) the other one there is once Vocab's ten minutes are done. Wrong at the start of a talk, and that's the talk.
+    /// (`second`) the other one there is once the day's Vocab is done. Wrong at the start of a talk, and that's the talk.
     case said(girl: String, word: String, right: Bool, second: Bool, points: Int, taken: Bool, day: String)
     /// A present: bought (`coins`), or out of his pockets (`pocket`).
     case gift(girl: String, gift: String, taste: Int, points: Int, coins: Int, pocket: String?, taken: Bool, day: String)

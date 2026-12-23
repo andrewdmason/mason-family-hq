@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findItem, partsFor, wordsFor } from "@/lib/words/content";
 import { WORDS_TZ, wordsToday } from "@/lib/words/day";
-import { applyAnswer, QUESTION_MAX_MS, rulesFor, sessionLimitMs, type Rules } from "@/lib/words/schedule";
+import { ANSWER_MIN_MS, applyAnswer, QUESTION_MAX_MS, rulesFor, sessionLimitMs, type Rules } from "@/lib/words/schedule";
 import { loadProgress, loadSessions, loadSorted, type Admin, type Profile, type SessionRow } from "@/lib/words/session";
 import { packItem, type PackContent } from "@/lib/words/pack";
 import type { Form, Item, Level, Progress, Result } from "@/lib/words/types";
@@ -39,6 +39,8 @@ export type PackSession = {
   day: string;
   total: number;
   answered: number;
+  /** Answers that count toward the day. */
+  counted: number;
   correct: number;
   wrong: number;
   dontknow: number;
@@ -108,6 +110,7 @@ export async function loadPack(profile: Profile, name: string, have: string | nu
         day: s.day,
         total: s.total,
         answered: s.answered,
+        counted: s.counted ?? s.answered,
         correct: s.correct,
         wrong: s.wrong,
         dontknow: s.dontknow,
@@ -332,6 +335,7 @@ export async function applyOffline(profile: Profile, sessionsIn: OfflineSession[
         .from("words_sessions")
         .update({
           answered,
+          counted: answers.filter((a) => a.ms >= ANSWER_MIN_MS).length,
           correct: count("correct"),
           wrong: count("wrong"),
           dontknow: count("dontknow"),

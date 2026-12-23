@@ -4,13 +4,13 @@ import Foundation
 // one purse for Vocab and Math. Gems buy its rooms and coins what goes in
 // them (Andrew, 2026-11-29; HouseCatalog.roomPrice). Coins are for things done well, never for time
 // spent, and the numbers are small (Andrew, 2026-11-26: "divide everything by
-// 10"). A good day of both games is about 300 coins: Vocab's ten minutes are
-// about eight chests of twelve questions, 120 or so; Math's day of runs about 1,700 stars, 170 coins.
+// 10"). A good day of both games is about 300 coins: Vocab's fifty questions are
+// four or five chests of twelve, 60 to 100; Math's day of runs about 1,700 stars, 170 coins.
 //
 // Vocab pays only by the chest at the end of a session, and what it wins
-// waits until the day's ten minutes are done (HouseStore.collect). A chest
+// waits until the day's questions are done (HouseStore.collect). A chest
 // still waiting at midnight is lost; a boss (once ever) waits for the next
-// day the ten minutes are done.
+// day the questions are done.
 //
 // Math pays by the stars of a run: the run's only score. 10 stars are a coin.
 //
@@ -26,7 +26,7 @@ import Foundation
 // should come with exceptional rewards"). Doing well is about 300 a day;
 // doing everything right is more like twice that, and a second gem:
 // - Vocab: a session with every answer right is a perfect chest, 30 not 20.
-//   The day's ten minutes done with every chest gold but for one silver at
+//   The day's questions done with every chest gold but for one silver at
 //   most (and at least five of them) is a golden day: a gem and 100 coins.
 // - Math: right answers in a row multiply up to ×3 (the ninth in a row), not
 //   ×2. The day's first 20 all right is a perfect day: a gem more than the
@@ -42,7 +42,7 @@ struct VocabEarning: Codable, Hashable {
     /// The day it was won. Nil: from before the coins waited, so it's dropped.
     var day: String? = nil
 
-    /// A boss's, which waits for any day the ten minutes are done.
+    /// A boss's, which waits for any day the questions are done.
     var isBoss: Bool { key.hasPrefix("boss:") }
 }
 
@@ -50,14 +50,14 @@ enum VocabPay {
     static let bossCoins = 50
     /// A gold chest with every answer right.
     static let perfectCoins = 30
-    /// A golden day: the ten minutes done with at least this many chests, all
+    /// A golden day: the day's questions done with at least this many chests, all
     /// of them gold but for one silver at most.
     static let goldenChests = 5
     static let goldenCoins = 100
-    static let goldenHint = "Gold chests all day, one silver allowed, with the ten minutes done, is a gem."
+    static let goldenHint = "Gold chests all day, one silver allowed, with the day's questions done, is a gem."
 
     /// What a chest holds. A session is twelve questions (2026-12-04; it was
-    /// 25), so a day's ten minutes is about twice as many chests as it was,
+    /// 25), so a day is about twice as many chests as it was,
     /// and each holds half what it did: wood 10, silver 25, gold 40, perfect 60.
     static func bonus(_ chest: VocabChest) -> Int {
         switch chest {

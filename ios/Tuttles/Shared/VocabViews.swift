@@ -146,7 +146,7 @@ struct VocabDayDots: View {
     }
 }
 
-/// Today's ten minutes as a ring that fills, with the time done in the middle.
+/// Today's questions as a ring that fills, with how many are done in the middle.
 struct VocabDayRing: View {
     let goal: VocabOverview.Goal
     var size: CGFloat = 76
@@ -160,16 +160,16 @@ struct VocabDayRing: View {
                 .rotationEffect(.degrees(-90))
                 .animation(.smooth(duration: 0.8), value: goal.fraction)
             VStack(spacing: 0) {
-                Text(VocabRules.clock(goal.ms)).font(.system(size: size * (size < 60 ? 0.28 : 0.25), weight: .bold, design: .rounded)).monospacedDigit()
+                Text("\(goal.answered)").font(.system(size: size * (size < 60 ? 0.28 : 0.25), weight: .bold, design: .rounded)).monospacedDigit()
                 // (Too small to read on a small ring.)
                 if size >= 60 {
-                    Text("of \(goal.goalMs / 60_000) min").font(.system(size: size * 0.13)).foregroundStyle(.secondary)
+                    Text("of \(goal.goal)").font(.system(size: size * 0.13)).foregroundStyle(.secondary)
                 }
             }
         }
         .frame(width: size, height: size)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(VocabRules.clock(goal.ms)) of \(goal.goalMs / 60_000) minutes done today")
+        .accessibilityLabel("\(goal.answered) of \(goal.goal) questions done today")
     }
 }
 
@@ -279,7 +279,7 @@ struct VocabHomeView: View {
         .toolbar {
             if let overview = store.vocab?.overview {
                 ToolbarItem(placement: .tuttlesTrailing) {
-                    // Today's ten minutes and the purse, as on Math; it opens the house (HouseViews.swift).
+                    // Today's questions and the purse, as on Math; it opens the house (HouseViews.swift).
                     if store.showingParentView {
                         VocabStreak(days: overview.streak).padding(.horizontal, 6)
                     } else {
@@ -315,21 +315,21 @@ struct VocabHomeView: View {
     }
 
     /// Vocab's first screen again and then the purse: what's been won goes
-    /// in once the ten minutes are done, for the button at the top. (On the
+    /// in once the day's questions are done, for the button at the top. (On the
     /// iPhone and the Mac alike: a chest won at either is paid in.)
     private func refresh() async {
         await store.refreshVocab()
         store.openHouse()
     }
 
-    /// Across the top of the path: today against the ten minutes and the
+    /// Across the top of the path: today against its questions and the
     /// words mastered, which opens the rest of how they're doing.
     private func status(_ overview: VocabOverview) -> some View {
         NavigationLink(value: Route.vocabProgress) {
                 HStack(spacing: 12) {
                     if let goal = overview.day { VocabDayRing(goal: goal, size: 46) }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(overview.isDoneToday ? "Done today" : overview.day.map { "\(VocabRules.clock($0.leftMs)) to go today" } ?? "Today's practice")
+                        Text(overview.isDoneToday ? "Done today" : overview.day.map { "\($0.left) to go today" } ?? "Today's practice")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(overview.isDoneToday ? AnyShapeStyle(VocabLook.rightText) : AnyShapeStyle(.primary))
                         Text("\(overview.count(.mastered)) of \(overview.totalWords) words mastered")
@@ -374,7 +374,7 @@ struct VocabHomeView: View {
 
 // MARK: - How they're doing
 
-/// Off the path: today's ten minutes and its sessions, the last two weeks,
+/// Off the path: today's questions and its sessions, the last two weeks,
 /// the words by where they stand, and the ones giving trouble.
 struct VocabProgressView: View {
     @Environment(ChatStore.self) private var store
@@ -478,7 +478,7 @@ struct VocabProgressCards: View {
         .contentShape(.rect)
     }
 
-    /// Today: the ten minutes filling up, the sessions so far, and the last two weeks.
+    /// Today: the questions filling up, the sessions so far, and the last two weeks.
     private var today: some View {
         let done = overview.isDoneToday
         let sessions = overview.finishedToday
@@ -538,21 +538,21 @@ struct VocabProgressCards: View {
         .vocabGlass(tint: done ? VocabLook.right.opacity(0.12) : nil)
     }
 
-    /// Under the card's title: what's left of the ten minutes, or how the day went.
+    /// Under the card's title: what's left of the day's questions, or how the day went.
     private func todayLine(sessions: Int) -> String {
         guard let goal = overview.day else {
             // An older website: one session is the day.
             if let done = overview.doneToday { return "\(done.correct) of \(done.total) right." }
-            return overview.inProgress.map { "\($0.answered) of \($0.total) answered so far." } ?? "\(overview.questions) questions in 10 minutes."
+            return overview.inProgress.map { "\($0.answered) of \($0.total) answered so far." } ?? "\(overview.questions) questions."
         }
-        if goal.done { return "\(VocabRules.clock(goal.ms)) of practice in \(sessions) \(sessions == 1 ? "session" : "sessions")." }
-        if goal.ms == 0, overview.inProgress == nil {
+        if goal.done { return goal.suggestion ?? "\(goal.answered) questions answered." }
+        if goal.answered == 0, overview.inProgress == nil {
             return "\(overview.questions) questions a session. Keep going until the ring is full."
         }
         if sessions == 0, let open = overview.inProgress {
-            return "\(open.answered) of \(open.total) answered. \(VocabRules.clock(goal.leftMs)) to go."
+            return "\(open.answered) of \(open.total) answered. \(goal.left) to go today."
         }
-        return "\(VocabRules.clock(goal.leftMs)) to go."
+        return "\(goal.left) to go."
     }
 
     /// One of today's sessions: which it was, how it went, and its time.

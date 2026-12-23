@@ -1,0 +1,106 @@
+/**
+ * Practice test sections (src/lib/tuttles/sections.ts): the order they come
+ * in, how reading ones are made up, and what a device may send.
+ *
+ *   npm run verify:tuttles-sections
+ */
+
+import assert from "node:assert/strict";
+import {
+  SECTION_ORDER, mergeRetried, minutesFor, parseSectionResults, passageIds, readingId, readingSection, readingSections,
+  sectionPlan, sectionProblems, type SectionContent, type SectionKind, type SectionLevel, type StoredPassage, type StoredSection,
+} from "../src/lib/tuttles/sections";
+
+import lower from "../src/lib/tuttles/sections-content/lower.json";
+import middle from "../src/lib/tuttles/sections-content/middle.json";
+
+const none: Record<SectionKind, string[]> = { verbal: [], quantitative: [], reading: [], math: [] };
+
+// The order: 18 days, December 24 to January 10.
+const count = (k: SectionKind) => SECTION_ORDER.filter((s) => s === k).length;
+assert.equal(SECTION_ORDER.length, 18);
+assert.deepEqual([count("verbal"), count("quantitative"), count("reading"), count("math")], [5, 5, 4, 4]);
+
+// With only reading there, reading comes to the front, and there's one each day until it runs out.
+const reading = { ...none, reading: ["r1", "r2", "r3", "r4", "r5"] };
+let plan = sectionPlan([], reading);
+assert.deepEqual(plan[0], { kind: "reading", section: "r1" });
+assert.deepEqual(plan[1], { kind: "verbal", section: null });
+assert.equal(plan.length, 18);
+plan = sectionPlan([{ section: "r1", kind: "reading" }], reading);
+assert.equal(plan[0].section, "r2");
+assert.equal(plan.length, 17);
+// Once there are questions for the one that waited, it's next.
+plan = sectionPlan([{ section: "r1", kind: "reading" }], { ...reading, verbal: ["v1"] });
+assert.deepEqual(plan[0], { kind: "verbal", section: "v1" });
+// Out of everything but reading, and of reading's places in the order: another reading one stands in.
+plan = sectionPlan(["r1", "r2", "r3", "r4"].map((section) => ({ section, kind: "reading" as const })), reading);
+assert.deepEqual(plan[0], { kind: "reading", section: "r5" });
+assert.equal(plan.length, 14);
+assert.equal(sectionPlan(["r1", "r2", "r3", "r4", "r5"].map((section) => ({ section, kind: "reading" as const })), reading).length, 13);
+// None is handed out twice, and with everything there it's the plain order.
+const all = Object.fromEntries((["verbal", "quantitative", "reading", "math"] as const).map((k) => [k, [1, 2, 3, 4, 5].map((n) => k + n)])) as typeof none;
+plan = sectionPlan([], all);
+assert.deepEqual(plan.map((s) => s.kind), SECTION_ORDER);
+assert.equal(new Set(plan.map((s) => s.section)).size, 18);
+assert.deepEqual(sectionPlan([], none).filter((s) => s.section), []);
+
+// Reading sections: whole tests from the end of the book, leaving out any part read, then the leftovers.
+const book = [1, 2, 3].flatMap((t) => [1, 2, 3, 4, 5].map((n) => `lb-0${t}-${n}`)).concat("lb-9-5");
+let ids = readingSections("lower", book, new Set(["lb-01-1"]));
+assert.deepEqual(ids.map((i) => passageIds(i)[0]), ["lb-03-1", "lb-02-1", "lb-9-5"]);
+assert.ok(ids.every((i) => passageIds(i).length === 5));
+ids = readingSections("lower", book, new Set(book));
+assert.deepEqual(ids, []);
+assert.deepEqual(passageIds("lb-v1"), []);
+
+const passage = (id: string): StoredPassage => ({
+  id, title: `T ${id}`, source: "made up", paragraphs: ["One two."],
+  questions: Array.from({ length: 5 }, (_, i) => ({
+    id: `${id}-q${i}`, kind: "main", stem: "?", answer: 0, why: "Because.", evidence: ["One"],
+    choices: [{ text: "a" }, ...["b", "c", "d"].map((text) => ({ text, trap: "narrow", why: "No." }))],
+  })),
+});
+const made = readingSection(readingId(["a-1", "a-2", "a-3", "a-4", "a-5"]), "lower", [1, 2, 3, 4, 5].map((n) => passage(`a-${n}`)))!;
+assert.equal(made.questions.length, 25);
+assert.equal(made.minutes, 25);
+assert.deepEqual([made.questions[0].passage, made.questions[24].passage], [0, 4]);
+assert.equal(made.questions[0].choices[1].trap, "Too narrow");
+assert.equal(readingSection("reading:gone-1", "lower", []), null);
+// A short section keeps the test's pace.
+assert.equal(minutesFor("lower", "verbal", 34), 20);
+assert.equal(minutesFor("middle", "math", 24), 20);
+
+// What a device sends.
+const good = { section: "v1", level: "lower", kind: "verbal", picked: [0, -1, 2], retried: [-1, 1, -1], questionMs: [5, 0, 9], late: [2, 2], correct: 2, inTime: 1, total: 3, ms: 14, at: "2026-12-24T20:00:00Z" };
+const parsed = parseSectionResults({ results: [good, { ...good, section: "v2", picked: [0] }, { ...good, section: "v3", inTime: 3 }, null] });
+assert.ok("results" in parsed);
+assert.equal(parsed.results.length, 1);
+assert.equal(parsed.dropped, 3);
+assert.deepEqual(parsed.results[0].late, [2]);
+assert.ok("error" in parseSectionResults({}));
+assert.deepEqual(mergeRetried([-1, 2, -1], [1, 0, -1]), [1, 2, -1]);
+
+// What's refused before it's loaded.
+const content = (over: object): SectionContent => ({
+  title: "T", source: "S",
+  questions: [{ id: "q1", skill: "Fractions", stem: "What is $1 + 1$?", answer: 1, why: "It's 2.", choices: [{ text: "1", why: "No." }, { text: "2" }, { text: "3", why: "No." }, { text: "\\$4", why: "No." }], ...over }],
+});
+assert.deepEqual(sectionProblems("math", content({})), []);
+assert.equal(sectionProblems("math", content({ stem: "It costs $5." })).length, 1);
+assert.equal(sectionProblems("verbal", content({ stem: "It costs $5." })).length, 0);
+assert.equal(sectionProblems("math", content({ stem: "What [?]" })).length, 1);
+assert.equal(sectionProblems("math", content({ answer: 0 })).length, 2);
+
+// The ones written for Tuttles: enough of each kind, every question fit to ask.
+for (const [level, sections] of Object.entries({ lower, middle }) as [SectionLevel, StoredSection[]][]) {
+  assert.equal(new Set(sections.map((s) => s.id)).size, sections.length);
+  for (const s of sections) assert.deepEqual(sectionProblems(s.kind, s.section), [], s.id);
+  assert.equal(sections.filter((s) => s.kind === "verbal").length, 5);
+  assert.ok(sections.filter((s) => s.kind === "quantitative").length >= 4, level);
+  assert.ok(sections.filter((s) => s.kind === "math").length >= 3, level);
+  const ids = sections.flatMap((s) => s.section.questions.map((q) => q.id));
+  assert.equal(new Set(ids).size, ids.length, `${level}: a question is in two sections`);
+}
+
+console.log("sections: all good");

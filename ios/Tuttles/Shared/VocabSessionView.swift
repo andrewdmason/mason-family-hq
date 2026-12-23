@@ -608,18 +608,18 @@ private struct VocabSummaryView: View {
     }
 
     /// Something to throw confetti for: a boss beaten, a stage cleared, or
-    /// this session being the one that finished the day's ten minutes.
+    /// this session being the one that finished the day's questions.
     private var celebrating: Bool {
         if let boss = summary.boss { return boss.beaten }
         if summary.climb?.justCleared == true { return true }
-        guard let goal = summary.day else { return false }
-        return goal.done && goal.ms - summary.elapsedMs < goal.goalMs
+        guard let goal = summary.day, let before = summary.dayBefore else { return false }
+        return goal.done && !before.done
     }
 
     var body: some View {
         let spare = summary.limitMs - summary.elapsedMs
         let goal = summary.day
-        // The day's ten minutes aren't up yet: the next session is the way on.
+        // The day's questions aren't done yet: the next session is the way on.
         let more = goal.map { !$0.done } ?? false
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -629,8 +629,7 @@ private struct VocabSummaryView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if let goal {
                             // From where the day stood before this session to where it stands now.
-                            VocabDayRing(goal: moved ? goal : .init(ms: max(0, goal.ms - summary.elapsedMs), goalMs: goal.goalMs, done: false),
-                                         size: 104)
+                            VocabDayRing(goal: moved ? goal : summary.dayBefore ?? goal, size: 104)
                                 .padding(.bottom, 8)
                         } else {
                             Image(systemName: "checkmark.seal.fill")
@@ -642,13 +641,13 @@ private struct VocabSummaryView: View {
                         Text(goal.map { $0.done ? "Done for today" : "Session \(number) done" } ?? (number > 1 ? "Session \(number) done" : "Done for today"))
                             .font(.system(.largeTitle, design: .serif).weight(.semibold))
                         if let goal {
-                            Text(goal.done ? "\(VocabRules.clock(goal.ms)) of practice today."
-                                 : "\(VocabRules.clock(goal.leftMs)) to go of today's ten minutes.")
+                            Text(goal.done ? goal.suggestion ?? "\(goal.answered) questions today."
+                                 : "\(goal.left) of today's \(goal.goal) questions to go.")
                                 .font(.title3)
                                 .foregroundStyle(goal.done ? VocabLook.rightText : VocabLook.amberText)
                         } else {
                             Text(spare >= 0 ? "Finished with \(VocabRules.clock(spare)) to spare."
-                                 : "Finished \(VocabRules.clock(spare)) over the ten minutes.")
+                                 : "Finished \(VocabRules.clock(spare)) over.")
                                 .font(.title3)
                                 .foregroundStyle(spare >= 0 ? VocabLook.rightText : VocabLook.amberText)
                         }
@@ -665,7 +664,7 @@ private struct VocabSummaryView: View {
                 }
 
                 // What it paid into the house's purse (HousePay.swift). Until
-                // the day's ten minutes are done, it waits.
+                // the day's questions are done, it waits.
                 if let pay = summary.pay {
                     let waiting = goal.map { !$0.done } ?? false
                     VStack(alignment: .leading, spacing: 4) {
@@ -675,7 +674,7 @@ private struct VocabSummaryView: View {
                         }
                         .font(.system(.headline, design: .rounded).weight(.heavy))
                         if waiting {
-                            Text("Your coins go in when today's ten minutes are done.")
+                            Text("Your coins go in when today's questions are done.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -830,7 +829,7 @@ private struct VocabSummaryView: View {
                     .font(.subheadline.weight(.medium))
             }
             if let goal {
-                Text(goal.done ? "Today's ten minutes are done." : "That counts: \(VocabRules.clock(goal.leftMs)) to go of today's ten minutes.")
+                Text(goal.done ? "Today's questions are done." : "That counts: \(goal.left) of today's \(goal.goal) questions to go.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

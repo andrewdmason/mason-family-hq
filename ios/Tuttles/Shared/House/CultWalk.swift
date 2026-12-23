@@ -471,7 +471,7 @@ final class CultDesk {
             return menu(member, text, footnote: HouseCult.goal(s))
         }
         guard walk.vocabDone || walk.mathDone else {
-            return menu(member, "Not on an idle day. Do Vocab's ten minutes, or Math's goal. Then come back, and we'll begin.", footnote: "A Trial's sat once some of the day's practice is done.")
+            return menu(member, "Not on an idle day. Do the day's Vocab, or Math's goal. Then come back, and we'll begin.", footnote: "A Trial's sat once some of the day's practice is done.")
         }
         guard s.tried != today else {
             return menu(member, "You've sat today's. The Hum is patient. Come back tomorrow: it'll be other words.", footnote: "One Trial a day.")

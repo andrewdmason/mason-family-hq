@@ -6,9 +6,10 @@
 // they run in a script (scripts/verify-tuttles-dashboard.mts); the reading is
 // in the route (src/app/(tuttles)/tuttles/api/parent/dashboard/route.ts).
 
+import { FORMULAS_BY_MASTERY, FORMULAS_OLD_GOAL_MS } from "@/lib/tuttles/formulas";
 import { countDays, dayIn, type Answered, type KidSummary, type Miss, type TopicStat } from "@/lib/tuttles/math";
-import { addDays, dayDone, streak, troubleScore } from "@/lib/words/schedule";
-import { statusOf, type Item, type Progress, type Status } from "@/lib/words/types";
+import { addDays, dayDone, streak, totalsByDay, troubleScore, type SessionTotals } from "@/lib/words/schedule";
+import { statusOf, type Item, type Level, type Progress, type Status } from "@/lib/words/types";
 
 /** How many days back the dashboard looks. Four weeks: long enough to see a trend, short enough to read on a phone. */
 export const DASHBOARD_DAYS = 28;
@@ -22,7 +23,7 @@ export type DashboardDay = {
   vocabMs: number;
   vocabAnswered: number;
   vocabCorrect: number;
-  /** The day's ten minutes of Vocab were done. */
+  /** The day's Vocab was done (DAY_QUESTIONS). */
   vocabDone: boolean;
   mathAnswered: number;
   mathCorrect: number;
@@ -36,6 +37,8 @@ export type DashboardDay = {
   formulasMs: number;
   formulasAnswered: number;
   formulasCorrect: number;
+  /** The day's formulas were all done. */
+  formulasMet: boolean;
   /** Time on Times tables over every device, and its questions. */
   timesMs: number;
   timesAnswered: number;
@@ -104,13 +107,13 @@ export type DashboardMath = {
 /** What a kid's purse holds, and how big their house has got. */
 export type DashboardHouse = { coins: number; gems: number; rooms: number };
 
-export type VocabSessionDay = { day: string; answered: number; correct: number; elapsed_ms: number; finished_at: string | null };
+export type VocabSessionDay = SessionTotals & { correct: number };
 
 /** A Reading passage done (tuttles_reading_results): when, its score, and how long it took. */
 export type ReadingResultDay = { done_at: string; correct: number; total: number; ms: number };
 
 /** A day of Formulas or Times tables on one device (tuttles_formula_days, tuttles_times_days). */
-export type FormulaDayRow = { day: string; ms: number; answered: number; correct: number };
+export type FormulaDayRow = { day: string; ms: number; answered: number; correct: number; done?: boolean };
 
 /**
  * The most one passage counts for. Its clock runs from opening it to
@@ -122,6 +125,7 @@ export const READING_MAX_MS = 20 * 60 * 1000;
 
 /** Each of the last `n` days, oldest first: what was done in Vocab, Reading, Formulas, Times tables and Math, and the words mastered so far. */
 export function dashboardDays(input: {
+  level: Level;
   today: string;
   tz: string;
   sessions: VocabSessionDay[];
@@ -132,15 +136,12 @@ export function dashboardDays(input: {
   times?: FormulaDayRow[];
   n?: number;
 }): DashboardDay[] {
-  const { today, tz, sessions, answers, progress, readings = [], formulas = [], times = [], n = DASHBOARD_DAYS } = input;
-  const vocab = new Map<string, { ms: number; answered: number; correct: number; finished: number }>();
+  const { level, today, tz, sessions, answers, progress, readings = [], formulas = [], times = [], n = DASHBOARD_DAYS } = input;
+  const vocabDays = totalsByDay(sessions);
+  const vocab = new Map<string, { answered: number; correct: number }>();
   for (const s of sessions) {
-    const d = vocab.get(s.day) ?? { ms: 0, answered: 0, correct: 0, finished: 0 };
-    d.ms += s.elapsed_ms;
-    d.answered += s.answered;
-    d.correct += s.correct;
-    d.finished += s.finished_at ? 1 : 0;
-    vocab.set(s.day, d);
+    const d = vocab.get(s.day) ?? { answered: 0, correct: 0 };
+    vocab.set(s.day, { answered: d.answered + s.answered, correct: d.correct + s.correct });
   }
   const math = countDays(answers, tz);
   // A word counts as mastered from the day it was, while it still is.
@@ -164,16 +165,17 @@ export function dashboardDays(input: {
     const day = addDays(today, i - (n - 1));
     while (m < masteredOn.length && masteredOn[m] <= day) m++;
     const v = vocab.get(day);
+    const totals = vocabDays.get(day);
     const a = math.get(day);
     const r = reading.get(day);
     const f = drills.get(day);
     const x = tables.get(day);
     return {
       day,
-      vocabMs: v?.ms ?? 0,
+      vocabMs: totals?.ms ?? 0,
       vocabAnswered: v?.answered ?? 0,
       vocabCorrect: v?.correct ?? 0,
-      vocabDone: v ? dayDone(day, v.ms, v.finished) : false,
+      vocabDone: totals ? dayDone(level, day, totals) : false,
       mathAnswered: a?.answered ?? 0,
       mathCorrect: a?.correct ?? 0,
       readingDone: r?.done ?? 0,
@@ -183,6 +185,7 @@ export function dashboardDays(input: {
       formulasMs: f?.ms ?? 0,
       formulasAnswered: f?.answered ?? 0,
       formulasCorrect: f?.correct ?? 0,
+      formulasMet: formulas.some((r) => r.day === day && r.done) || (day < FORMULAS_BY_MASTERY && (f?.ms ?? 0) >= FORMULAS_OLD_GOAL_MS),
       timesMs: x?.ms ?? 0,
       timesAnswered: x?.answered ?? 0,
       timesCorrect: x?.correct ?? 0,
@@ -192,8 +195,8 @@ export function dashboardDays(input: {
 }
 
 /** Each day over every device it was done on. */
-function addUp(rows: FormulaDayRow[]): Map<string, Omit<FormulaDayRow, "day">> {
-  const byDay = new Map<string, Omit<FormulaDayRow, "day">>();
+function addUp(rows: FormulaDayRow[]): Map<string, Omit<FormulaDayRow, "day" | "done">> {
+  const byDay = new Map<string, Omit<FormulaDayRow, "day" | "done">>();
   for (const r of rows) {
     const d = byDay.get(r.day) ?? { ms: 0, answered: 0, correct: 0 };
     byDay.set(r.day, { ms: d.ms + r.ms, answered: d.answered + r.answered, correct: d.correct + r.correct });
@@ -202,16 +205,9 @@ function addUp(rows: FormulaDayRow[]): Map<string, Omit<FormulaDayRow, "day">> {
 }
 
 /** Days in a row with Vocab's practice done, counting back from today (or from yesterday if today's isn't done yet). */
-export function vocabStreak(sessions: Pick<VocabSessionDay, "day" | "elapsed_ms" | "finished_at">[], today: string): number {
-  const byDay = new Map<string, { ms: number; finished: number }>();
-  for (const s of sessions) {
-    const d = byDay.get(s.day) ?? { ms: 0, finished: 0 };
-    d.ms += s.elapsed_ms;
-    d.finished += s.finished_at ? 1 : 0;
-    byDay.set(s.day, d);
-  }
+export function vocabStreak(level: Level, sessions: SessionTotals[], today: string): number {
   return streak(
-    [...byDay].filter(([day, d]) => dayDone(day, d.ms, d.finished)).map(([day]) => day),
+    [...totalsByDay(sessions)].filter(([day, d]) => dayDone(level, day, d)).map(([day]) => day),
     today,
   );
 }

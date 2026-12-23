@@ -125,7 +125,7 @@ final class VocabLocal {
     /// What's been won and not yet put in the purse.
     var earnings: [VocabEarning] { mine.earned ?? [] }
 
-    /// Coins won and waiting for today's ten minutes: today's chests, and any boss's.
+    /// Coins won and waiting for today's questions: today's chests, and any boss's.
     func waitingCoins(now: Date = Date()) -> Int {
         let day = today(now)
         return earnings.filter { VocabPay.stillGood($0, today: day) }.reduce(0) { $0 + $1.coins }
@@ -383,7 +383,7 @@ final class VocabLocal {
         var summary: VocabSummary?
         if session.isFinished {
             summary = VocabEngine.summary(session, content: content,
-                                          dayMs: sessions.filter { $0.day == session.day }.reduce(0) { $0 + $1.elapsedMs }, rules: rules)
+                                          day: VocabEngine.goal(on: session.day, sessions: sessions, rules: rules))
             summary?.boss = boss
             let key = session.boss.map(VocabPay.bossKey) ?? VocabPay.chestKey(session.id)
             // (Once the purse has it, it's no longer here: the screen's been seen by then.)

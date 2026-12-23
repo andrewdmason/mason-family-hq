@@ -189,7 +189,7 @@ struct VocabChestOpening: View {
         self.done = done
     }
 
-    /// A Vocab session's chest. `waiting`: the day's ten minutes aren't done, so the coins wait for them.
+    /// A Vocab session's chest. `waiting`: the day's questions aren't done, so the coins wait for them.
     init(chest: VocabChest, coins: Int, waiting: Bool, opening: @escaping () -> Void = {}, done: @escaping () -> Void) {
         let hint = if chest != .gold {
             "One miss at most is a gold chest: \(VocabPay.bonus(.gold)) coins."
@@ -199,7 +199,7 @@ struct VocabChestOpening: View {
             "Every one right is \(VocabPay.perfectCoins) coins. \(VocabPay.goldenHint)"
         }
         self.init(look: chest.look, coins: coins,
-                  note: waiting ? "They go in when today's ten minutes are done." : "They're yours to spend.",
+                  note: waiting ? "They go in when today's questions are done." : "They're yours to spend.",
                   hint: hint, opening: opening, done: done)
     }
 

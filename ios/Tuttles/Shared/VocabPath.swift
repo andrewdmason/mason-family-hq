@@ -239,7 +239,7 @@ extension VocabPath {
 struct VocabStartButtons: View {
     let path: VocabPath
     let inProgress: Bool
-    /// Today's ten minutes are done: another session is extra.
+    /// Today's questions are done: another session is extra.
     var done = false
     let starting: Bool
     let start: () -> Void

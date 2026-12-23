@@ -140,7 +140,7 @@ function simulate(st: Student, start: string) {
 }
 
 const start = process.argv[2] ?? "2026-11-22";
-// Sessions are twelve questions; ten minutes a day is seven or eight of them at the kids' pace.
+// Sessions are twelve questions; a day is at least fifty (DAY_QUESTIONS), and eight sessions is a long one.
 const total = SESSION_QUESTIONS;
 simulate({ name: "Oscar-like", level: "lower", total, knows: 0.5, learns: 0.35, skips: [], perDay: 8 }, start);
 simulate({ name: "Sebastian-like", level: "middle", total, knows: 0.35, learns: 0.35, skips: [], perDay: 8 }, start);

@@ -17,20 +17,23 @@ enum DebugRender {
     static func start() {
         let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
         let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal"), today = Launch.value("render-today")
-        let dashboard = Launch.value("render-dashboard")
+        let dashboard = Launch.value("render-dashboard"), study = Launch.value("render-study")
         if let folder = Launch.value("render-music") { renderMusic(to: folder) }
         if let folder = Launch.value("render-babble") { renderBabble(to: folder) }
-        guard run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil else { return }
+        let sections = Launch.value("render-sections")
+        guard sections != nil || run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil || study != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
         let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1440, height: 900)
         let owner = UUID(uuidString: "00000000-0000-0000-0000-00000000d0e1")!
         MathStore.shared.open(for: owner, name: "Oscar", level: .lower)
         HouseStore.shared.open(for: owner, name: "Oscar")
+        if let sections { renderSections(to: sections, size: size) }
         if let reading { renderReading(to: reading, size: size) }
         if let reveal { renderReveal(to: reveal, size: size) }
         if let today { renderToday(to: today, size: size) }
         if let dashboard { renderDashboard(to: dashboard) }
+        if let study { renderStudy(to: study) }
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
         if let walk { renderWalk(to: walk, size: size) }
@@ -114,6 +117,54 @@ enum DebugRender {
         try? png.write(to: URL(fileURLWithPath: path))
     }
 
+    /// `--render-sections=<folder>`: each of the practice tests' screens, a file each, on the demo's sections.
+    /// Drawn by a window that's never shown, since they scroll.
+    private static func renderSections(to folder: String, size: CGSize) {
+        let store = ChatStore()
+        SectionStore.shared.open(DemoSections.payload(.middle))
+        // (A view that's never on screen doesn't run its own loading.)
+        Task { await ParentSections.shared.load(store) }
+        RunLoop.main.run(until: .now + 0.2)
+        let taken = SectionStore.shared.results[0], section = SectionStore.shared.section(taken.section)!
+        var tried = taken
+        let misses = taken.misses(in: section)
+        tried.retried[misses[1]] = section.questions[misses[1]].answer
+        func attempt(_ kind: SectionKind) -> SectionAttempt {
+            let attempt = SectionAttempt(DemoSections.section(kind, .middle))
+            attempt.pick(1)
+            attempt.toggleCross(0)
+            attempt.toggleFlag()
+            return attempt
+        }
+        let kid = DemoSections.kids[1]
+        let miss = kid.results[0].misses(in: kid.sections[0])[0]
+        var screens: [(String, AnyView)] = [
+            ("home", AnyView(SectionsHomeView())),
+            ("math", AnyView(SectionSessionView(attempt: attempt(.math), finished: { _ in }, close: {}))),
+            ("reading", AnyView(SectionSessionView(attempt: attempt(.reading), finished: { _ in }, close: {}))),
+            ("score", AnyView(SectionOutcomeView(section: section, result: taken, retry: { _, _ in }, close: {}))),
+            ("miss", AnyView(SectionOutcomeView(section: section, result: tried, retry: { _, _ in }, close: {}, open: misses[0]))),
+            ("lesson", AnyView(SectionOutcomeView(section: section, result: tried, retry: { _, _ in }, close: {}, open: misses[1]))),
+            ("parent", AnyView(NavigationStack { ParentSectionsView().macPage() })),
+            ("parent-score", AnyView(NavigationStack { ParentSectionView(kid: kid.id, id: kid.results[0].section) })),
+            ("parent-question", AnyView(NavigationStack { ParentSectionView(kid: kid.id, id: kid.results[0].section, open: miss) })),
+        ]
+        if let picture = DemoSections.section(.math, .middle).questions[0].image.flatMap({ Data(base64Encoded: $0) }).flatMap(NSImage.init(data:)) {
+            screens.append(("picture", AnyView(SectionPictureViewer(image: picture, close: {}))))
+        }
+        for (name, screen) in screens {
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: screen.environment(store).frame(width: size.width, height: size.height))
+            window.contentView = host
+            window.appearance = NSAppearance(named: CommandLine.arguments.contains("--dark") ? .darkAqua : .aqua)
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: .now + 1.5)
+            guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+            host.cacheDisplay(in: host.bounds, to: picture)
+            try? picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: name + ".png"))
+        }
+    }
+
     /// `--render-reveal=<file.png>`: a passage's score once it's landed, with `--render-rights=11011`
     /// saying which were right (all five by default), or with `--render-chest` the chest it won, shut.
     private static func renderReveal(to path: String, size: CGSize) {
@@ -122,6 +173,26 @@ enum DebugRender {
                                  dayDone: CommandLine.arguments.contains("--render-day-done"), settled: true,
                                  atChest: CommandLine.arguments.contains("--render-chest"), done: {})
             .frame(width: size.width, height: size.height)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// `--render-study=<file.png>`: a kid's Today on the demo's day (`--today-done`, `--today-off`
+    /// as in the demo), `--dark` in the dark. Drawn without a window, so without the glass.
+    private static func renderStudy(to path: String) {
+        DemoFamily.open(DemoFamily.sebastian)
+        let plan = DemoStudyPlan.plan(DemoFamily.sebastian)
+        guard let day = plan.day(plan.today) else { exit(1) }
+        let dark = CommandLine.arguments.contains("--dark")
+        let view = TodayPage(plan: plan, day: day, plain: true)
+            .padding(30)
+            .frame(width: 760)
+            .background(dark ? Color(white: 0.12) : Color(red: 0.99, green: 0.95, blue: 0.93))
+            .environment(ChatStore())
+            .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         guard let image = renderer.cgImage,

@@ -218,7 +218,7 @@ final class HouseTests: XCTestCase {
         XCTAssertTrue((22...40).contains(best / day), "\(best / day) days")
         XCTAssertGreaterThan(HouseCatalog.yard.map(\.coins).reduce(0, +) / day, 40)
 
-        // Vocab's ten minutes (eight chests of twelve questions, mostly silver and gold) against Math's day: rough parity.
+        // A long day of Vocab (eight chests of twelve questions, mostly silver and gold) against Math's day: rough parity.
         let vocab = 4 * VocabPay.bonus(.silver) + 4 * VocabPay.bonus(.gold)
         XCTAssertTrue((100...160).contains(vocab), "\(vocab)")
         // Math's: 15 right of 20 at a middling pace and run, and the track's stars, 10 to a coin.
@@ -287,8 +287,8 @@ final class HouseTests: XCTestCase {
         XCTAssertEqual(old.coins, 40 + HouseState.startingCoins)
     }
 
-    /// Vocab's winnings wait for the day's ten minutes: a chest only on its own day, a boss any day.
-    func testVocabWinningsWaitForTheTenMinutes() {
+    /// Vocab's winnings wait for the day's questions: a chest only on its own day, a boss any day.
+    func testVocabWinningsWaitForTheDay() {
         let chest = VocabPay.chest(.gold, session: "s", day: "2026-11-26")
         let boss = VocabPay.boss(stage: 3, day: "2026-11-25")
         XCTAssertEqual(chest.coins, 20)
@@ -535,11 +535,11 @@ final class HouseTests: XCTestCase {
 
     // MARK: The button at the top of Vocab and Math
 
-    func testTheButtonSaysTheTimeAndThePurse() {
-        let part = VocabOverview.Goal(ms: 252_000, goalMs: 600_000, done: false)
-        XCTAssertEqual(HouseStatusButton.spoken(day: part, coins: 120, gems: 1), "4:12 of 10 minutes of Vocab today. 120 coins, 1 gem")
-        let done = VocabOverview.Goal(ms: 620_000, goalMs: 600_000, done: true)
-        XCTAssertEqual(HouseStatusButton.spoken(day: done, coins: 1, gems: 0), "Today's 10 minutes of Vocab done, 10:20. 1 coin, 0 gems")
+    func testTheButtonSaysTheQuestionsAndThePurse() {
+        let part = VocabOverview.Goal(answered: 32, goal: 50, done: false)
+        XCTAssertEqual(HouseStatusButton.spoken(day: part, coins: 120, gems: 1), "32 of 50 questions of Vocab today. 120 coins, 1 gem")
+        let done = VocabOverview.Goal(answered: 58, goal: 50, done: true)
+        XCTAssertEqual(HouseStatusButton.spoken(day: done, coins: 1, gems: 0), "Today's Vocab done, 58 questions. 1 coin, 0 gems")
         // Not set up for Vocab: the purse alone.
         XCTAssertEqual(HouseStatusButton.spoken(day: nil, coins: 0, gems: 3), "0 coins, 3 gems")
     }

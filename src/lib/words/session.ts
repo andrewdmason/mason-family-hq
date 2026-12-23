@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { findItem, partsFor, titleOf, wordsFor } from "@/lib/words/content";
 import { wordsToday } from "@/lib/words/day";
 import { buildOverview, unsortedWords, type Overview } from "@/lib/words/overview";
-import { applyAnswer, DAY_GOAL_MS, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, SESSION_QUESTIONS, sessionLimitMs, testDateFor, troubleScore } from "@/lib/words/schedule";
+import { ANSWER_MIN_MS, applyAnswer, dayGoal, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, SESSION_QUESTIONS, sessionLimitMs, testDateFor, totalsByDay, troubleScore, type DayGoal } from "@/lib/words/schedule";
 import {
   statusOf,
   type ClientQuestion,
@@ -55,6 +55,8 @@ export type SessionRow = {
   wrong: number;
   dontknow: number;
   elapsed_ms: number;
+  /** Answers that count toward the day (ANSWER_MIN_MS); null from before they were told apart, when they all do. */
+  counted?: number | null;
   limit_ms: number;
   no_dont_know: boolean;
   current: Current | null;
@@ -209,16 +211,21 @@ async function serveNext(
   return current;
 }
 
-/** Time spent answering on a day, over every session started on it, finished or not. */
-async function dayMs(admin: Admin, userId: string, level: Level, day: string): Promise<number> {
-  const { data } = await admin.from("words_sessions").select("elapsed_ms").eq("user_id", userId).eq("level", level).eq("day", day);
-  return ((data ?? []) as { elapsed_ms: number }[]).reduce((n, s) => n + s.elapsed_ms, 0);
+/** How a day stands, over every session started on it, finished or not. */
+async function loadDay(admin: Admin, userId: string, level: Level, day: string): Promise<DayGoal> {
+  const { data } = await admin
+    .from("words_sessions")
+    .select("day, answered, counted, elapsed_ms, finished_at")
+    .eq("user_id", userId)
+    .eq("level", level)
+    .eq("day", day);
+  return dayGoal(level, day, totalsByDay(data ?? []).get(day));
 }
 
 async function summarize(admin: Admin, session: SessionRow): Promise<SessionSummary> {
-  const [answers, spentToday] = await Promise.all([
+  const [answers, day] = await Promise.all([
     sessionItems(admin, session.id),
-    dayMs(admin, session.user_id, session.level, session.day),
+    loadDay(admin, session.user_id, session.level, session.day),
   ]);
   const missed = new Map<string, { title: string; meaning: string }>();
   for (const a of answers) {
@@ -237,8 +244,10 @@ async function summarize(admin: Admin, session: SessionRow): Promise<SessionSumm
     newItems: session.new_items,
     masteredGained: session.mastered_gained,
     missed: [...missed.values()],
-    dayMs: spentToday,
-    goalMs: DAY_GOAL_MS,
+    counted: session.counted ?? session.answered,
+    day,
+    dayMs: day.ms,
+    goalMs: day.goalMs,
   };
 }
 
@@ -412,6 +421,7 @@ export async function answerQuestion(
 
   const mastered = nowMastered(before, after);
 
+  session.counted = (session.counted ?? session.answered) + (spent >= ANSWER_MIN_MS ? 1 : 0);
   session.answered = position;
   session.correct += result === "correct" ? 1 : 0;
   session.wrong += result === "wrong" ? 1 : 0;
@@ -429,6 +439,7 @@ export async function answerQuestion(
       .from("words_sessions")
       .update({
         answered: session.answered,
+        counted: session.counted,
         correct: session.correct,
         wrong: session.wrong,
         dontknow: session.dontknow,
