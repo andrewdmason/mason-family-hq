@@ -311,24 +311,31 @@ heart, for five minutes a day. On the iPhone and the Mac.
 `Tuttles/Shared/Times`: teaches the times tables, 2 to 12, a few facts at a
 time (made for Oscar, 2026-12-23). 7 × 8 and 8 × 7 are one fact: 66 in all.
 
-- **A round** (`TimesRound`) is 20 typed answers. A new fact is tried cold, so
+- **The game** (`TimesFall`, drawn by `TimesFallView`) is the main thing (Andrew,
+  2026-12-23): facts fall and the answer has to be typed before one lands on
+  Tuttles. Ten right is a level: faster, more at once, harder tables. Like
+  Tetris it can start at any of levels 1 to 10, where an answer is worth that
+  many times as much, and twice as much again caught at the top. It goes on
+  until one lands. Unknown and slow facts come up most; one still being learned
+  gets a hint partway (and falls slower, up to level 5), for half the points; a wrong answer
+  drops everything a little. Pay is `TimesPay` (`HousePay.swift`).
+- **Practice** (`TimesRound`) is 20 typed answers. A new fact is tried cold, so
   the ones he has go by quickly; one he doesn't is taught, with a way to work
   it out (`TimesFact.trick`) and dots, and he types the answer himself. It
   comes back two questions on and again later. After three taught, no more
   new ones that round.
-- **Known** (`TimesKnown`) is right and under five seconds on different days,
+- **Known** (`TimesKnown`) is right and under three seconds on different days,
   going up once a day at most. A miss starts it over. Known facts come back
   after 3, 6 and 12 days, sometimes as 7 × ? = 56.
-- **The dash** is 60 seconds of facts at least nearly known, against their own
-  best, once there are 12. A slip there brings a fact back but doesn't set it
-  back.
+- **Speed**: each fact keeps how long a right answer takes lately. The Parent
+  Dashboard names the slowest and the usual time.
 - Minutes count as Formulas' do (`Shared/DailyPractice.swift`, both of them),
   five a day. `/tuttles/api/times` keeps the days and the facts, merging a
   kid's devices by which answered a fact last. It all works offline.
-- On the Parent Dashboard it's there for the Lower Level's kid, and for anyone
-  else once they've done some.
+- It's for both kids, on the Parent Dashboard too.
 - `--demo --times` opens on it (`--times-new` with nothing learned),
-  `--times-start` straight into a round, `--times-dash` into the dash.
+  `--times-start` straight into practice, `--times-play 4` into a game at level 4
+  (`--times-auto` plays it by itself).
 
 ### Math (iPhone only)
 

@@ -90,7 +90,7 @@ export async function GET(request: Request) {
           }),
         admin
           .from("tuttles_times_facts")
-          .select("facts, best")
+          .select("facts, best, top")
           .eq("user_id", s.userId)
           .maybeSingle()
           .then(({ data, error }) => {

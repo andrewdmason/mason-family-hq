@@ -2,7 +2,7 @@ import SwiftUI
 
 // What Times tables keeps, a file for each person on each device: how well
 // each fact is known, the time spent each day (5 minutes is the goal), and the
-// most right in a dash. The website (/tuttles/api/times) puts a kid's devices
+// best game. The website (/tuttles/api/times) puts a kid's devices
 // together and shows the parents. It all works with no connection.
 
 @MainActor
@@ -14,8 +14,11 @@ final class TimesStore: DailyPractice {
         var device = UUID().uuidString.lowercased()
         var days: [String: FormulaDay] = [:]
         var known: [String: TimesKnown] = [:]
-        /// The most right in a dash.
+        /// The most points in a game, and the highest level reached.
         var best = 0
+        var top = 0
+        /// The level last started at.
+        var start = 1
         /// Time the website has from their other devices, by day.
         var elsewhere: [String: Int] = [:]
         /// Days not sent since they last changed.
@@ -26,10 +29,15 @@ final class TimesStore: DailyPractice {
     private(set) var owner: UUID?
     var clock = PracticeClock()
     let dailyMinutes = TimesRules.dailyMinutes
-    let goalNote = "Five minutes a day. Rounds and dashes both count."
+    let goalNote = "Five minutes a day. The game and practice both count."
 
     var known: [String: TimesKnown] { saved.known }
     var best: Int { saved.best }
+    var top: Int { saved.top }
+    var start: Int {
+        get { saved.start }
+        set { saved.start = newValue; save() }
+    }
     /// (An answer always changes its day too, so the days say it all.)
     var hasUnsent: Bool { !saved.unsent.isEmpty }
 
@@ -64,25 +72,18 @@ final class TimesStore: DailyPractice {
         let day = MathStore.day(now)
         count(right, day)
         if !card.isAgain || !right {
-            saved.known[card.fact.id, default: TimesKnown()].answered(right: right, quick: ms <= card.quickMs, on: day, at: now)
+            saved.known[card.fact.id, default: TimesKnown()].answered(right: right, quick: ms <= card.quickMs, took: ms, on: day, at: now)
         }
         save()
     }
 
-    /// An answer in a dash, where a slip of the thumb is as likely as not knowing.
-    func dashed(_ fact: TimesFact, right: Bool, at now: Date = .now) {
-        let day = MathStore.day(now)
-        count(right, day)
-        if !right { saved.known[fact.id]?.slipped(on: day, at: now) }
+    /// A game's over. True when it's the most points yet.
+    func finish(points: Int, level: Int) -> Bool {
+        saved.top = max(saved.top, level)
+        let isBest = points > saved.best
+        if isBest { saved.best = points }
         save()
-    }
-
-    /// A dash is over. True when it's the best yet.
-    func finishDash(_ right: Int) -> Bool {
-        guard right > saved.best else { return false }
-        saved.best = right
-        save()
-        return true
+        return isBest
     }
 
     private func count(_ right: Bool, _ day: String) {
@@ -101,12 +102,12 @@ final class TimesStore: DailyPractice {
               let token = try? await store.client.auth.session.accessToken,
               self.owner == owner, owner == store.ownerID else { return }
         struct Sent: Encodable { let day: String; let ms: Int; let answered: Int; let correct: Int }
-        struct Body: Encodable { let device: String; let days: [Sent]; let facts: [String: TimesKnown]; let best: Int }
-        struct Reply: Decodable { let elsewhere: [String: Int]; let facts: [String: TimesKnown]; let best: Int }
+        struct Body: Encodable { let device: String; let days: [Sent]; let facts: [String: TimesKnown]; let best: Int; let top: Int }
+        struct Reply: Decodable { let elsewhere: [String: Int]; let facts: [String: TimesKnown]; let best: Int; let top: Int }
         let sending = saved.unsent.reduce(into: [String: FormulaDay]()) { $0[$1] = saved.days[$1] }
         let body = Body(device: saved.device,
                         days: sending.map { Sent(day: $0.key, ms: $0.value.ms, answered: $0.value.answered, correct: $0.value.correct) },
-                        facts: saved.known, best: saved.best)
+                        facts: saved.known, best: saved.best, top: saved.top)
         guard let data = try? JSONEncoder().encode(body) else { return }
         var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/times"))
         request.httpMethod = "POST"
@@ -122,6 +123,7 @@ final class TimesStore: DailyPractice {
         for (day, sent) in sending where saved.days[day] == sent { saved.unsent.remove(day) }
         saved.elsewhere = reply.elsewhere
         saved.best = max(saved.best, reply.best)
+        saved.top = max(saved.top, reply.top)
         take(reply.facts)
         save()
     }

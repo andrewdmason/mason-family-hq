@@ -5,6 +5,9 @@ import Foundation
 // teaches them as well as asking: a fact is tried cold first, and only one he
 // doesn't have is taught, with a way to work it out. Then it comes back a few
 // questions later, again before the round is over, and on later days.
+// Speed is the point (Andrew: "get fast and have it built into our muscle
+// memory"): a fact isn't known until it's quick, and the slow ones come up more.
+// The game is TimesFall.swift; this has the facts, and the practice round.
 //
 // 7 × 8 and 8 × 7 are one fact, which leaves 66 from 2 × 2 to 12 × 12.
 
@@ -44,26 +47,28 @@ struct TimesFact: Hashable, Identifiable {
         let text: String
         /// Rows to color apart, when it's done in two pieces.
         var split: Int? = nil
+        /// The same, stopping short of the answer: under a fact as it falls.
+        var hint = ""
     }
 
     var trick: Trick {
         // The easier of its two tables, by how simple the trick is.
         let table = [10, 2, 5, 11, 9, 12, 4, 3, 6, 8, 7].first { $0 == a || $0 == b }!
         let n = table == a ? b : a
-        func trick(_ text: String, split: Int? = nil) -> Trick { Trick(rows: table, columns: n, text: text, split: split) }
+        func trick(_ text: String, split: Int? = nil, hint: String) -> Trick { Trick(rows: table, columns: n, text: text, split: split, hint: hint) }
         switch table {
-        case 10: return trick("Ten times a number: put a 0 on the end. \(n) becomes \(10 * n).")
-        case 2: return trick("Double it. \(n) + \(n) = \(2 * n).", split: 1)
-        case 5: return trick("Half of 10 × \(n). Half of \(10 * n) is \(5 * n).")
-        case 11 where n < 10: return trick("Write the \(n) twice: \(11 * n).")
-        case 11: return trick("10 × \(n) is \(10 * n). One more \(n) makes \(11 * n).", split: 10)
-        case 9: return trick("10 × \(n) is \(10 * n). Take one \(n) away: \(9 * n).")
-        case 12: return trick("10 × \(n) is \(10 * n), and 2 × \(n) is \(2 * n). Together, \(12 * n).", split: 10)
-        case 4: return trick("Double it, then double again: \(n), \(2 * n), \(4 * n).", split: 2)
-        case 3: return trick("2 × \(n) is \(2 * n). One more \(n) makes \(3 * n).", split: 2)
-        case 6: return trick("5 × \(n) is \(5 * n). One more \(n) makes \(6 * n).", split: 5)
-        case 8: return trick("Double it three times: \(n), \(2 * n), \(4 * n), \(8 * n).", split: 4)
-        default: return trick("5 × \(n) is \(5 * n), and 2 × \(n) is \(2 * n). Together, \(7 * n).", split: 5)
+        case 10: return trick("Ten times a number: put a 0 on the end. \(n) becomes \(10 * n).", hint: "\(n), then a 0")
+        case 2: return trick("Double it. \(n) + \(n) = \(2 * n).", split: 1, hint: "\(n) + \(n)")
+        case 5: return trick("Half of 10 × \(n). Half of \(10 * n) is \(5 * n).", hint: "Half of \(10 * n)")
+        case 11 where n < 10: return trick("Write the \(n) twice: \(11 * n).", hint: "\(n), twice")
+        case 11: return trick("10 × \(n) is \(10 * n). One more \(n) makes \(11 * n).", split: 10, hint: "\(10 * n) + \(n)")
+        case 9: return trick("10 × \(n) is \(10 * n). Take one \(n) away: \(9 * n).", hint: "\(10 * n) − \(n)")
+        case 12: return trick("10 × \(n) is \(10 * n), and 2 × \(n) is \(2 * n). Together, \(12 * n).", split: 10, hint: "\(10 * n) + \(2 * n)")
+        case 4: return trick("Double it, then double again: \(n), \(2 * n), \(4 * n).", split: 2, hint: "\(2 * n) + \(2 * n)")
+        case 3: return trick("2 × \(n) is \(2 * n). One more \(n) makes \(3 * n).", split: 2, hint: "\(2 * n) + \(n)")
+        case 6: return trick("5 × \(n) is \(5 * n). One more \(n) makes \(6 * n).", split: 5, hint: "\(5 * n) + \(n)")
+        case 8: return trick("Double it three times: \(n), \(2 * n), \(4 * n), \(8 * n).", split: 4, hint: "\(4 * n) + \(4 * n)")
+        default: return trick("5 × \(n) is \(5 * n), and 2 × \(n) is \(2 * n). Together, \(7 * n).", split: 5, hint: "\(5 * n) + \(2 * n)")
         }
     }
 }
@@ -78,6 +83,8 @@ struct TimesKnown: Codable, Hashable {
     var due = ""
     /// The last day it went up or was missed. It goes up once a day at most.
     var moved = ""
+    /// How long a right answer takes, lately, in milliseconds; 0 before there's been one.
+    var ms = 0
     /// When it last changed, in milliseconds since 1970.
     var at = 0
 
@@ -87,7 +94,10 @@ struct TimesKnown: Codable, Hashable {
     /// Days until it's asked again, by stage.
     private static let wait = [0, 1, 1, 3, 6, 12]
 
-    mutating func answered(right: Bool, quick: Bool, on day: String, at now: Date = .now) {
+    var isSlow: Bool { ms > TimesRules.quickMs }
+
+    /// `took` is how long a right answer took.
+    mutating func answered(right: Bool, quick: Bool, took: Int = 0, on day: String, at now: Date = .now) {
         let first = stage == 0
         seen += 1
         at = Int(now.timeIntervalSince1970 * 1000)
@@ -98,6 +108,7 @@ struct TimesKnown: Codable, Hashable {
             due = day
             return
         }
+        if took > 0 { ms = ms == 0 ? took : (2 * ms + took) / 3 }
         if first {
             // Known already, by the look of it: one more quick one another day settles it.
             stage = quick ? 2 : 1
@@ -108,12 +119,6 @@ struct TimesKnown: Codable, Hashable {
         }
         // Right but slow is working it out, not knowing it: again tomorrow.
         due = VocabDay.add(day, quick ? Self.wait[stage] : 1)
-    }
-
-    /// Missed against the clock: worth another look, but it isn't forgotten.
-    mutating func slipped(on day: String, at now: Date = .now) {
-        due = min(due, day)
-        at = Int(now.timeIntervalSince1970 * 1000)
     }
 }
 
@@ -130,11 +135,13 @@ struct TimesCard: Equatable {
 
     var answer: Int { form == .product ? fact.product : right }
     var solved: String { "\(left) × \(right) = \(fact.product)" }
+    /// A nudge that stops short of the answer.
+    var hint: String { form == .product ? fact.trick.hint : "How many \(left)s in \(fact.product)?" }
     var spoken: String {
         form == .product ? "\(left) times \(right)" : "\(left) times what is \(fact.product)?"
     }
     /// The time an answer has to beat to count as known by heart, typing and all.
-    var quickMs: Int { form == .product ? TimesRules.quickMs : TimesRules.quickMs + 2000 }
+    var quickMs: Int { form == .product ? TimesRules.quickMs : TimesRules.quickMs + 1500 }
 
     init(_ fact: TimesFact, flipped: Bool, form: Form = .product, isAgain: Bool = false) {
         self.fact = fact
@@ -165,18 +172,13 @@ enum TimesRules {
     static let dailyMs = dailyMinutes * 60_000
     /// Questions to a round, before the last of the missed ones.
     static let roundSize = 20
-    static let quickMs = 5000
+    /// By heart, typing and all: any longer is working it out.
+    static let quickMs = 3000
     /// New facts he turned out not to know, in one round: any more don't stick.
     static let teachPerRound = 3
     /// Facts being learned at once before new ones wait.
     static let learningAtOnce = 10
-    static let dashSeconds = 60
-    /// Facts nearly known or better before there's a dash to do.
-    static let dashNeeds = 12
 
-    static func ready(_ known: [String: TimesKnown]) -> [TimesFact] {
-        TimesFact.all.filter { (known[$0.id]?.stage ?? 0) >= 2 }
-    }
     static func count(_ known: [String: TimesKnown]) -> Int {
         TimesFact.all.filter { known[$0.id]?.standing == .known }.count
     }

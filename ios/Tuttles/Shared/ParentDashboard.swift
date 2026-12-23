@@ -114,12 +114,20 @@ struct DashboardPayload: Decodable {
         }
         let known: Int
         let total: Int
-        /// The most right in a 60-second dash.
+        /// The falling game: the most points in one, and the highest level reached.
         let best: Int
+        let top: Int
         /// Each fact met, and its stage (TimesKnown.stage).
         let stages: [String: Int]
         /// The ones missed most that still aren't known.
         let stuck: [Stuck]
+        /// How long a right answer usually takes, and the ones that are right but slow.
+        let usualMs: Int?
+        struct Slow: Decodable, Hashable {
+            let fact: String
+            let ms: Int
+        }
+        let slow: [Slow]
     }
     struct Kid: Decodable, Hashable, Identifiable {
         let id: String
@@ -138,11 +146,8 @@ struct DashboardPayload: Decodable {
         /// Nil until they've answered one.
         var times: Times? = nil
 
-        /// Whether Times tables is theirs to do: the Lower Level's kid, whom it was
-        /// made for, and anyone else who's taken it up in these four weeks.
-        var doesTimes: Bool {
-            days.contains { $0.timesMs != nil } && (level == "lower" || days.contains { ($0.timesMs ?? 0) > 0 })
-        }
+        /// Times tables is for both of them (Andrew, 2026-12-23). False only from a website that doesn't have it yet.
+        var doesTimes: Bool { days.contains { $0.timesMs != nil } }
     }
     let today: String
     let kids: [Kid]
@@ -533,6 +538,8 @@ private struct DashboardToday: View {
 private struct DashboardTimes: View {
     let kids: [DashboardPayload.Kid]
 
+    private func seconds(_ ms: Int) -> String { (Double(ms) / 1000).formatted(.number.precision(.fractionLength(1))) + "s" }
+
     var body: some View {
         ForEach(kids.filter(\.doesTimes)) { kid in
             Section {
@@ -541,7 +548,7 @@ private struct DashboardTimes: View {
                         Text("\(kid.times?.known ?? 0) of \(kid.times?.total ?? TimesFact.all.count) known").font(.headline)
                         Spacer()
                         if let best = kid.times?.best, best > 0 {
-                            Text("Best dash: \(best) in a minute").font(.footnote).foregroundStyle(.secondary)
+                            Text("Best game: \(best.formatted()), level \(kid.times?.top ?? 1)").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                     TimesGrid { TimesKnown(stage: kid.times?.stages[$0.id] ?? 0).standing }
@@ -551,12 +558,22 @@ private struct DashboardTimes: View {
                             .font(.subheadline)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if let slow = kid.times?.slow, !slow.isEmpty {
+                        Text("**Slowest:** \(slow.compactMap { s in TimesFact.fact(s.fact).map { "\($0.name) (\(seconds(s.ms)))" } }.joined(separator: ", "))")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let usual = kid.times?.usualMs {
+                        Text("**Usual answer:** \(seconds(usual)). By heart is under \(TimesRules.quickMs / 1000)s.")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.vertical, 6)
             } header: {
                 Text("\(kid.name)'s times tables")
             } footer: {
-                Text("Solid green is known: right and quick on different days. Pale green is nearly there, amber is being learned, and gray hasn't come up yet.")
+                Text("Solid green is known: right in under \(TimesRules.quickMs / 1000) seconds on different days. Pale green is nearly there, amber is being learned, and gray hasn't come up yet.")
             }
         }
     }
@@ -824,8 +841,9 @@ enum DemoDashboard {
             return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks,
                          practice: words.sorted { ($0.reason == "trouble" ? 1 : 0, $0.misses) > ($1.reason == "trouble" ? 1 : 0, $1.misses) },
                          vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed),
-                         times: lower ? .init(known: 20, total: 66, best: 17, stages: DemoTimes.known.mapValues(\.stage),
-                                              stuck: [.init(fact: "4x7", missed: 4), .init(fact: "9x9", missed: 3), .init(fact: "4x8", missed: 3)]) : nil)
+                         times: lower ? .init(known: 20, total: 66, best: 1_720, top: 4, stages: DemoTimes.known.mapValues(\.stage),
+                                              stuck: [.init(fact: "4x7", missed: 4), .init(fact: "9x9", missed: 3), .init(fact: "4x8", missed: 3)],
+                                              usualMs: 2900, slow: [.init(fact: "3x9", ms: 5200), .init(fact: "6x9", ms: 4600), .init(fact: "9x11", ms: 4100)]) : nil)
         }
         // The ids are DemoVocab's kids', so "All of …'s words" opens the demo's list.
         return .init(today: format.string(from: .now), kids: [

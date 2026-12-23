@@ -14,12 +14,14 @@ CREATE TABLE IF NOT EXISTS tuttles_times_days (
   PRIMARY KEY (user_id, day, device)
 );
 
--- One row a kid: { "7x8": { stage, seen, missed, due, moved, at }, … }
--- (src/lib/tuttles/times.ts), and their most right in a 60-second dash.
+-- One row a kid: { "7x8": { stage, seen, missed, due, moved, ms, at }, … }
+-- (src/lib/tuttles/times.ts), and the falling game's
+-- most points in one game and highest level.
 CREATE TABLE IF NOT EXISTS tuttles_times_facts (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   facts jsonb NOT NULL DEFAULT '{}'::jsonb,
   best integer NOT NULL DEFAULT 0 CHECK (best >= 0),
+  top integer NOT NULL DEFAULT 0 CHECK (top >= 0),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 

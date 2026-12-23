@@ -62,9 +62,6 @@ final class TimesTests: XCTestCase {
         k.answered(right: true, quick: true, on: "2026-12-25")
         XCTAssertEqual(k.standing, .known)
         XCTAssertEqual(k.due, "2026-12-28")
-        k.slipped(on: "2026-12-26")
-        XCTAssertEqual(k.standing, .known, "a slip in a dash only brings it back")
-        XCTAssertEqual(k.due, "2026-12-26")
         k.answered(right: false, quick: true, on: "2026-12-26")
         k.answered(right: true, quick: true, on: "2026-12-26")
         XCTAssertEqual(k.standing, .learning)
@@ -164,7 +161,160 @@ final class TimesTests: XCTestCase {
         XCTAssertEqual(store.known["7x8"]?.stage, 1)
         XCTAssertEqual(store.known["2x3"]?.stage, 3)
         XCTAssertNil(store.known["8x7"])
-        XCTAssertTrue(store.finishDash(9))
-        XCTAssertFalse(store.finishDash(9))
+        XCTAssertTrue(store.finish(points: 900, level: 3))
+        XCTAssertFalse(store.finish(points: 900, level: 2))
+        XCTAssertEqual(store.top, 3)
+    }
+
+    // MARK: The falling game
+
+    /// Plays a game: `thinks` is how long someone takes over a fact, typing and all; nil and they don't know it.
+    private func fall(start: Int, known: [String: TimesKnown], seed: UInt64, limit: Double = 900,
+                      thinks: (TimesFall.Drop) -> Double?) -> (game: TimesFall, seconds: Double, events: [TimesFall.Event]) {
+        var game = TimesFall(start: start), dice = Dice(seed: seed), seconds = 0.0, looking: (id: Int, since: Double)?
+        var events: [TimesFall.Event] = []
+        while !game.isOver, seconds < limit {
+            events += game.step(0.05, known: known, day: day, using: &dice)
+            seconds += 0.05
+            guard !game.isOver, let low = game.lowest else { continue }
+            if looking?.id != low.id { looking = (low.id, seconds) }
+            if let t = thinks(low), seconds - looking!.since >= t { events += game.answer(low.card.answer) }
+            XCTAssertLessThanOrEqual(game.drops.count, TimesLevels.atOnce(game.level))
+            // Typing one answer never goes through another's.
+            let answers = game.drops.map { String($0.card.answer) }
+            for (i, a) in answers.enumerated() { for (j, b) in answers.enumerated() where i != j { XCTAssertFalse(b.hasPrefix(a), "\(a) \(b)") } }
+        }
+        return (game, seconds, events)
+    }
+
+    private func all(stage: Int, ms: Int) -> [String: TimesKnown] {
+        Dictionary(uniqueKeysWithValues: TimesFact.all.map { ($0.id, TimesKnown(stage: stage, seen: 9, due: "2027-01-01", ms: ms)) })
+    }
+
+    func testLevelsGetHarder() {
+        XCTAssertEqual(TimesLevels.facts(1).count, 21)
+        XCTAssertEqual(TimesLevels.facts(8).count, 66)
+        for level in 1..<30 {
+            XCTAssertGreaterThanOrEqual(TimesLevels.fall(level), TimesLevels.fall(level + 1))
+            XCTAssertGreaterThanOrEqual(TimesLevels.atOnce(level + 1), TimesLevels.atOnce(level))
+            if level < 8 { XCTAssertFalse(TimesLevels.new(level + 1).isEmpty) }
+        }
+        XCTAssertEqual(TimesLevels.points(level: 5, height: 1, helped: false), 100)
+        XCTAssertEqual(TimesLevels.points(level: 5, height: 0, helped: false), 50)
+        XCTAssertEqual(TimesLevels.points(level: 5, height: 1, helped: true), 50)
+    }
+
+    /// Doing nothing loses it, on the first one down.
+    func testOneLandingEndsIt() {
+        let out = fall(start: 1, known: [:], seed: 1) { _ in nil }
+        XCTAssertTrue(out.game.isOver)
+        XCTAssertEqual(out.game.points, 0)
+        guard case .landed(let drop) = out.events.last else { return XCTFail() }
+        XCTAssertTrue(out.events.contains(.counted(drop.card, right: false, ms: 0)))
+        XCTAssertLessThan(out.seconds, 20)
+    }
+
+    func testAWrongAnswerCostsAndCountsOnce() {
+        var game = TimesFall(start: 1), dice = Dice(seed: 3)
+        while game.drops.isEmpty { _ = game.step(0.05, known: [:], day: day, using: &dice) }
+        let before = game.drops[0]
+        XCTAssertEqual(game.answer(999).count, 2)
+        XCTAssertEqual(game.answer(998).count, 1)
+        XCTAssertEqual(game.drops[0].y, before.y + 2 * TimesFall.penalty, accuracy: 0.0001)
+        XCTAssertTrue(game.drops[0].showsHint)
+        // Right after that is points, half of them, but not a right answer.
+        let events = game.answer(before.card.answer)
+        XCTAssertEqual(events.count, 1)
+        guard case .hit(_, let points) = events[0] else { return XCTFail() }
+        XCTAssertLessThanOrEqual(points, 10)
+    }
+
+    /// Quicker gets further and wins more; and nobody plays for ever.
+    func testFasterGoesFurther() {
+        func usual(_ seconds: Double, start: Int) -> (level: Int, points: Int, seconds: Double) {
+            let games = (UInt64(0)..<21).map { seed in
+                var dice = Dice(seed: seed + 100)
+                var takes: [Int: Double] = [:]
+                return fall(start: start, known: all(stage: 3, ms: Int(seconds * 1000)), seed: seed) { drop in
+                    if takes[drop.id] == nil { takes[drop.id] = seconds * (0.7 + 0.6 * Double(dice.int(0...100)) / 100) }
+                    return takes[drop.id]
+                }
+            }.sorted { $0.game.points < $1.game.points }
+            let mid = games[10]
+            return (mid.game.level, mid.game.points, mid.seconds)
+        }
+        // Hard by 10: under a second and a half each isn't enough to get past it.
+        XCTAssertLessThan(usual(1.5, start: 1).level, 10)
+        XCTAssertGreaterThanOrEqual(usual(4, start: 1).seconds, 45)
+        var last = 0
+        for seconds in [4.0, 3.0, 2.2, 1.6, 1.2, 0.9] {
+            let one = usual(seconds, start: 1), five = usual(seconds, start: 5)
+            print("times fall: \(seconds)s each: from 1, level \(one.level), \(one.points) points, \(TimesPay.coins(points: one.points)) coins, \(Int(one.seconds))s; from 5, level \(five.level), \(five.points) points, \(Int(five.seconds))s")
+            XCTAssertGreaterThan(one.points, last)
+            last = one.points
+        }
+    }
+
+    /// Facts they're slow at, or don't have, come up more than the ones they do.
+    func testSlowOnesComeUpMore() {
+        var known = all(stage: 3, ms: 1500)
+        known["5x10"]?.ms = 6000
+        known["2x7"] = TimesKnown(stage: 1, seen: 3, missed: 2, due: day)
+        var count: [TimesFact: Int] = [:]
+        for seed in UInt64(0)..<60 {
+            for case .hit(let drop, _) in fall(start: 1, known: known, seed: seed, limit: 40, thinks: { _ in 1 }).events { count[drop.card.fact, default: 0] += 1 }
+        }
+        let rest = TimesLevels.facts(1).filter { !["5x10", "2x7"].contains($0.id) }
+        let usual = Double(rest.map { count[$0] ?? 0 }.reduce(0, +)) / Double(rest.count)
+        XCTAssertGreaterThan(Double(count[TimesFact(5, 10)] ?? 0), usual * 1.8)
+        XCTAssertGreaterThan(Double(count[TimesFact(2, 7)] ?? 0), usual * 1.8)
+    }
+
+    func testAMissedFactComesBack() {
+        var back = 0
+        for seed in UInt64(0)..<20 {
+            var game = TimesFall(start: 2), dice = Dice(seed: seed), seen: [TimesFact] = [], wronged: TimesFact?
+            while seen.count < 5 {
+                _ = game.step(0.05, known: all(stage: 2, ms: 2000), day: day, using: &dice)
+                guard let low = game.lowest else { continue }
+                if wronged == nil { wronged = low.card.fact; _ = game.answer(999) }
+                seen.append(low.card.fact)
+                _ = game.answer(low.card.answer)
+            }
+            if seen.dropFirst().contains(wronged!) { back += 1 }
+        }
+        XCTAssertEqual(back, 20)
+    }
+
+    func testPay() {
+        XCTAssertEqual(TimesPay.coins(points: 299), 0)
+        XCTAssertEqual(TimesPay.coins(points: 300), 6)
+        XCTAssertEqual(TimesPay.coins(points: 1_000_000), TimesPay.most)
+    }
+
+    /// Every step of the climb is up, round and round, and none is brighter than another to give it away.
+    func testTheClimbNeverEnds() {
+        func centre(_ step: Int) -> Double {
+            let parts = VocabChestSound.climbParts(step: step)
+            return parts.map { log2($0.hz) * $0.gain }.reduce(0, +) / parts.map(\.gain).reduce(0, +)
+        }
+        let steps = VocabChestSound.Sound.climbSteps
+        for step in 0..<(steps * 2) {
+            let now = VocabChestSound.climbParts(step: step), next = VocabChestSound.climbParts(step: step + 1)
+            // Each part goes to the next one's nearest: a whole tone up, coming round to the start as well.
+            for part in now where part.hz < 4000 {
+                XCTAssertTrue(next.contains { abs(log2($0.hz / part.hz) - 1 / Double(steps)) < 0.0001 }, "step \(step), \(part.hz)")
+            }
+            XCTAssertEqual(centre(step), centre(0), accuracy: 0.03)
+        }
+    }
+
+    /// A hint never gives the answer away.
+    func testHintsStopShort() {
+        for fact in TimesFact.all {
+            let hint = TimesCard(fact, flipped: false).hint
+            XCTAssertFalse(hint.isEmpty, fact.name)
+            XCTAssertFalse(hint.split { !$0.isNumber }.contains { Int($0) == fact.product }, "\(fact.name): \(hint)")
+        }
     }
 }

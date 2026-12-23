@@ -143,3 +143,19 @@ enum MathPay {
         return (all / starsPerCoin, all % starsPerCoin)
     }
 }
+
+/// Times tables' falling game (Shared/Times/TimesFall.swift): points are its
+/// score, and a good game makes coins of them (Andrew, 2026-12-23: "if you do
+/// really well, you get coins or gems").
+enum TimesPay {
+    /// Points before a game pays anything.
+    static let least = 300
+    static let pointsPerCoin = 50
+    /// The most one game pays.
+    static let most = 100
+    static func coins(points: Int) -> Int { points < least ? 0 : min(most, points / pointsPerCoin) }
+
+    /// Points in one game that win the day's gem.
+    static let gemPoints = 2000
+    static func gemKey(_ day: String) -> String { "timesgem:\(day)" }
+}
