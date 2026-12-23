@@ -5,6 +5,7 @@
 // supabase/migrations/00251_tuttles_times_tables.sql.
 
 import { parseDays, type FormulaDay } from "@/lib/tuttles/formulas";
+import { topRuns } from "@/lib/tuttles/math";
 
 /** 2 × 2 to 12 × 12, with 7 × 8 and 8 × 7 as one. */
 export const TIMES_TOTAL = 66;
@@ -92,16 +93,55 @@ export function rightElsewhere(rows: (TimesDayRow & { device: string })[], devic
   return out;
 }
 
-export type TimesInput = { device: string; days: FormulaDay[]; dropped: number; facts: TimesFacts; best: number; top: number };
+// MARK: The top 10s
 
-/** What the device sent: `{ device, days, facts, best, top }`: `best` is the most points in a game, `top` the highest level reached. */
+/** A falling game that's over; `at` is when, in milliseconds. */
+export type TimesGame = { id: string; at: number; points: number; level: number };
+
+/** The most games taken at once: the app sends the rest next time. */
+export const TIMES_GAMES_MAX = 200;
+
+/** The games in it that make sense; anything else is dropped. One from the future is from now. */
+export function parseGames(v: unknown, now = Date.now()): TimesGame[] {
+  if (!Array.isArray(v)) return [];
+  const out = new Map<string, TimesGame>();
+  for (const g of v.slice(0, TIMES_GAMES_MAX)) {
+    if (!record(g)) continue;
+    const { id, at, points, level } = g;
+    if (typeof id !== "string" || !UUID.test(id) || !whole(at, 8.64e15)) continue;
+    if (!whole(points, 10_000_000) || points === 0 || !whole(level, 1000) || level === 0) continue;
+    out.set(id.toLowerCase(), { id: id.toLowerCase(), at: Math.min(at, now), points, level });
+  }
+  return [...out.values()];
+}
+
+/** A game on the top 10. */
+export type TopGame = { id: string; name: string; me: boolean; points: number; at: number };
+
+/** Today's ten best games and the ten best of all time, by the same rules as Math's (topRuns). */
+export function topGames(
+  games: (TimesGame & { userId: string })[],
+  names: Map<string, string>,
+  me: string,
+  today: string,
+  tz: string,
+): { today: TopGame[]; all: TopGame[] } {
+  const runs = games.map((g) => ({ id: g.id, userId: g.userId, stars: g.points, endedAt: new Date(g.at).toISOString() }));
+  const top = topRuns(runs, names, me, today, tz);
+  const row = (r: (typeof top.all)[number]): TopGame => ({ id: r.id, name: r.name, me: r.me, points: r.stars, at: Date.parse(r.at) });
+  return { today: top.today.map(row), all: top.all.map(row) };
+}
+
+export type TimesInput = { device: string; days: FormulaDay[]; dropped: number; facts: TimesFacts; best: number; top: number; games: TimesGame[] };
+
+/** What the device sent: `{ device, days, facts, best, top, games }`: `best` is the most points in a game, `top` the highest level reached, `games` those since it last got through. */
 export function parseTimes(body: unknown): TimesInput | { error: string; status: 400 | 413 } {
   if (!record(body)) return { error: "the body must be a JSON object", status: 400 };
   const { device, facts, best, top } = body;
   if (typeof device !== "string" || !UUID.test(device)) return { error: "device must be a UUID", status: 400 };
   const days = parseDays(body.days);
   if ("error" in days) return days;
-  return { device: device.toLowerCase(), ...days, facts: parseFacts(facts), best: whole(best, 10_000_000) ? best : 0, top: whole(top, 1000) ? top : 0 };
+  return { device: device.toLowerCase(), ...days, facts: parseFacts(facts), best: whole(best, 10_000_000) ? best : 0, top: whole(top, 1000) ? top : 0, games: parseGames(body.games) };
 }
 
 /** For the Parent Dashboard: where each fact stands, and the ones missed most that still aren't known,

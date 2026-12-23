@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { DAYS_AHEAD, DAYS_BACK, PLAN_END, PLAN_START, checkKey, parseCheck, sectionFor, studyDay, studyDays, type SectionsDone, type StudyDone } from "../src/lib/tuttles/study-plan";
 import { FORMULA_IDS } from "../src/lib/tuttles/formulas";
-import type { TimesFacts } from "../src/lib/tuttles/times";
+import { parseGames, topGames, type TimesFacts } from "../src/lib/tuttles/times";
 import { addDays } from "../src/lib/words/schedule";
 
 const none: StudyDone = { vocab: new Map(), formulas: { today: addDays(PLAN_START, 1), known: {}, days: [] }, times: { facts: {}, days: [] }, sections: { today: addDays(PLAN_START, 1), taken: new Map(), next: null }, checks: new Set() };
@@ -117,5 +117,25 @@ for (const bad of [
 ]) {
   assert.ok("error" in parseCheck(bad, "lower", today), JSON.stringify(bad));
 }
+
+// Times Tables' top 10s: the games it takes in, and who's on them.
+const G = (n: number) => `0b1e6c1e-6b0b-4e0c-9c55-0d7c2e5b8a${String(n).padStart(2, "0")}`;
+const noon = Date.parse("2026-12-24T20:00:00Z");
+assert.deepEqual(
+  parseGames([{ id: G(1).toUpperCase(), at: noon + 5000, points: 10, level: 2 }, { id: G(2), at: noon, points: 0, level: 1 }, { id: "x", at: noon, points: 5, level: 1 }, { id: G(3), at: 1.5, points: 5, level: 1 }, null], noon),
+  [{ id: G(1), at: noon, points: 10, level: 2 }],
+);
+assert.deepEqual(parseGames(undefined), []);
+const kids = new Map([["o", "Oscar Mason"], ["s", "Sebastian"]]);
+const games = [
+  { id: G(1), userId: "o", at: noon, points: 300, level: 3 },
+  { id: G(2), userId: "s", at: noon - 1000, points: 300, level: 3 },
+  { id: G(3), userId: "s", at: noon - 86_400_000, points: 900, level: 5 },
+  { id: G(4), userId: "someone", at: noon, points: 5000, level: 9 },
+];
+const tops = topGames(games, kids, "o", "2026-12-24", "America/Los_Angeles");
+assert.deepEqual(tops.all.map((g) => g.id), [G(3), G(2), G(1)]);
+assert.deepEqual(tops.today.map((g) => g.id), [G(2), G(1)]);
+assert.deepEqual(tops.today[1], { id: G(1), name: "Oscar", me: true, points: 300, at: noon });
 
 console.log("tuttles study plan: ok");

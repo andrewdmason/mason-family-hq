@@ -48,10 +48,10 @@ enum TimesLevels {
     }
 
     /// What an answer's worth: more the higher the level, and up to twice as
-    /// much the higher up it's caught. Half once it's had its hint.
-    static func points(level: Int, height: Double, helped: Bool) -> Int {
+    /// much the higher up it's caught. Half once it's been answered wrong.
+    static func points(level: Int, height: Double, missed: Bool) -> Int {
         let full = Double(level) * (10 + 10 * min(1, max(0, height)))
-        return Int((helped ? full / 2 : full).rounded())
+        return Int((missed ? full / 2 : full).rounded())
     }
 }
 
@@ -65,9 +65,8 @@ struct TimesFall {
         var y = 0.0
         /// Seconds this one takes to fall.
         let fall: Double
-        /// It gets a hint halfway down: it isn't one they know yet.
+        /// It isn't one they know yet.
         let isLearning: Bool
-        var showsHint = false
         /// Answered wrong while it fell: already counted as a miss.
         var isMissed = false
         /// When it was theirs to answer: when it appeared, or when the one before it went.
@@ -93,7 +92,7 @@ struct TimesFall {
     private var made = 0
     private var nextAt = 0.6
     private var recent: [TimesFact] = []
-    /// Missed or helped, and the drop number it comes back at.
+    /// Missed, or slow on one they're learning, and the drop number it comes back at.
     private var again: [(fact: TimesFact, at: Int)] = []
     /// Facts that turned out not to be known, this game.
     private var taught: Set<TimesFact> = []
@@ -102,7 +101,6 @@ struct TimesFall {
     static let teachPerGame = 4
     /// How far everything drops for a wrong answer, so guessing doesn't pay.
     static let penalty = 0.07
-    static let hintAt = 0.4
     /// How often one of their worst comes up from outside the level.
     static let worstEvery = 5
 
@@ -125,7 +123,6 @@ struct TimesFall {
         time += dt
         for i in drops.indices {
             drops[i].y += dt / drops[i].fall
-            if drops[i].isLearning, drops[i].y >= Self.hintAt { drops[i].showsHint = true }
         }
         if let landed = lowest, landed.y >= 1 {
             isOver = true
@@ -214,22 +211,21 @@ struct TimesFall {
             // Wrong: everything slips down, and the lowest is the one it was for.
             for i in drops.indices { drops[i].y = max(drops[i].y, min(0.96, drops[i].y + Self.penalty)) }
             let i = drops.firstIndex { $0.id == lowest.id }!
-            drops[i].showsHint = true
             guard !drops[i].isMissed else { return [.wrong(drops[i])] }
             drops[i].isMissed = true
             comeBack(lowest.card.fact)
             return [.counted(lowest.card, right: false, ms: 0), .wrong(drops[i])]
         }
         drops.removeAll { $0.id == hit.id }
-        let won = TimesLevels.points(level: level, height: 1 - hit.y, helped: hit.showsHint)
+        let won = TimesLevels.points(level: level, height: 1 - hit.y, missed: hit.isMissed)
         points += won
         cleared += 1
         var events: [Event] = [.hit(hit, points: won)]
         if !hit.isMissed {
-            // With the hint up it's working it out, however fast that was.
             let ms = Int((time - hit.since) * 1000)
-            events.append(.counted(hit.card, right: true, ms: hit.showsHint ? max(ms, hit.card.quickMs + 1) : ms))
-            if hit.showsHint { comeBack(hit.card.fact) }
+            events.append(.counted(hit.card, right: true, ms: ms))
+            // Working it out isn't knowing it: once more in a bit.
+            if hit.isLearning, ms > hit.card.quickMs { comeBack(hit.card.fact) }
         }
         for i in drops.indices { drops[i].since = time }
         if drops.isEmpty { nextAt = min(nextAt, time + 0.3) }

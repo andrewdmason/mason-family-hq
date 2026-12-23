@@ -166,6 +166,23 @@ final class TimesTests: XCTestCase {
         XCTAssertEqual(store.top, 3)
     }
 
+    /// Games wait for the website, and are on the top 10s meanwhile.
+    func testGamesAreOnTheTopTen() {
+        let store = TimesStore()
+        store.openEmpty()
+        XCTAssertFalse(store.hasUnsent)
+        let now = Date.now
+        _ = store.finish(points: 0, level: 1, at: now)
+        XCTAssertFalse(store.hasUnsent)
+        _ = store.finish(points: 900, level: 4, at: now.addingTimeInterval(-3 * 86_400))
+        for points in 1...12 { _ = store.finish(points: points * 10, level: 1, at: now) }
+        XCTAssertTrue(store.hasUnsent)
+        let board = store.board(at: now)
+        XCTAssertEqual(board.today.map(\.points), Array((3...12).reversed()).map { $0 * 10 })
+        XCTAssertEqual(board.all.count, 10)
+        XCTAssertEqual(board.all.first?.points, 900)
+    }
+
     // MARK: The falling game
 
     /// Plays a game: `thinks` is how long someone takes over a fact, typing and all; nil and they don't know it.
@@ -202,9 +219,9 @@ final class TimesTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(TimesLevels.atOnce(level + 1), TimesLevels.atOnce(level))
             if level < 8 { XCTAssertFalse(TimesLevels.new(level + 1).isEmpty) }
         }
-        XCTAssertEqual(TimesLevels.points(level: 5, height: 1, helped: false), 100)
-        XCTAssertEqual(TimesLevels.points(level: 5, height: 0, helped: false), 50)
-        XCTAssertEqual(TimesLevels.points(level: 5, height: 1, helped: true), 50)
+        XCTAssertEqual(TimesLevels.points(level: 5, height: 1, missed: false), 100)
+        XCTAssertEqual(TimesLevels.points(level: 5, height: 0, missed: false), 50)
+        XCTAssertEqual(TimesLevels.points(level: 5, height: 1, missed: true), 50)
     }
 
     /// Doing nothing loses it, on the first one down.
@@ -224,7 +241,6 @@ final class TimesTests: XCTestCase {
         XCTAssertEqual(game.answer(999).count, 2)
         XCTAssertEqual(game.answer(998).count, 1)
         XCTAssertEqual(game.drops[0].y, before.y + 2 * TimesFall.penalty, accuracy: 0.0001)
-        XCTAssertTrue(game.drops[0].showsHint)
         // Right after that is points, half of them, but not a right answer.
         let events = game.answer(before.card.answer)
         XCTAssertEqual(events.count, 1)
@@ -234,11 +250,11 @@ final class TimesTests: XCTestCase {
 
     /// Quicker gets further and wins more; and nobody plays for ever.
     func testFasterGoesFurther() {
-        func usual(_ seconds: Double, start: Int) -> (level: Int, points: Int, seconds: Double) {
+        func usual(_ seconds: Double, start: Int, stage: Int = 3) -> (level: Int, points: Int, seconds: Double) {
             let games = (UInt64(0)..<21).map { seed in
                 var dice = Dice(seed: seed + 100)
                 var takes: [Int: Double] = [:]
-                return fall(start: start, known: all(stage: 3, ms: Int(seconds * 1000)), seed: seed) { drop in
+                return fall(start: start, known: all(stage: stage, ms: Int(seconds * 1000)), seed: seed) { drop in
                     if takes[drop.id] == nil { takes[drop.id] = seconds * (0.7 + 0.6 * Double(dice.int(0...100)) / 100) }
                     return takes[drop.id]
                 }
@@ -250,6 +266,14 @@ final class TimesTests: XCTestCase {
         XCTAssertLessThan(usual(1.5, start: 1).level, 10)
         // And from 1, somebody fairly quick still gets most of a minute.
         XCTAssertGreaterThanOrEqual(usual(2.2, start: 1).seconds, 45)
+        // A game by somebody fairly quick pays about 35 coins, and somebody really quick gets the gem.
+        XCTAssertTrue((25...45).contains(TimesPay.coins(points: usual(2.2, start: 1).points)))
+        XCTAssertGreaterThanOrEqual(usual(1.6, start: 1).points, TimesPay.gemPoints)
+        XCTAssertLessThan(usual(2.2, start: 1).points, TimesPay.gemPoints)
+        for seconds in [3.0, 2.5, 2.2, 1.6] {
+            let new = usual(seconds, start: 1, stage: 1)
+            print("times fall, all learning: \(seconds)s each: level \(new.level), \(new.points) points, \(TimesPay.coins(points: new.points)) coins, \(Int(new.seconds))s")
+        }
         var last = 0
         for seconds in [4.0, 3.0, 2.2, 1.6, 1.2, 0.9] {
             let one = usual(seconds, start: 1), five = usual(seconds, start: 5)
@@ -355,8 +379,8 @@ final class TimesTests: XCTestCase {
     }
 
     func testPay() {
-        XCTAssertEqual(TimesPay.coins(points: 299), 0)
-        XCTAssertEqual(TimesPay.coins(points: 300), 6)
+        XCTAssertEqual(TimesPay.coins(points: 99), 0)
+        XCTAssertEqual(TimesPay.coins(points: 100), 5)
         XCTAssertEqual(TimesPay.coins(points: 1_000_000), TimesPay.most)
     }
 
@@ -374,15 +398,6 @@ final class TimesTests: XCTestCase {
                 XCTAssertTrue(next.contains { abs(log2($0.hz / part.hz) - 1 / Double(steps)) < 0.0001 }, "step \(step), \(part.hz)")
             }
             XCTAssertEqual(centre(step), centre(0), accuracy: 0.03)
-        }
-    }
-
-    /// A hint never gives the answer away.
-    func testHintsStopShort() {
-        for fact in TimesFact.all {
-            let hint = TimesCard(fact, flipped: false).hint
-            XCTAssertFalse(hint.isEmpty, fact.name)
-            XCTAssertFalse(hint.split { !$0.isNumber }.contains { Int($0) == fact.product }, "\(fact.name): \(hint)")
         }
     }
 }

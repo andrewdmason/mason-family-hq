@@ -704,6 +704,15 @@ enum DemoTimes {
         })
     }
 
+    static func board(_ who: DemoFamily.Kid) -> TimesBoard {
+        let now = Int(Date.now.timeIntervalSince1970 * 1000), day = 86_400_000
+        func game(_ n: Int, _ kid: DemoFamily.Kid, _ points: Int, _ ago: Int) -> TimesTopGame {
+            TimesTopGame(id: UUID(uuidString: "00000000-0000-0000-0001-00000000000\(n)")!, name: kid.name, me: kid.id == who.id, points: points, at: now - ago)
+        }
+        let today = [game(1, DemoFamily.sebastian, 1_140, 2_000), game(2, DemoFamily.oscar, 620, 1_000)]
+        return TimesBoard(today: today, all: [game(3, DemoFamily.sebastian, 1_720, 2 * day), game(4, DemoFamily.oscar, 1_310, day)] + today)
+    }
+
     /// What a day asks for, as the website works it out (timesGoal in src/lib/tuttles/times.ts).
     static func goal(_ level: VocabLevel, _ known: [String: TimesKnown]) -> Int {
         let all = TimesFact.all.count, left = all - TimesRules.count(known)

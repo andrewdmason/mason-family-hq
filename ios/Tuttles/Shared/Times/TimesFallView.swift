@@ -19,7 +19,7 @@ struct TimesFallView: View {
     @State private var shakes = 0
     @State private var streak = 0
     @State private var missed: [TimesFact] = []
-    /// How long each answer took, of those got without a hint.
+    /// How long each answer took, of those got without a wrong one first.
     @State private var speeds: [Int] = []
     @State private var started = false
     /// One's landed: a moment to see it before the score.
@@ -28,6 +28,7 @@ struct TimesFallView: View {
     private static let plays = CommandLine.arguments.contains("--times-auto")
     private let times = TimesStore.shared
     private let sound = VocabChestSound.shared
+    @Environment(ChatStore.self) private var store
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -50,6 +51,7 @@ struct TimesFallView: View {
         let gem: Bool
         /// The one that landed; nil when they stopped it themselves.
         let landed: TimesCard?
+        let id: UUID
     }
 
     var body: some View {
@@ -307,7 +309,10 @@ struct TimesFallView: View {
         guard over == nil else { return }
         times.touch()
         let before = times.best
-        let isBest = times.finish(points: game.points, level: game.level)
+        let id = UUID()
+        let isBest = times.finish(id, points: game.points, level: game.level)
+        // Now, so the top 10 has everybody's latest.
+        Task { await times.send(store) }
         let coins = TimesPay.coins(points: game.points)
         HouseStore.shared.add(coins: coins, from: "times")
         let gem = game.points >= TimesPay.gemPoints
@@ -316,7 +321,7 @@ struct TimesFallView: View {
         if isBest, before > 0 {
             Task { try? await Task.sleep(for: .seconds(0.5)); sound.play(.fanfare, volume: 0.8) }
         }
-        over = Over(points: game.points, level: game.level, cleared: game.cleared, isBest: isBest, bestBefore: before, coins: coins, gem: gem, landed: landed)
+        over = Over(points: game.points, level: game.level, cleared: game.cleared, isBest: isBest, bestBefore: before, coins: coins, gem: gem, landed: landed, id: id)
     }
 }
 
@@ -334,13 +339,8 @@ private struct TimesBlock: View {
     var body: some View {
         let card = drop.card
         let factor = card.form == .factor
-        VStack(spacing: 0) {
-            Text(solved ? card.solved : factor ? "\(card.left) × ? = \(card.fact.product)" : "\(card.left) × \(card.right)")
-                .font(.system(size: factor || solved ? 21 : 27, weight: .heavy, design: .rounded)).monospacedDigit()
-            if drop.showsHint, !solved {
-                Text(card.hint).font(.system(size: 14, weight: .semibold, design: .rounded)).monospacedDigit()
-            }
-        }
+        Text(solved ? card.solved : factor ? "\(card.left) × ? = \(card.fact.product)" : "\(card.left) × \(card.right)")
+            .font(.system(size: factor || solved ? 21 : 27, weight: .heavy, design: .rounded)).monospacedDigit()
         .foregroundStyle(.white)
         .fixedSize()
         .padding(.horizontal, 14)
@@ -355,7 +355,7 @@ private struct TimesBlock: View {
             if drop.y > 0.7 { RoundedRectangle(cornerRadius: 14).strokeBorder(.yellow, lineWidth: 3) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(card.spoken + (drop.showsHint ? ". \(card.hint)" : ""))
+        .accessibilityLabel(card.spoken)
     }
 }
 
@@ -395,6 +395,7 @@ private struct TimesFallOver: View {
                         stat((Double(speeds.reduce(0, +)) / Double(speeds.count) / 1000).formatted(.number.precision(.fractionLength(1))) + "s", "each, on average")
                     }
                 }
+                topTen
                 if let landed = over.landed {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("The one that got you").font(.headline).foregroundStyle(.secondary)
@@ -426,6 +427,16 @@ private struct TimesFallOver: View {
                 Button("Done", action: close).font(.headline).padding(.bottom, 10)
             }
         }
+    }
+
+    private var topTen: some View {
+        func rows(_ games: [TimesTopGame]) -> [TopTen.Row] {
+            games.map { .init(id: $0.id, name: $0.name, me: $0.me, score: $0.points, at: Date(timeIntervalSince1970: Double($0.at) / 1000)) }
+        }
+        let board = TimesStore.shared.board()
+        return TopTen(today: rows(board.today), all: rows(board.all), just: over.id)
+            .padding(14)
+            .vocabGlass(radius: 22)
     }
 
     @ViewBuilder private var won: some View {

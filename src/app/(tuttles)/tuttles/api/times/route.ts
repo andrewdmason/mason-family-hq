@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { timeElsewhere } from "@/lib/tuttles/formulas";
+import { firstName } from "@/lib/tuttles/math";
 import { TIMES_START, mergeFacts, parseFacts, parseTimes, rightElsewhere, timesDay, timesGoal } from "@/lib/tuttles/times";
+import { keepGames, loadTopGames } from "@/lib/tuttles/times-db";
 import { jsonBody, NO_STORE, vocabCaller } from "@/lib/tuttles/vocab";
 import { wordsToday } from "@/lib/words/day";
 import { addDays } from "@/lib/words/schedule";
@@ -14,14 +16,15 @@ export const runtime = "nodejs";
  * (supabase/migrations/00251_tuttles_times_tables.sql).
  *
  *   POST   Authorization: Bearer …   (X-Tuttles-Kid: a parent's device used as a kid)
- *     { device, days: [{ day, ms, answered, correct }], facts: { "7x8": { stage, … } }, best, top }
- *   → { elsewhere: { "2026-12-23": ms, … }, right: { "2026-12-23": 12, … }, facts, best, top }
+ *     { device, days: [{ day, ms, answered, correct }], facts: { "7x8": { stage, … } }, best, top, games: [{ id, at, points, level }] }
+ *   → { elsewhere: { "2026-12-23": ms, … }, right: { "2026-12-23": 12, … }, facts, best, top, name, board: { today: [{ id, name, me, points, at }], all: [...] } }
  *
  * Days are that device's running totals and facts are merged by which was
  * answered last, so sending again is harmless. What comes back is everything
  * their devices know between them: `elsewhere` is the time on the others, and
  * `right` the right answers. The first word of a day settles what that day
- * asks for (timesGoal), by the facts as they were before it.
+ * asks for (timesGoal), by the facts as they were before it. `games` are the
+ * falling games since it last got through, and `board` the top 10s.
  */
 export async function POST(request: Request) {
   const caller = await vocabCaller(request);
@@ -65,5 +68,7 @@ export async function POST(request: Request) {
     .eq("user_id", caller.userId)
     .gte("day", addDays(wordsToday(), -7));
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ elsewhere: timeElsewhere(data ?? [], input.device), right: rightElsewhere(data ?? [], input.device), facts, best, top }, NO_STORE);
+  await keepGames(admin, caller.userId, input.games);
+  const board = await loadTopGames(admin, caller.userId, caller.name);
+  return NextResponse.json({ elsewhere: timeElsewhere(data ?? [], input.device), right: rightElsewhere(data ?? [], input.device), facts, best, top, name: firstName(caller.name), board }, NO_STORE);
 }
