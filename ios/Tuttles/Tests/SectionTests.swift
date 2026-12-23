@@ -1,0 +1,120 @@
+import XCTest
+@testable import Tuttles
+
+/// Practice test sections (Tuttles/Shared/Sections): the clock, the marking, and what's kept.
+@MainActor
+final class SectionTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_798_000_000)
+
+    func testTheClockGoesToTheOpenQuestionAndWaitsWhileAway() {
+        let attempt = SectionAttempt(DemoSections.section(.verbal, .lower))
+        attempt.run(at: start)
+        attempt.go(to: 1, at: start + 10)
+        attempt.stop(at: start + 15)
+        XCTAssertEqual(attempt.spentMs(at: start + 500), 15_000)
+        attempt.run(at: start + 600)
+        XCTAssertEqual(attempt.spentMs(at: start + 605), 20_000)
+        let result = attempt.finish(at: start + 605)
+        XCTAssertEqual(Array(result.questionMs.prefix(2)), [10_000, 10_000])
+    }
+
+    func testAnAnswerAfterTimeIsRightButNotInTime() {
+        let section = DemoSections.section(.verbal, .lower)
+        let attempt = SectionAttempt(section)
+        attempt.run(at: start)
+        attempt.pick(section.questions[0].answer, at: start + 5)
+        attempt.go(to: 1, at: start + 6)
+        let after = start + Double(section.minutes * 60) + 1
+        XCTAssertTrue(attempt.isOver(at: after))
+        attempt.pick(section.questions[1].answer, at: after)
+        let result = attempt.finish(at: after)
+        XCTAssertEqual([result.correct, result.inTime, result.total], [2, 1, 5])
+        XCTAssertEqual(result.late, [1])
+        // What's blank is a miss, and none of them has been tried again.
+        XCTAssertEqual(result.misses(in: section), [2, 3, 4])
+        XCTAssertEqual(result.toTryAgain(in: section), [2, 3, 4])
+    }
+
+    func testPickingAgainPutsItDownAndCrossingOffTakesThePickAway() {
+        let attempt = SectionAttempt(DemoSections.section(.math, .middle))
+        attempt.pick(2)
+        attempt.pick(2)
+        XCTAssertNil(attempt.picked)
+        attempt.pick(1)
+        attempt.toggleCross(1)
+        XCTAssertNil(attempt.picked)
+        XCTAssertEqual(attempt.crossed, [1])
+        attempt.pick(1)
+        XCTAssertEqual(attempt.crossed, [])
+    }
+
+    func testAnAttemptComesBackAsItWas() throws {
+        let section = DemoSections.section(.reading, .lower)
+        let attempt = SectionAttempt(section)
+        attempt.run(at: start)
+        attempt.pick(3, at: start + 4)
+        attempt.highlight(0..<6)
+        attempt.toggleFlag()
+        attempt.go(to: 7, at: start + 9)
+        attempt.stop(at: start + 12)
+        let kept = try JSONDecoder().decode(SectionAttempt.Saved.self, from: JSONEncoder().encode(attempt.saved))
+        let back = SectionAttempt(section, saved: kept)
+        XCTAssertEqual(back.current, 7)
+        XCTAssertEqual(back.saved.picked[0], 3)
+        XCTAssertEqual(back.saved.flagged, [0])
+        XCTAssertFalse(back.saved.marks[0].isEmpty)
+        XCTAssertEqual(back.spentMs(), 12_000)
+    }
+
+    func testTheNextOneIsTheFirstWithQuestionsAndLeavesTheOrderOnceTaken() {
+        let store = SectionStore()
+        store.open(DemoSections.payload(.lower))
+        let next = store.next!
+        XCTAssertEqual(next.kind, .verbal)
+        store.record(DemoSections.result(next, daysAgo: 0, tried: false))
+        XCTAssertNotEqual(store.next?.id, next.id)
+        XCTAssertEqual(store.done(on: MathStore.day()).map(\.section), [next.id])
+        // Reading's passages are kept back for the section to come.
+        XCTAssertEqual(store.passages, Set(ReadingBank.passages(.lower).prefix(2).map(\.id)))
+        // The website not having heard yet doesn't bring it back.
+        store.take(DemoSections.payload(.lower))
+        XCTAssertNotEqual(store.next?.id, next.id)
+    }
+
+    func testOnlyTheFirstSecondTryCountsAndNeitherDevicesIsLost() {
+        let store = SectionStore()
+        let payload = DemoSections.payload(.lower)
+        store.open(payload)
+        let result = store.results[0], section = store.section(result.section)!
+        let misses = result.misses(in: section)
+        store.retry(section.id, question: misses[0], choice: 2)
+        store.retry(section.id, question: misses[0], choice: 1)
+        XCTAssertEqual(store.result(section.id)?.retried[misses[0]], 2)
+        var other = payload.results[0]
+        other.retried[misses[1]] = 0
+        store.take(.init(level: .lower, plan: payload.plan, sections: payload.sections, results: [other]))
+        XCTAssertEqual(store.result(section.id)?.retried[misses[0]], 2)
+        XCTAssertEqual(store.result(section.id)?.retried[misses[1]], 0)
+    }
+
+    func testTheWebsitesAnswerIsRead() throws {
+        let json = """
+        {"level":"lower","plan":[{"kind":"verbal","section":null},{"kind":"math","section":"m1"}],
+         "sections":[{"id":"m1","level":"lower","kind":"math","minutes":30,"title":"Set 1","source":"S","passages":[],
+           "questions":[{"id":"q1","skill":"Fractions","stem":"$1+1$","choices":[{"text":"2"},{"text":"3","why":"No."},{"text":"4","why":"No."},{"text":"5","why":"No."}],"answer":0,"why":"It is."}]}],
+         "results":[{"section":"v1","level":"lower","kind":"verbal","picked":[1],"retried":[-1],"questionMs":[900],"late":[],"correct":0,"inTime":0,"total":1,"ms":900,"at":"2026-12-24T20:00:00Z","reviewed":[0]}]}
+        """
+        let store = SectionStore()
+        store.open(try SectionStore.decoder.decode(SectionStore.Payload.self, from: Data(json.utf8)))
+        XCTAssertEqual(store.next?.id, "m1")
+        XCTAssertEqual(store.results.first?.reviewed, [0])
+    }
+
+    func testHowAMissHappenedSaysWhatToDo() {
+        let section = DemoSections.section(.math, .lower)
+        let result = DemoSections.result(section, daysAgo: 0)
+        let labels = Set(result.misses(in: section).map { SectionMiss(section, result, $0).label })
+        XCTAssertTrue(labels.contains("Got it second time"))
+        XCTAssertTrue(labels.contains("Missed twice") || labels.contains("Blank, then missed"))
+    }
+}

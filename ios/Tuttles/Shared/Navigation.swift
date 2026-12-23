@@ -90,6 +90,10 @@ enum Route: Hashable {
     case formulas
     /// The times tables, taught a few facts at a time (Shared/Times), for a kid.
     case times
+    /// Practice test sections, one a day (Shared/Sections), for a kid; and for a parent, the kids' to go over with them.
+    case sections
+    case sectionReview
+    case sectionResult(kid: String, section: String)
     /// ISEE math practice as an endless runner (Shared/Math), for a kid.
     /// iPhone only.
     case math
@@ -108,6 +112,7 @@ enum Route: Hashable {
     case myReading
     case myFormulas
     case myTimes
+    case mySections
     case myMath
     case myHouse
 
@@ -115,7 +120,7 @@ enum Route: Hashable {
     /// the house from Math) is theirs too: it goes by what's at the bottom.
     var isMine: Bool {
         switch self {
-        case .myVocab, .myReading, .myFormulas, .myTimes, .myMath, .myHouse: true
+        case .myVocab, .myReading, .myFormulas, .myTimes, .mySections, .myMath, .myHouse: true
         default: false
         }
     }

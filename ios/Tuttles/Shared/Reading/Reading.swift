@@ -615,10 +615,16 @@ final class ReadingStore {
         return run
     }
 
+    /// Passages that belong to a practice test section (SectionStore): not given out here, or they'd be read before it's taken.
+    private var keptBack: Set<String> { !bankOnly && owner != nil && SectionStore.shared.owner == owner ? SectionStore.shared.passages : [] }
+
+    /// Not done, and not kept back.
+    func isToDo(_ passage: ReadingPassage) -> Bool { saved.results[passage.id] == nil && !keptBack.contains(passage.id) }
+
     /// The first passage of the level not done yet, and which one it is (from 1).
     func next(_ level: VocabLevel) -> (passage: ReadingPassage, number: Int)? {
         let all = passages(level)
-        guard let index = all.firstIndex(where: { saved.results[$0.id] == nil }) else { return nil }
+        guard let index = all.firstIndex(where: isToDo) else { return nil }
         return (all[index], index + 1)
     }
 

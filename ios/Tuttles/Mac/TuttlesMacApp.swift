@@ -121,6 +121,8 @@ struct MacShell: View {
         if CommandLine.arguments.contains("--reading") { return (mine ? .myReading : .reading, []) }
         if CommandLine.arguments.contains("--formulas") { return (mine ? .myFormulas : .formulas, []) }
         if CommandLine.arguments.contains("--times") { return (mine ? .myTimes : .times, []) }
+        if CommandLine.arguments.contains("--sections") { return (mine ? .mySections : .sections, []) }
+        if CommandLine.arguments.contains("--section-review") { return (.sectionReview, []) }
         if CommandLine.arguments.contains("--math") { return (mine ? .myMath : .math, []) }
         if CommandLine.arguments.contains("--house") { return (mine ? .myHouse : .house, []) }
         return (.chat(UUID(), isNew: true), [])
@@ -151,7 +153,7 @@ struct MacShell: View {
             open(store.asParent ? .dashboard : .chat(UUID(), isNew: true))
         }
         .onAppear {
-            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myFormulas, .myTimes, .myMath, .myHouse].contains(root) {
+            if store.asParent, ![Route.dashboard, .week, .sectionReview, .mySections, .myVocab, .myReading, .myFormulas, .myTimes, .myMath, .myHouse].contains(root) {
                 // For a parent the kids' Vocab and Math are on the dashboard, and their houses a page off it (`--house`).
                 path = root == .house ? [.house] : []
                 root = .dashboard
@@ -200,6 +202,12 @@ struct MacShell: View {
             FormulasHomeView()
         case .times, .myTimes:
             TimesHomeView()
+        case .sections, .mySections:
+            SectionsHomeView()
+        case .sectionReview:
+            ParentSectionsView().macPage()
+        case .sectionResult(let kid, let section):
+            ParentSectionView(kid: kid, id: section)
         case .math, .myMath:
             MathHomeView()
         case .house, .myHouse:

@@ -13,7 +13,7 @@ struct MacSidebar: View {
 
     /// A row that can be the one open.
     private enum Item: Hashable {
-        case dashboard, week, classes, study, vocab, reading, formulas, times, math, house, myVocab, myReading, myFormulas, myTimes, myMath, myHouse
+        case dashboard, week, classes, study, sections, sectionReview, mySections, vocab, reading, formulas, times, math, house, myVocab, myReading, myFormulas, myTimes, myMath, myHouse
         case thread(UUID)
     }
 
@@ -24,6 +24,9 @@ struct MacSidebar: View {
             case .week: .week
             case .classes, .classPage: .classes
             case .study, .studySet: .study
+            case .sections: .sections
+            case .sectionReview, .sectionResult: .sectionReview
+            case .mySections: .mySections
             case .vocab, .vocabList, .vocabProgress: .vocab
             case .myVocab: .myVocab
             case .reading: .reading
@@ -45,6 +48,9 @@ struct MacSidebar: View {
             case .week: open(.week)
             case .classes: open(.classes)
             case .study: open(.study)
+            case .sections: open(.sections)
+            case .sectionReview: open(.sectionReview)
+            case .mySections: open(.mySections)
             case .vocab: open(.vocab)
             case .myVocab: open(.myVocab)
             case .reading: open(.reading)
@@ -68,10 +74,12 @@ struct MacSidebar: View {
             Section {
                 if store.asParent {
                     place("Dashboard", "chart.bar.xaxis").tag(Item.dashboard)
+                    place("Practice Tests", "pencil.and.list.clipboard").tag(Item.sectionReview)
                     place("This week", "calendar").tag(Item.week)
                 } else {
                     place("Classes", "books.vertical").tag(Item.classes)
                     place("Study", "checklist").tag(Item.study)
+                    place("Practice Tests", "pencil.and.list.clipboard").tag(Item.sections)
                     place("Vocab", "character.book.closed").tag(Item.vocab)
                     place("Reading", "text.book.closed").tag(Item.reading)
                     place("Formulas", "function").tag(Item.formulas)
@@ -83,6 +91,7 @@ struct MacSidebar: View {
             if store.asParent {
                 // A parent's own practice, apart from the kids'.
                 Section("Yours") {
+                    place("Practice Tests", "pencil.and.list.clipboard").tag(Item.mySections)
                     place("Vocab", "character.book.closed").tag(Item.myVocab)
                     place("Reading", "text.book.closed").tag(Item.myReading)
                     place("Formulas", "function").tag(Item.myFormulas)

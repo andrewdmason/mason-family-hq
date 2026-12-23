@@ -105,6 +105,9 @@ extension ChatStore {
             practice.open(for: ownerID)
             if practice.hasUnsent { await practice.send(self) }
         }
+        // And a practice test section taken with no connection.
+        SectionStore.shared.open(for: ownerID)
+        if SectionStore.shared.hasUnsent { await SectionStore.shared.sync(self) }
     }
 
     #if os(iOS)

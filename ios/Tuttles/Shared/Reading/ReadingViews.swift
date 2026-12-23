@@ -103,6 +103,8 @@ struct ReadingHomeView: View {
         }
         if let owner = store.ownerID {
             reading.open(for: owner)
+            // Which passages the practice tests are keeping back.
+            SectionStore.shared.open(for: owner)
             // Any done here before they were sent, or while there was no connection.
             Task { await reading.upload(store) }
             // And any done on their other device. The first time here that's
@@ -146,7 +148,7 @@ struct ReadingHomeView: View {
         let today = MathStore.day()
         let todays = reading.done(on: today)
         let history = reading.history(level)
-        let left = passages.filter { reading.result(for: $0.id) == nil }.count
+        let left = passages.filter(reading.isToDo).count
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {

@@ -44,10 +44,12 @@ struct SideMenu: View {
                 if store.asParent {
                     // The kids: how they're doing is all on the dashboard, their Vocab, Math and houses included.
                     place("Dashboard", systemImage: "chart.bar.xaxis", .dashboard)
+                    place("Practice Tests", systemImage: "pencil.and.list.clipboard", .sectionReview)
                     place("This week", systemImage: "calendar", .week)
                 } else {
                     place("Classes", systemImage: "books.vertical", .classes)
                     place("Study", systemImage: "checklist", .study)
+                    place("Practice Tests", systemImage: "pencil.and.list.clipboard", .sections)
                     place("Vocab", systemImage: "character.book.closed", .vocab)
                     place("Reading", systemImage: "text.book.closed", .reading)
                     place("Formulas", systemImage: "function", .formulas)
@@ -59,6 +61,7 @@ struct SideMenu: View {
             if store.asParent {
                 // A parent's own practice, played as themselves, apart from the kids'.
                 Section {
+                    place("Practice Tests", systemImage: "pencil.and.list.clipboard", .mySections)
                     place("Vocab", systemImage: "character.book.closed", .myVocab)
                     place("Reading", systemImage: "text.book.closed", .myReading)
                     place("Formulas", systemImage: "function", .myFormulas)

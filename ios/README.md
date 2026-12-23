@@ -278,6 +278,35 @@ at the top counting up from nothing.
   `--render-reading=<file.png>` draws a passage to a picture without opening a
   window (`Mac/DebugRender.swift`).
 
+### Practice Tests
+
+`Tuttles/Shared/Sections`: one ISEE section a day for each kid up to the test
+(2027-01-11), taken against its real clock and then gone over.
+
+- The website keeps the order, the questions and the results
+  (`/tuttles/api/sections`, `src/lib/tuttles/sections.ts`): Verbal,
+  Quantitative, Reading, Mathematics, over and over for 18 days. The order is
+  worked out from what's been taken, so a missed day moves everything along
+  rather than skipping one.
+- Reading sections are whole tests of the passages already loaded for Reading,
+  the last ones first; Reading's own practice leaves those alone
+  (`SectionStore.passages`). The other three come from `tuttles_sections`
+  (`scripts/sections/upload-sections.mts`), then from sections written for
+  Tuttles (`src/lib/tuttles/sections-content`, made by
+  `scripts/sections/build-original.mts`), which say they aren't a published
+  test. Nothing from a published book is ever committed.
+- The clock stops when the app's left, and a section can be picked up where it
+  was (`SectionAttempt.Saved`). When time's up it can be marked, or finished
+  for practice: the score then says how many were right in the time.
+- Afterwards each miss is tried again with no clock before it's explained.
+- A parent's Practice Tests (`SectionParentViews.swift`) goes through the same
+  misses with the kid: how each was missed, something to ask, the answer only
+  when it's asked for, and a tick once they've gone over it.
+- `--demo --sections` opens it (`--sections-start [math|reading|…]`,
+  `--sections-review`), and `--demo --section-review` the parents'. On the Mac
+  `--render-sections=<folder>` draws every screen with no window opening.
+- `npm run verify:tuttles-sections` checks the order and every question.
+
 ### Formulas
 
 `Tuttles/Shared/Formulas`: the math formulas the ISEE expects them to know by
