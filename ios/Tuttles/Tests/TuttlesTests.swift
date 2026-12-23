@@ -424,7 +424,7 @@ final class ParentDashboardTests: XCTestCase {
     func testDecodesReadingDays() throws {
         let json = """
         [{"day":"2026-11-30","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":0,"mathCorrect":0,"mastered":0,
-          "readingDone":2,"readingAnswered":12,"readingCorrect":10,"readingMs":540000,"formulasMs":310000,"formulasAnswered":20,"formulasCorrect":17},
+          "readingDone":2,"readingAnswered":12,"readingCorrect":10,"readingMs":540000,"formulasMs":310000,"formulasAnswered":20,"formulasCorrect":17,"timesMs":240000,"timesAnswered":50,"timesCorrect":41},
          {"day":"2026-11-29","vocabMs":0,"vocabAnswered":0,"vocabCorrect":0,"vocabDone":false,"mathAnswered":0,"mathCorrect":0,"mastered":0}]
         """
         let days = try JSONDecoder().decode([DashboardPayload.Day].self, from: Data(json.utf8))
@@ -435,6 +435,8 @@ final class ParentDashboardTests: XCTestCase {
         XCTAssertEqual(days.map(DashboardSubject.formulas.ms), [310_000, nil])
         XCTAssertEqual(days.map(\.formulasDone), [true, false])
         XCTAssertEqual(days.first?.formulasCorrect, 17)
+        XCTAssertEqual(days.map(DashboardSubject.times.ms), [240_000, nil])
+        XCTAssertEqual(days.first?.timesDone, false)
     }
 
     /// Minutes as the top chart writes them: whole, rounded down, and never "0" for a day that was started.
@@ -455,7 +457,7 @@ final class ParentDashboardTests: XCTestCase {
     }
 
     /// The demo's made-up four weeks hold together.
-    func testDemoHasFourWeeks() {
+    @MainActor func testDemoHasFourWeeks() {
         let payload = DemoDashboard.payload
         XCTAssertEqual(payload.kids.count, 2)
         XCTAssertTrue(payload.kids.allSatisfy { $0.days.count == 28 && $0.weeks.count == 4 })

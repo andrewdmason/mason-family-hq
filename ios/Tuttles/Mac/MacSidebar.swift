@@ -13,7 +13,7 @@ struct MacSidebar: View {
 
     /// A row that can be the one open.
     private enum Item: Hashable {
-        case dashboard, week, classes, study, vocab, reading, formulas, math, house, myVocab, myReading, myFormulas, myMath, myHouse
+        case dashboard, week, classes, study, vocab, reading, formulas, times, math, house, myVocab, myReading, myFormulas, myTimes, myMath, myHouse
         case thread(UUID)
     }
 
@@ -30,6 +30,8 @@ struct MacSidebar: View {
             case .myReading: .myReading
             case .formulas: .formulas
             case .myFormulas: .myFormulas
+            case .times: .times
+            case .myTimes: .myTimes
             case .math: .math
             case .house: .house
             case .myMath: .myMath
@@ -49,6 +51,8 @@ struct MacSidebar: View {
             case .myReading: open(.myReading)
             case .formulas: open(.formulas)
             case .myFormulas: open(.myFormulas)
+            case .times: open(.times)
+            case .myTimes: open(.myTimes)
             case .math: open(.math)
             case .house: open(.house)
             case .myMath: open(.myMath)
@@ -71,6 +75,7 @@ struct MacSidebar: View {
                     place("Vocab", "character.book.closed").tag(Item.vocab)
                     place("Reading", "text.book.closed").tag(Item.reading)
                     place("Formulas", "function").tag(Item.formulas)
+                    place("Times Tables", "multiply.square").tag(Item.times)
                     place("Math", "figure.run").tag(Item.math)
                     place("Tuttle Town", "house").tag(Item.house)
                 }
@@ -81,6 +86,7 @@ struct MacSidebar: View {
                     place("Vocab", "character.book.closed").tag(Item.myVocab)
                     place("Reading", "text.book.closed").tag(Item.myReading)
                     place("Formulas", "function").tag(Item.myFormulas)
+                    place("Times Tables", "multiply.square").tag(Item.myTimes)
                     place("Math", "figure.run").tag(Item.myMath)
                     place("Tuttle Town", "house").tag(Item.myHouse)
                 }

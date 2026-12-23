@@ -120,6 +120,7 @@ struct MacShell: View {
         if CommandLine.arguments.contains("--vocab") { return (mine ? .myVocab : .vocab, []) }
         if CommandLine.arguments.contains("--reading") { return (mine ? .myReading : .reading, []) }
         if CommandLine.arguments.contains("--formulas") { return (mine ? .myFormulas : .formulas, []) }
+        if CommandLine.arguments.contains("--times") { return (mine ? .myTimes : .times, []) }
         if CommandLine.arguments.contains("--math") { return (mine ? .myMath : .math, []) }
         if CommandLine.arguments.contains("--house") { return (mine ? .myHouse : .house, []) }
         return (.chat(UUID(), isNew: true), [])
@@ -150,7 +151,7 @@ struct MacShell: View {
             open(store.asParent ? .dashboard : .chat(UUID(), isNew: true))
         }
         .onAppear {
-            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myFormulas, .myMath, .myHouse].contains(root) {
+            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myFormulas, .myTimes, .myMath, .myHouse].contains(root) {
                 // For a parent the kids' Vocab and Math are on the dashboard, and their houses a page off it (`--house`).
                 path = root == .house ? [.house] : []
                 root = .dashboard
@@ -164,7 +165,7 @@ struct MacShell: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await store.refreshAll() }
-                Task { await store.formulasSendWaiting() }
+                Task { await store.practiceSendWaiting() }
             }
         }
     }
@@ -197,6 +198,8 @@ struct MacShell: View {
             ReadingHomeView()
         case .formulas, .myFormulas:
             FormulasHomeView()
+        case .times, .myTimes:
+            TimesHomeView()
         case .math, .myMath:
             MathHomeView()
         case .house, .myHouse:

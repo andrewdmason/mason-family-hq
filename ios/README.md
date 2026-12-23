@@ -306,6 +306,30 @@ heart, for five minutes a day. On the iPhone and the Mac.
   `--formulas-start` straight into a quiz (with `--formulas-met`, on using the
   formulas), and `--formulas-sheet` on the sheet.
 
+### Times Tables
+
+`Tuttles/Shared/Times`: teaches the times tables, 2 to 12, a few facts at a
+time (made for Oscar, 2026-12-23). 7 × 8 and 8 × 7 are one fact: 66 in all.
+
+- **A round** (`TimesRound`) is 20 typed answers. A new fact is tried cold, so
+  the ones he has go by quickly; one he doesn't is taught, with a way to work
+  it out (`TimesFact.trick`) and dots, and he types the answer himself. It
+  comes back two questions on and again later. After three taught, no more
+  new ones that round.
+- **Known** (`TimesKnown`) is right and under five seconds on different days,
+  going up once a day at most. A miss starts it over. Known facts come back
+  after 3, 6 and 12 days, sometimes as 7 × ? = 56.
+- **The dash** is 60 seconds of facts at least nearly known, against their own
+  best, once there are 12. A slip there brings a fact back but doesn't set it
+  back.
+- Minutes count as Formulas' do (`Shared/DailyPractice.swift`, both of them),
+  five a day. `/tuttles/api/times` keeps the days and the facts, merging a
+  kid's devices by which answered a fact last. It all works offline.
+- On the Parent Dashboard it's there for the Lower Level's kid, and for anyone
+  else once they've done some.
+- `--demo --times` opens on it (`--times-new` with nothing learned),
+  `--times-start` straight into a round, `--times-dash` into the dash.
+
 ### Math (iPhone only)
 
 `Tuttles/Shared/Math`: ISEE math practice as an endless runner in the manner of
