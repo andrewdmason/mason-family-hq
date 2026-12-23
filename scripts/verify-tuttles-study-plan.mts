@@ -54,7 +54,7 @@ const back = (d: string, ms: number, done: boolean) =>
   studyDay("lower", d, { ...none, formulas: { today: day(5), known: {}, days: [{ day: d, ms, answered: 20, done }] } }, noDaysOff).items[1].met;
 assert.deepEqual([back(day(0), 300_000, false), back(day(0), 200_000, false), back(day(2), 400_000, false), back(day(2), 90_000, true)], [true, false, false, true]);
 
-// Times Tables: not asked for on the plan's first day; more for Oscar, less as the facts are known, and gone once they are.
+// Times Tables: asked for from the plan's first day, counting what was answered before it was; more for Oscar, less as the facts are known, and gone once they are.
 const facts = (known: number): TimesFacts =>
   Object.fromEntries(
     Array.from({ length: 11 }, (_, a) => Array.from({ length: 11 - a }, (_, b) => `${a + 2}x${a + b + 2}`))
@@ -63,7 +63,9 @@ const facts = (known: number): TimesFacts =>
   );
 const tables = (level: "lower" | "middle", n: number, known: number, days: StudyDone["times"]["days"] = []) =>
   studyDay(level, day(n), { ...none, times: { facts: facts(known), days } }, noDaysOff).items.find((i) => i.id === "times");
-assert.equal(tables("lower", 0, 0), undefined);
+const first = tables("lower", 0, 0, [{ day: day(0), correct: 30, goal: null }, { day: day(0), correct: 15, goal: null }]);
+assert.deepEqual([first?.goal, first?.amount, first?.met], [40, 45, true]);
+assert.equal(tables("middle", 0, 0)?.met, false);
 assert.deepEqual([0, 20, 33, 50, 62].map((k) => tables("lower", 1, k)?.goal), [40, 30, 20, 10, 10]);
 assert.deepEqual([0, 20, 33, 50, 62].map((k) => tables("middle", 1, k)?.goal), [25, 15, 15, 10, 10]);
 assert.deepEqual([63, 66].map((k) => tables("lower", 1, k)), [undefined, undefined]);

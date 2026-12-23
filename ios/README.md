@@ -453,7 +453,7 @@ time (made for Oscar, 2026-12-23). 7 × 8 and 8 × 7 are one fact: 66 in all.
   Sebastian, two or three minutes at most; fewer as facts are known,
   10 at least, and none once all but three are. It's settled the first time the
   website hears of a day (`tuttles_times_days.goal`), so a day that's done stays
-  done. It's on Today from 2026-12-24.
+  done. It's on Today from 2026-12-23.
 - `/tuttles/api/times` keeps the days and the facts, merging a
   kid's devices by which answered a fact last. It all works offline.
 - It's for both kids, on the Parent Dashboard too.
