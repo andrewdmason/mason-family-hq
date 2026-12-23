@@ -247,8 +247,8 @@ starts there too.
 - The last week and the next are kept on the device, so it opens with no
   connection, and Vocab, Formulas and Reading count from the device's own
   numbers where those are ahead of the website's.
-- The Parent Dashboard opens with the same thing for both kids
-  (`DashboardStudy`).
+- The Parent Dashboard opens with each kid's tasks for the day, done or not
+  (`DashboardStudy`). No more than that: Andrew asked for it plain.
 - The demo is one app (`DemoFamily.swift`): what's done as Oscar or Sebastian
   shows on their Today and the Parent Dashboard until it's closed. Its Vocab
   session is a short one that counts as the whole ten minutes.
@@ -319,8 +319,8 @@ at the top counting up from nothing.
   (`SectionStore.passages`). The other three come from `tuttles_sections`
   (`scripts/sections/upload-sections.mts`), then from sections written for
   Tuttles (`src/lib/tuttles/sections-content`, made by
-  `scripts/sections/build-original.mts`), which say they aren't a published
-  test. Nothing from a published book is ever committed.
+  `scripts/sections/build-original.mts`), which the parents' side says aren't a
+  published test. Nothing from a published book is ever committed.
 - The clock stops when the app's left, and a section can be picked up where it
   was (`SectionAttempt.Saved`). When time's up it can be marked, or finished
   for practice: the score then says how many were right in the time.
@@ -335,6 +335,12 @@ at the top counting up from nothing.
   tapped; on the iPhone it can be pinched, dragged and double-tapped. The clock
   keeps going. `--sections-picture=<file.png>` puts any picture on the first
   maths question, to see how it reads.
+- A section of 20 questions or more gets an estimated stanine, or two when it
+  falls between (`Stanine.swift`), for the kid and the parents. It's from ERB's
+  2021 "What to Expect on the ISEE": raw to scaled scores, and the quartiles of
+  applicants to 6th grade (Lower) and 8th (Middle), 2018–2019. ERB doesn't
+  publish where each stanine starts, so that's read off a normal curve through
+  the quartiles. Only what was right in the time counts.
 - `npm run verify:tuttles-sections` checks the order and every question.
 
 ### Formulas

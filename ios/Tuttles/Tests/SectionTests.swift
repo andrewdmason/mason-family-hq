@@ -118,6 +118,41 @@ final class SectionTests: XCTestCase {
         XCTAssertTrue(labels.contains("Missed twice") || labels.contains("Blank, then missed"))
     }
 
+    /// ERB's own sample report, a fifth-grade applicant's: scaled 832, 821, 855 and 871 came out as stanines 4, 4, 6 and 7.
+    func testTheStaninesOfERBsSampleReport() {
+        func stanine(_ scaled: Double, _ quarter: Double, _ half: Double, _ threeQuarters: Double) -> Double {
+            Stanine.Norm(none: 0, all: 0, quarter: quarter, half: half, threeQuarters: threeQuarters).exact(scaled).rounded()
+        }
+        XCTAssertEqual(stanine(832, 827, 841, 858), 4)
+        XCTAssertEqual(stanine(821, 815, 832, 851), 4)
+        XCTAssertEqual(stanine(855, 829, 846, 862), 6)
+        XCTAssertEqual(stanine(871, 836, 849, 864), 7)
+    }
+
+    func testAnEstimatedStanineIsOneOrTwoAndOnlyForAWholeSection() throws {
+        for level in [VocabLevel.lower, .middle] {
+            for kind in SectionKind.allCases {
+                XCTAssertNil(Stanine(level, kind, right: 5, of: 19))
+                let all = try (0...30).map { try XCTUnwrap(Stanine(level, kind, right: $0, of: 30)) }
+                XCTAssertTrue(all.allSatisfy { (1...9).contains($0.low) && (0...1).contains($0.high - $0.low) })
+                XCTAssertTrue(zip(all, all.dropFirst()).allSatisfy { $0.low <= $1.low && $0.high <= $1.high })
+                XCTAssertEqual(all[0].low, 1)
+                XCTAssertEqual(all[30].high, 9)
+            }
+        }
+        // 24 of 40 is 21 of the 35 that count: scaled 860, a little under the middle eighth-grade applicant's 870.
+        XCTAssertEqual(Stanine(.middle, .verbal, right: 24, of: 40)?.text, "4–5")
+    }
+
+    func testTheStanineIsOnWhatWasRightInTheTime() {
+        let section = DemoSections.section(.quantitative, .middle)
+        XCTAssertEqual(section.questions.count, 37)
+        let result = DemoSections.result(section, daysAgo: 0)
+        XCTAssertEqual(result.stanine, Stanine(.middle, .quantitative, right: result.inTime, of: 37))
+        XCTAssertNotNil(DemoSections.result(DemoSections.section(.quantitative, .lower), daysAgo: 0).stanine)
+        XCTAssertNil(DemoSections.result(DemoSections.section(.verbal, .lower), daysAgo: 0).stanine)
+    }
+
     #if os(iOS)
     /// Four figures in a row open zoomed in, and a double tap fits them all; two by two, they fit from the start.
     func testAWidePictureOpensZoomedIn() {

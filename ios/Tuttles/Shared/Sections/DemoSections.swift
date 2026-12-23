@@ -1,6 +1,7 @@
 import Foundation
 
-/// Sections for the demo and the tests, short ones made from the banks in the app.
+/// Sections for the demo and the tests, short ones made from the banks in the app. Quantitative Reasoning, the
+/// one they've already taken, is as long as the real one, so it has a stanine.
 @MainActor
 enum DemoSections {
     static func section(_ kind: SectionKind, _ level: VocabLevel) -> PracticeSection {
@@ -17,14 +18,15 @@ enum DemoSections {
         case .quantitative, .math: maths(kind == .math ? "ma" : "qr", level)
         }
         return PracticeSection(id: kind == .reading ? "reading:" + passages.map(\.id).joined(separator: "+") : "tuttles-demo-\(kind.rawValue)",
-                               level: level, kind: kind, minutes: kind == .verbal ? 4 : 12, title: "Demo", source: "Written for Tuttles", questions: questions,
+                               level: level, kind: kind, minutes: kind == .verbal ? 4 : kind == .quantitative ? 35 : 12, title: "Demo", source: "Written for Tuttles", questions: questions,
                                passages: kind == .reading ? passages.map { .init(title: $0.title, paragraphs: $0.paragraphs) } : [])
     }
 
     private static func maths(_ part: String, _ level: VocabLevel) -> [SectionQuestion] {
         let all = MathBank.questions(level).filter { $0.section == part }
-        let some = all.filter { $0.diagram != nil }.prefix(4) + all.filter { $0.diagram == nil && $0.type != "comparison" }.prefix(6)
-        var made = (some + all.filter { $0.type == "comparison" }.prefix(2)).map { q in
+        let long = part == "qr"
+        let some = all.filter { $0.diagram != nil }.prefix(long ? 8 : 4) + all.filter { $0.diagram == nil && $0.type != "comparison" }.prefix(long ? 18 : 6)
+        var made = (some + all.filter { $0.type == "comparison" }.prefix(long ? 11 : 2)).map { q in
             let lesson = MathTeach.lesson(q.id)
             return SectionQuestion(id: q.id, skill: q.type == "comparison" ? "Comparisons" : q.topic.capitalized, stem: q.prompt,
                                    columnA: q.columnA, columnB: q.columnB,

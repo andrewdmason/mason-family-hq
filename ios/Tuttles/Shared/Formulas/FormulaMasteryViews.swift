@@ -103,10 +103,9 @@ struct FormulaTodayCard: View {
             ProgressView(value: Double(today.done), total: Double(max(1, today.total)))
                 .tint(today.isDone ? VocabLook.right : TuttlesLook.accent)
                 .accessibilityHidden(true)
-            Text(today.isDone ? "Today's formulas are done."
-                 : "\(today.left) to go, about \(today.minutesLeft) minute\(today.minutesLeft == 1 ? "" : "s").")
-                .font(.subheadline)
-                .foregroundStyle(today.isDone ? VocabLook.rightText : .secondary)
+            if !today.isDone {
+                Text("About \(today.minutesLeft) minute\(today.minutesLeft == 1 ? "" : "s") left").font(.subheadline).foregroundStyle(.secondary)
+            }
         }
         .padding(20)
         .vocabGlass(radius: 24)
@@ -128,7 +127,7 @@ struct FormulaMasteryCard: View {
                     .foregroundStyle(.secondary)
             }
             FormulaMasteryBar(level: level, known: known)
-            Text("Get one right on the first try on three different days and it's mastered. A miss starts it over. The more you master, the fewer you get each day.")
+            Text("Right first try on three different days is mastered.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -163,12 +162,7 @@ struct DashboardFormulas: View {
             if let progress = kid.formulaProgress, let formulas = kid.formulas {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("\(formulas.mastered) of \(formulas.total) mastered").font(.headline)
-                            Spacer()
-                            Text("Today: \(formulas.today.done) of \(formulas.today.total)")
-                                .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                        }
+                        Text("\(formulas.mastered) of \(formulas.total) mastered").font(.headline)
                         FormulaMasteryBar(level: progress.level, known: progress.known)
                         let stuck = Self.stuck(progress)
                         if !stuck.isEmpty {
@@ -185,7 +179,7 @@ struct DashboardFormulas: View {
                     Text("\(kid.name)'s formulas")
                 } footer: {
                     if kid.id == shown.last?.id {
-                        Text("Mastered is right on the first try on three different days, and a miss starts the count over. The day's formulas are the ones not mastered yet, \(FormulaRules.mostADay) at most, so it gets shorter as they learn them.")
+                        Text("Mastered is right first try on three different days.")
                     }
                 }
             }

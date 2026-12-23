@@ -378,10 +378,14 @@ struct SectionScore: View {
                 Text("\(result.correct)").font(.system(size: 52, weight: .bold, design: .rounded)).monospacedDigit()
                 Text("of \(result.total) right").font(.title3.weight(.semibold))
             }
+            if let stanine = result.stanine {
+                Text("Estimated stanine \(stanine.text)").font(.title3.weight(.semibold)).monospacedDigit()
+                    .accessibilityLabel("Estimated stanine \(stanine.spoken)")
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(time)
                 let blank = result.picked.count { $0 < 0 }
-                if blank > 0 { Text("\(blank) left blank. Nothing is taken off for a wrong answer on the ISEE, so always guess.") }
+                if blank > 0 { Text("\(blank) left blank.") }
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)

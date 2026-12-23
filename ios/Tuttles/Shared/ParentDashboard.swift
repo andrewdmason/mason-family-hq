@@ -353,7 +353,7 @@ private struct DashboardMinutes: View {
         } header: {
             Text("Minutes a day, last 7 days")
         } footer: {
-            Text("The goal is 10 minutes of Vocab\(kids.contains(where: \.doesTimes) ? ", \(TimesRules.dailyMinutes) of Times Tables" : "") and the day's Formulas, which take less time as they're mastered. Reading counts once a passage is finished, 20 minutes at most for each.")
+            Text("The goal is 10 minutes of Vocab\(kids.contains(where: \.doesTimes) ? ", \(TimesRules.dailyMinutes) of Times Tables" : "") and the day's Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
         }
     }
 

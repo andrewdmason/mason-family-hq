@@ -49,7 +49,7 @@ const withSections = (sections: Partial<SectionsDone>, off = noDaysOff as Parame
     .map((d) => d.items.find((i) => i.id === "section"));
 const title = (i: number, items: ReturnType<typeof withSections>) => items[DAYS_BACK + i]?.title;
 let items = withSections({});
-assert.deepEqual([items[DAYS_BACK]?.byHand, items[DAYS_BACK]?.met, items[DAYS_BACK]?.detail], [false, false, "34 questions in 20 minutes, timed like the real test."]);
+assert.deepEqual([items[DAYS_BACK]?.byHand, items[DAYS_BACK]?.met, items[DAYS_BACK]?.detail], [false, false, "34 questions in 20 minutes."]);
 assert.deepEqual([0, 1, 2, 3].map((i) => title(i, items)), ["Reading Comprehension section", "Mathematics Achievement section", "Verbal Reasoning section", undefined], "none asked once they run out");
 assert.deepEqual([title(-1, items), items[DAYS_BACK - 1]?.met], ["Practice test section", false], "a day missed");
 items = withSections({ taken: new Map([[day(3), { kind: "quantitative", correct: 30, total: 38 }], [day(2), { kind: "verbal", correct: 20, total: 34 }]]) });

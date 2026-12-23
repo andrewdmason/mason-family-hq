@@ -99,10 +99,9 @@ struct SectionsHomeView: View {
         }
         .scrollContentBackground(.hidden)
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            if let next {
-                PracticeButton(unfinished != nil ? "Keep going" : done.isEmpty ? "Start the clock" : "Take another section") {
-                    attempt = unfinished ?? SectionAttempt(next)
-                }
+            // Once the day's is done another is only there if they want it, up in the card.
+            if let next, done.isEmpty || unfinished != nil {
+                PracticeButton(unfinished != nil ? "Keep going" : "Start the clock") { attempt = unfinished ?? SectionAttempt(next) }
             }
         }
     }
@@ -112,19 +111,21 @@ struct SectionsHomeView: View {
             if let last = done.first, unfinished == nil {
                 Label("Today's section is done", systemImage: "checkmark.circle.fill").font(.title3.weight(.bold)).foregroundStyle(VocabLook.rightText)
                 Text("\(last.kind.name): \(last.correct) of \(last.total) right.").foregroundStyle(.secondary)
-                if let section = sections.section(last.section), case let left = last.toTryAgain(in: section).count, left > 0 {
-                    Button("Go over \(left) \(left == 1 ? "miss" : "misses")") { opened = last.section }
-                        .buttonStyle(.glass)
+                HStack(spacing: 10) {
+                    if let section = sections.section(last.section), case let left = last.toTryAgain(in: section).count, left > 0 {
+                        Button("Go over \(left) \(left == 1 ? "miss" : "misses")") { opened = last.section }
+                    }
+                    if let next { Button("Take another") { attempt = SectionAttempt(next) } }
                 }
+                .buttonStyle(.glass)
             } else if let next {
                 Text(unfinished == nil ? "Today's section" : "Part way through").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 Label(next.kind.name, systemImage: next.kind.icon).font(.title2.weight(.bold))
                 if let unfinished {
                     Text("\(unfinished.answered) of \(unfinished.count) answered, \(VocabRules.clock(max(0, unfinished.leftMs()))) left on the clock.")
                 } else {
-                    Text("\(next.questions.count) questions in \(next.minutes) minutes. It's timed like the real test, so find somewhere quiet first.")
+                    Text("\(next.questions.count) questions in \(next.minutes) minutes")
                 }
-                Text(next.isOriginal ? "Original practice questions, not from a published test." : next.source).font(.footnote).foregroundStyle(.secondary)
             } else if !sections.asked {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 20)
             } else if sections.plan.isEmpty, !sections.results.isEmpty {
@@ -145,11 +146,11 @@ struct SectionsHomeView: View {
         let rest = doneToday ? sections.plan : sections.plan.filter { $0.section == nil || $0.section != next?.id }
         if !rest.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Coming up, one a day").font(.headline)
+                Text("Coming up").font(.headline)
                 ForEach(Array(rest.enumerated()), id: \.offset) { offset, slot in
                     HStack(spacing: 12) {
                         Image(systemName: slot.kind.icon).foregroundStyle(TuttlesLook.accent).frame(width: 24)
-                        Text(slot.kind.name)
+                        Text(slot.kind.shortName)
                         Spacer(minLength: 8)
                         Text(DashboardDates.date(VocabDay.add(MathStore.day(), offset + 1)).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                             .foregroundStyle(.secondary)
@@ -168,7 +169,8 @@ struct SectionsHomeView: View {
             ForEach(sections.results, id: \.section) { result in
                 let section = sections.section(result.section)
                 Button { opened = result.section } label: {
-                    SectionRow(result: result, note: section.map { section in
+                    SectionRow(result: result, note: section.flatMap { section in
+                        if result.misses(in: section).isEmpty { return nil }
                         let left = result.toTryAgain(in: section).count
                         return left == 0 ? "Misses gone over" : "\(left) to go over"
                     })
@@ -193,15 +195,20 @@ struct SectionRow: View {
         HStack(spacing: 14) {
             Image(systemName: result.kind.icon).font(.title3).foregroundStyle(TuttlesLook.accent).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(result.kind.name).font(.headline)
-                Text([result.at.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()), note].compactMap { $0 }.joined(separator: " · "))
+                Text(result.kind.shortName).font(.headline)
+                Text([result.at.formatted(.dateTime.month(.abbreviated).day()), note].compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 Text("\(result.correct) of \(result.total)").font(.headline).monospacedDigit()
-                Text(VocabRules.clock(result.ms)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                if let stanine = result.stanine {
+                    Text("Est. stanine \(stanine.text)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                        .accessibilityLabel("Estimated stanine \(stanine.spoken)")
+                }
             }
+            .lineLimit(1)
+            .fixedSize()
         }
         .accessibilityElement(children: .combine)
     }
@@ -421,7 +428,8 @@ struct SectionOutcomeView: View {
                 SectionCloseButton { if open == nil { close() } else { open = nil } }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(section.kind.name).font(.headline).lineLimit(1)
-                    Text("\(result.correct) of \(result.total) right").font(.subheadline).foregroundStyle(.secondary)
+                    // (The score's own page says it large.)
+                    if open != nil { Text("\(result.correct) of \(result.total) right").font(.subheadline).foregroundStyle(.secondary) }
                 }
                 Spacer()
             }
@@ -445,18 +453,9 @@ struct SectionOutcomeView: View {
     private func score(_ misses: [Int]) -> some View {
         let left = result.toTryAgain(in: section)
         return ScrollView {
-            VStack(spacing: 16) {
-                SectionScore(section: section, result: result)
-                if !misses.isEmpty {
-                    Text(left.isEmpty ? "You've gone over every miss. Look at any of them again whenever you like."
-                         : "Now the part that raises your score: try each miss again with no clock, then see how it works.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .padding(20)
-            .vocabColumn()
+            SectionScore(section: section, result: result)
+                .padding(20)
+                .vocabColumn()
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if let first = left.first ?? misses.first {

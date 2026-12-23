@@ -2,7 +2,7 @@ import SwiftUI
 
 // Today: what a kid opens Tuttles to. Everything they have to do today for
 // the ISEE, how far they've got with each, and the way into it (Andrew,
-// 2026-12-23). The parents see the same for both kids at the top of the
+// 2026-12-23). The parents see which are done for both kids at the top of the
 // Parent Dashboard (DashboardStudy, below).
 
 struct TodayView: View {
@@ -85,12 +85,6 @@ struct TodayPage: View {
             .padding(.bottom, 4)
             .accessibilityElement(children: .combine)
             ForEach(day.items) { StudyItemCard(item: $0, day: day.day, plain: plain) }
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Last 7 days").font(.headline)
-                StudyWeek(days: plan.days, today: day)
-            }
-            .padding(18)
-            .studyCard(plain: plain)
         }
     }
 
@@ -213,54 +207,14 @@ private struct StudyItemCard: View {
     }
 }
 
-/// The seven days up to today: a check for each one with everything done.
-struct StudyWeek: View {
-    let days: [StudyDay]
-    /// Today, as it stands now.
-    let today: StudyDay
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(days.filter { $0.day <= today.day }.suffix(7).map { $0.day == today.day ? today : $0 }) { day in
-                VStack(spacing: 5) {
-                    Image(systemName: symbol(day))
-                        .font(.title3)
-                        .foregroundStyle(day.isDone ? AnyShapeStyle(VocabLook.right) : day.items.isEmpty ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.secondary))
-                        .frame(height: 24)
-                    Text(DashboardDates.date(day.day).formatted(.dateTime.weekday(.narrow)))
-                        .font(.caption.weight(day.day == today.day ? .bold : .regular))
-                        .foregroundStyle(day.day == today.day ? .primary : .secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(DashboardDates.date(day.day).formatted(.dateTime.weekday(.wide))), \(spoken(day))")
-            }
-        }
-    }
-
-    private func symbol(_ day: StudyDay) -> String {
-        if day.isDone { return "checkmark.circle.fill" }
-        if day.items.isEmpty { return "minus" }
-        return day.isStarted ? "circle.bottomhalf.filled" : "circle"
-    }
-
-    private func spoken(_ day: StudyDay) -> String {
-        if day.off { return "day off" }
-        if day.items.isEmpty { return "nothing to do" }
-        return "\(day.items.count - day.left) of \(day.items.count) done"
-    }
-}
-
-/// The top of the Parent Dashboard: whether each kid has done today's
-/// studying, what's left of it, and the week.
+/// The top of the Parent Dashboard: which of today's tasks each kid has done, and nothing else (Andrew, 2026-12-23).
 struct DashboardStudy: View {
     let payload: DashboardPayload
     @Environment(\.navigate) private var navigate
 
-    private var kids: [(kid: DashboardPayload.Kid, days: [StudyDay], today: StudyDay)] {
+    private var kids: [(kid: DashboardPayload.Kid, today: StudyDay)] {
         payload.kids.compactMap { kid in
-            guard let days = kid.study, let today = days.first(where: { $0.day == payload.today }) else { return nil }
-            return (kid, days, today)
+            kid.study?.first { $0.day == payload.today }.map { (kid, $0) }
         }
     }
 
@@ -269,62 +223,44 @@ struct DashboardStudy: View {
         if !kids.isEmpty {
             Section {
                 #if os(macOS)
-                HStack(alignment: .top, spacing: 28) { ForEach(kids, id: \.kid.id) { card($0.kid, $0.days, $0.today) } }
+                HStack(alignment: .top, spacing: 28) { ForEach(kids, id: \.kid.id) { card($0.kid, $0.today) } }
                     .padding(.vertical, 6)
                 #else
-                ForEach(kids, id: \.kid.id) { card($0.kid, $0.days, $0.today).padding(.vertical, 6) }
+                ForEach(kids, id: \.kid.id) { card($0.kid, $0.today).padding(.vertical, 6) }
                 #endif
             } header: {
                 Text("Today's studying")
-            } footer: {
-                Text("What each kid sees when they open Tuttles. Once a section is done, tap it to go over the misses together.")
             }
         }
     }
 
-    private func card(_ kid: DashboardPayload.Kid, _ days: [StudyDay], _ today: StudyDay) -> some View {
+    private func card(_ kid: DashboardPayload.Kid, _ today: StudyDay) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(kid.name).font(.headline)
-                Spacer()
-                Text(standing(today)).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(today.isDone ? VocabLook.rightText : .secondary)
-            }
+            Text(kid.name).font(.headline)
+            if today.items.isEmpty { Text(today.off ? "Day off" : "Nothing today").font(.subheadline).foregroundStyle(.secondary) }
             ForEach(today.items) { item in
+                // A section that's done opens to go over.
                 if item.kind == "section", item.met, !item.byHand {
-                    Button { navigate.go(.sectionReview) } label: { row(item).contentShape(.rect) }.buttonStyle(.plain)
+                    Button { navigate.go(.sectionReview) } label: { row(item, opens: true).contentShape(.rect) }.buttonStyle(.plain)
                 } else {
                     row(item)
                 }
             }
-            StudyWeek(days: days, today: today)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(_ item: StudyItem) -> some View {
-        let opens = item.kind == "section" && item.met && !item.byHand
-        return HStack(spacing: 10) {
-            StudyMark(item: item, size: 20)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.title)
-                if opens { Text(item.detail).foregroundStyle(.secondary) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
+    private func row(_ item: StudyItem, opens: Bool = false) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: item.met ? "checkmark.circle.fill" : "circle")
+                .font(.title3)
+                .foregroundStyle(item.met ? AnyShapeStyle(VocabLook.right) : AnyShapeStyle(.tertiary))
+                .accessibilityHidden(true)
+            Text(item.title)
             Spacer(minLength: 8)
-            if let progress = item.progress {
-                Text(progress).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
-            }
             if opens { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
         }
-        .font(.subheadline)
         .accessibilityElement(children: .combine)
         .accessibilityValue(item.met ? "Done" : "Not done yet")
-    }
-
-    private func standing(_ day: StudyDay) -> String {
-        if day.off { return "Day off" }
-        if day.items.isEmpty { return "Nothing today" }
-        return day.isDone ? "All done" : "\(day.items.count - day.left) of \(day.items.count) done"
     }
 }

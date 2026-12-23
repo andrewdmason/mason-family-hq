@@ -104,11 +104,7 @@ struct ParentSectionsView: View {
                         }
                     }
                 } header: {
-                    Text("\(kid.name), \(kid.level.name)")
-                } footer: {
-                    if let next = kid.plan.first {
-                        Text("Next: \(next.kind.name)\(next.section == nil ? ", once there are questions for it" : ""). \(kid.plan.count) to go.")
-                    }
+                    Text(kid.name)
                 }
             }
         }
@@ -117,11 +113,11 @@ struct ParentSectionsView: View {
         .refreshable { await sections.load(store) }
     }
 
-    private func note(_ result: SectionResult, _ section: PracticeSection) -> String {
+    private func note(_ result: SectionResult, _ section: PracticeSection) -> String? {
         let misses = result.misses(in: section)
-        guard !misses.isEmpty else { return "Every one right" }
+        guard !misses.isEmpty else { return nil }
         let done = misses.count { result.reviewed.contains($0) }
-        return done == misses.count ? "Gone over together" : "\(misses.count - done) to go over together"
+        return done == misses.count ? "Gone over together" : "\(misses.count - done) to go over"
     }
 }
 
@@ -195,17 +191,8 @@ struct ParentSectionView: View {
             VStack(alignment: .leading, spacing: 16) {
                 SectionScore(section: section, result: result)
                 if !misses.isEmpty {
-                    let again = misses.filter { result.retried[$0] >= 0 }
-                    let got = again.count { result.retried[$0] == section.questions[$0].answer }
                     VStack(alignment: .leading, spacing: 10) {
                         Text("The misses").font(.headline)
-                        if again.count < misses.count { Text("\(who.name) still has \(misses.count - again.count) to try again alone.") }
-                        if !again.isEmpty {
-                            Text("\(got) of \(again.count) came right on a second try without the clock.")
-                            if got > 0 { Text("Those are often rushing or misreading.") }
-                            if got < again.count { Text("Start with the ones missed twice. They need teaching.") }
-                        }
-                        Divider()
                         ForEach(misses, id: \.self) { index in
                             Button { open = index } label: {
                                 HStack(alignment: .firstTextBaseline, spacing: 10) {
