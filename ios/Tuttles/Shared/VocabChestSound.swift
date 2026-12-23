@@ -26,11 +26,14 @@ final class VocabChestSound: @unchecked Sendable {
         case drum, flip, wrong, slam, fanfare
         /// An answer right: one of `coinSteps` pitches, climbing with each.
         case right(Int)
+        /// Times tables' answer right: one of `climbSteps` round a Shepard scale, so it can go up for ever.
+        case climb(Int)
 
         static let coinSteps = 6
+        static let climbSteps = 6
         static var allCases: [Sound] {
             [.land, .rattle, .wind, .burst, .counted, .gem, .drum, .flip, .wrong, .slam, .fanfare]
-                + (0..<coinSteps).map(Sound.coin) + (0..<coinSteps).map(Sound.right)
+                + (0..<coinSteps).map(Sound.coin) + (0..<coinSteps).map(Sound.right) + (0..<climbSteps).map(Sound.climb)
         }
     }
 
@@ -127,6 +130,7 @@ final class VocabChestSound: @unchecked Sendable {
         case .slam: slam()
         case .fanfare: fanfare()
         case .right(let step): right(step: step)
+        case .climb(let step): climb(step: step)
         }
     }
 
@@ -326,6 +330,31 @@ final class VocabChestSound: @unchecked Sendable {
             ring(&out, at: 0.012, hz: hz * 1.5, decay: 0.22, gain: 0.55)
             ring(&out, at: 0.03, hz: hz * 2, decay: 0.3, gain: 0.45)
             ring(&out, at: 0.06, hz: hz * 4, decay: 0.12, gain: 0.25)
+        }, peak: 0.7)
+    }
+
+    /// A Shepard tone's parts (Andrew, 2026-12-23: "so it always sounds like it's able to get higher and
+    /// higher"): the same note in every octave, loud in the middle and fading out at both ends. A step up
+    /// moves them all up a whole tone; after six they're an octave on, the top one has gone silent and a new
+    /// one has crept in underneath, and it's the first step again without anyone hearing it come round.
+    static func climbParts(step: Int) -> [(hz: Double, gain: Double)] {
+        let up = Double(((step % Sound.climbSteps) + Sound.climbSteps) % Sound.climbSteps) / Double(Sound.climbSteps)
+        // Eight octaves, centred on 1,047 Hz, which a phone's speaker does well.
+        return (0..<8).map { octave in
+            let from = Double(octave) + up - 4
+            return (1046.5 * pow(2, from), exp(-from * from / (2 * 1.15 * 1.15)))
+        }
+    }
+
+    private static func climb(step: Int) -> [Float] {
+        let parts = climbParts(step: step)
+        return make(0.8, { out in
+            for i in out.indices {
+                let t = Double(i) / rate
+                // Every part dies away together: were the high ones quicker, they'd give the step away.
+                let loud = min(1, t / 0.004) * exp(-t / 0.2)
+                out[i] = loud * parts.reduce(0) { $0 + $1.gain * sin(2 * .pi * $1.hz * t) }
+            }
         }, peak: 0.7)
     }
 

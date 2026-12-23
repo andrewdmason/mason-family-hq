@@ -51,6 +51,7 @@ struct SideMenu: View {
                     place("Vocab", systemImage: "character.book.closed", .vocab)
                     place("Reading", systemImage: "text.book.closed", .reading)
                     place("Formulas", systemImage: "function", .formulas)
+                    place("Times Tables", systemImage: "multiply.square", .times)
                     place("Math", systemImage: "figure.run", .math)
                     place("Tuttle Town", systemImage: "house", .house)
                 }
@@ -61,6 +62,7 @@ struct SideMenu: View {
                     place("Vocab", systemImage: "character.book.closed", .myVocab)
                     place("Reading", systemImage: "text.book.closed", .myReading)
                     place("Formulas", systemImage: "function", .myFormulas)
+                    place("Times Tables", systemImage: "multiply.square", .myTimes)
                     place("Math", systemImage: "figure.run", .myMath)
                     place("Tuttle Town", systemImage: "house", .myHouse)
                 } header: {

@@ -49,6 +49,10 @@ const days = dashboardDays({
     { day: "2026-11-26", ms: 130_000, answered: 5, correct: 5 },
     { day: "2026-11-24", ms: 60_000, answered: 2, correct: 1 },
   ],
+  times: [
+    { day: "2026-11-26", ms: 250_000, answered: 40, correct: 31 },
+    { day: "2026-11-26", ms: 60_000, answered: 10, correct: 9 },
+  ],
 });
 assert.equal(days.length, 10);
 assert.equal(days[0].day, "2026-11-17");
@@ -64,6 +68,7 @@ assert.deepEqual([days[8].readingDone, days[8].readingCorrect], [1, 3]);
 assert.deepEqual([t.readingMs, days[8].readingMs, days[0].readingMs], [1_500_000, 240_000, 0]);
 assert.deepEqual([t.formulasMs, t.formulasAnswered, t.formulasCorrect], [330_000, 15, 13]);
 assert.deepEqual([days[7].formulasMs, days[8].formulasMs], [60_000, 0]);
+assert.deepEqual([t.timesMs, t.timesAnswered, t.timesCorrect, days[8].timesMs], [310_000, 50, 40, 0]);
 assert.equal(days[0].mastered, 0);
 assert.equal(days[1].mastered, 1);
 assert.equal(days[7].mastered, 2);
@@ -166,6 +171,38 @@ console.log("tuttles dashboard: ok");
   }
   assert.ok("error" in parseReadingResults({ results: "no" }));
   assert.ok("error" in parseReadingResults([]));
+}
+
+// Times tables: what a device sends, two devices put together, and what the parents see.
+{
+  const { dashboardTimes, isFact, mergeFacts, parseTimes } = await import("../src/lib/tuttles/times");
+  const device = "0b9f8c1e-1111-4222-8333-444455556666";
+  const fact = (stage: number, missed: number, at: number, ms = 2000) => ({ stage, seen: 9, missed, due: "2026-12-24", moved: "2026-12-23", ms, at });
+  assert.deepEqual(["7x8", "2x2", "12x12", "8x7", "1x5", "2x13", "07x8", "7×8"].map(isFact), [true, true, true, false, false, false, false, false]);
+  const parsed = parseTimes({
+    device,
+    days: [{ day: "2026-12-23", ms: 5, answered: 2, correct: 1 }],
+    facts: { "7x8": fact(1, 4, 20), "8x7": fact(1, 1, 1), "3x4": fact(9, 0, 1), "2x2": { stage: 1 } },
+    best: 4200,
+    top: 6,
+  });
+  assert.ok(!("error" in parsed));
+  if (!("error" in parsed)) {
+    assert.deepEqual(Object.keys(parsed.facts), ["7x8"]);
+    assert.deepEqual([parsed.best, parsed.top], [4200, 6]);
+    assert.equal(parsed.days.length, 1);
+    const merged = mergeFacts({ "7x8": fact(3, 2, 10), "2x5": fact(3, 0, 5) }, parsed.facts);
+    assert.deepEqual([merged["7x8"].stage, merged["2x5"].stage], [1, 3], "the one answered last wins");
+    assert.equal(mergeFacts(merged, { "7x8": fact(5, 0, 19) })["7x8"].stage, 1);
+    const seen = dashboardTimes({ facts: { ...merged, "6x7": fact(2, 6, 1, 5200), "9x9": fact(3, 8, 1, 3100), "2x2": fact(3, 0, 1, 0) }, best: 4200, top: 6 })!;
+    assert.deepEqual([seen.known, seen.total, seen.best, seen.top], [3, 66, 4200, 6]);
+    assert.deepEqual(seen.stuck, [{ fact: "6x7", missed: 6 }, { fact: "7x8", missed: 4 }]);
+    assert.equal(seen.usualMs, 3100);
+    assert.deepEqual(seen.slow, [{ fact: "6x7", ms: 5200 }, { fact: "9x9", ms: 3100 }]);
+  }
+  assert.ok("error" in parseTimes({ device: "phone", days: [] }));
+  assert.ok("error" in parseTimes({ device }));
+  assert.equal(dashboardTimes(null), null);
 }
 
 // Formulas' days as a device sends them, and the time its others have.

@@ -88,6 +88,8 @@ enum Route: Hashable {
     case reading
     /// The ISEE's math formulas: a sheet of them and a quiz on it (Shared/Formulas), for a kid.
     case formulas
+    /// The times tables, taught a few facts at a time (Shared/Times), for a kid.
+    case times
     /// ISEE math practice as an endless runner (Shared/Math), for a kid.
     /// iPhone only.
     case math
@@ -99,12 +101,13 @@ enum Route: Hashable {
     /// and over the last four weeks, and the way to their words and houses
     /// (ParentDashboard.swift).
     case dashboard
-    /// A parent's own Vocab, Reading, Formulas, Math and house, in their menu under "Yours".
+    /// A parent's own Vocab, Reading, Formulas, Times tables, Math and house, in their menu under "Yours".
     /// The same screens as the kids', played as themselves
     /// (ChatStore.playingAsSelf).
     case myVocab
     case myReading
     case myFormulas
+    case myTimes
     case myMath
     case myHouse
 
@@ -112,7 +115,7 @@ enum Route: Hashable {
     /// the house from Math) is theirs too: it goes by what's at the bottom.
     var isMine: Bool {
         switch self {
-        case .myVocab, .myReading, .myFormulas, .myMath, .myHouse: true
+        case .myVocab, .myReading, .myFormulas, .myTimes, .myMath, .myHouse: true
         default: false
         }
     }

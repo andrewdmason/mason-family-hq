@@ -28,11 +28,17 @@ struct DashboardPayload: Decodable {
         var formulasMs: Int? = nil
         var formulasAnswered: Int? = nil
         var formulasCorrect: Int? = nil
+        /// Time on Times tables, and its questions. Nil from an older website.
+        var timesMs: Int? = nil
+        var timesAnswered: Int? = nil
+        var timesCorrect: Int? = nil
         var id: String { day }
         var date: Date { DashboardDates.date(day) }
         var vocabMinutes: Double { Double(vocabMs) / 60_000 }
         var passages: Int { readingDone ?? 0 }
         var formulasMinutes: Double { Double(formulasMs ?? 0) / 60_000 }
+        var timesMinutes: Double { Double(timesMs ?? 0) / 60_000 }
+        var timesDone: Bool { (timesMs ?? 0) >= TimesRules.dailyMs }
         var formulasDone: Bool { (formulasMs ?? 0) >= FormulaRules.dailyMs }
     }
     struct Week: Decodable, Hashable, Identifiable {
@@ -99,6 +105,30 @@ struct DashboardPayload: Decodable {
         let gems: Int
         let rooms: Int
     }
+    /// How well each times tables fact is known.
+    struct Times: Decodable, Hashable {
+        struct Stuck: Decodable, Hashable {
+            /// "7x8" (TimesFact.id).
+            let fact: String
+            let missed: Int
+        }
+        let known: Int
+        let total: Int
+        /// The falling game: the most points in one, and the highest level reached.
+        let best: Int
+        let top: Int
+        /// Each fact met, and its stage (TimesKnown.stage).
+        let stages: [String: Int]
+        /// The ones missed most that still aren't known.
+        let stuck: [Stuck]
+        /// How long a right answer usually takes, and the ones that are right but slow.
+        let usualMs: Int?
+        struct Slow: Decodable, Hashable {
+            let fact: String
+            let ms: Int
+        }
+        let slow: [Slow]
+    }
     struct Kid: Decodable, Hashable, Identifiable {
         let id: String
         let name: String
@@ -113,6 +143,11 @@ struct DashboardPayload: Decodable {
         var math: Math? = nil
         /// Nil too when they've never opened the house.
         var house: House? = nil
+        /// Nil until they've answered one.
+        var times: Times? = nil
+
+        /// Times tables is for both of them (Andrew, 2026-12-23). False only from a website that doesn't have it yet.
+        var doesTimes: Bool { days.contains { $0.timesMs != nil } }
     }
     let today: String
     let kids: [Kid]
@@ -192,6 +227,7 @@ struct ParentDashboardSections: View {
     var body: some View {
         DashboardMinutes(kids: payload.kids)
         DashboardToday(payload: payload)
+        DashboardTimes(kids: payload.kids)
         DashboardCharts(kids: payload.kids)
         DashboardWords(kids: payload.kids)
     }
@@ -228,10 +264,10 @@ enum DashboardScore {
     }
 }
 
-/// Vocab, Reading and Formulas, where a chart tells them apart by color: not the kids'
+/// Vocab, Reading, Formulas and Times tables, where a chart tells them apart by color: not the kids'
 /// colors, which the other charts use.
 enum DashboardSubject: String, CaseIterable, Identifiable {
-    case vocab = "Vocab", reading = "Reading", formulas = "Formulas"
+    case vocab = "Vocab", reading = "Reading", formulas = "Formulas", times = "Times Tables"
     var id: String { rawValue }
 
     /// Nil when an older website doesn't send it.
@@ -240,7 +276,13 @@ enum DashboardSubject: String, CaseIterable, Identifiable {
         case .vocab: day.vocabMs
         case .reading: day.readingMs
         case .formulas: day.formulasMs
+        case .times: day.timesMs
         }
+    }
+
+    /// The ones a kid does.
+    static func of(_ kid: DashboardPayload.Kid) -> [DashboardSubject] {
+        allCases.filter { $0 != .times || kid.doesTimes }
     }
 
     /// Picked to tell apart when color-blind, and to stand out from the page, light and dark.
@@ -252,6 +294,8 @@ enum DashboardSubject: String, CaseIterable, Identifiable {
         case (.reading, _): Color(red: 0x1A / 255, green: 0x93 / 255, blue: 0xA8 / 255)
         case (.formulas, .dark): Color(red: 0xD9 / 255, green: 0x82 / 255, blue: 0x2B / 255)
         case (.formulas, _): Color(red: 0xC2 / 255, green: 0x57 / 255, blue: 0x0C / 255)
+        case (.times, .dark): Color(red: 0xE0 / 255, green: 0x5C / 255, blue: 0x9A / 255)
+        case (.times, _): Color(red: 0xB8 / 255, green: 0x2E / 255, blue: 0x73 / 255)
         }
     }
 
@@ -286,7 +330,7 @@ private struct DashboardMinutes: View {
         } header: {
             Text("Minutes a day, last 7 days")
         } footer: {
-            Text("The goal is 10 minutes of Vocab and \(FormulaRules.dailyMinutes) of Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
+            Text("The goal is 10 minutes of Vocab, \(FormulaRules.dailyMinutes) of Formulas\(kids.contains(where: \.doesTimes) ? " and \(TimesRules.dailyMinutes) of Times Tables" : ""). Reading counts once a passage is finished, 20 minutes at most for each.")
         }
     }
 
@@ -303,8 +347,11 @@ private struct DashboardMinutes: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(kid.name).font(.headline)
             // Which color is which, with the seven days' total of each.
-            HStack(alignment: .top, spacing: 20) {
-                ForEach(DashboardSubject.allCases) { subject in
+            // Two to a line once there are four: a phone hasn't the width.
+            let subjects = DashboardSubject.of(kid)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: subjects.count > 3 ? 2 : 3),
+                      alignment: .leading, spacing: 6) {
+                ForEach(subjects) { subject in
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         RoundedRectangle(cornerRadius: 2).fill(subject.color(scheme)).frame(width: 10, height: 10)
                         VStack(alignment: .leading, spacing: 0) {
@@ -323,7 +370,7 @@ private struct DashboardMinutes: View {
             .padding(.bottom, 6)
             Chart {
                 ForEach(days) { day in
-                    ForEach(DashboardSubject.allCases) { subject in
+                    ForEach(DashboardSubject.of(kid)) { subject in
                         if let ms = subject.ms(day) {
                             BarMark(x: .value("Day", day.day), y: .value("Minutes", Double(ms) / 60_000))
                                 .position(by: .value("Subject", subject.rawValue), axis: .horizontal, span: .ratio(0.86))
@@ -385,6 +432,8 @@ private struct DashboardToday: View {
         let name: String
         let goal: String
         let unit: String
+        /// Whether it's something this kid does.
+        var isFor: (DashboardPayload.Kid) -> Bool = { _ in true }
         let done: (DashboardPayload.Day) -> Done
         var id: String { name }
     }
@@ -398,6 +447,9 @@ private struct DashboardToday: View {
         },
         Row(name: "Formulas", goal: "\(FormulaRules.dailyMinutes) minutes", unit: "minutes") {
             Done(amount: Int($0.formulasMinutes), met: $0.formulasDone, right: $0.formulasCorrect ?? 0, total: $0.formulasAnswered ?? 0)
+        },
+        Row(name: "Times Tables", goal: "\(TimesRules.dailyMinutes) minutes", unit: "minutes", isFor: \.doesTimes) {
+            Done(amount: Int($0.timesMinutes), met: $0.timesDone, right: $0.timesCorrect ?? 0, total: $0.timesAnswered ?? 0)
         },
         Row(name: "Math", goal: "\(mathGoal) questions", unit: "questions") {
             Done(amount: $0.mathAnswered, met: $0.mathAnswered >= mathGoal, right: $0.mathCorrect, total: $0.mathAnswered)
@@ -417,7 +469,7 @@ private struct DashboardToday: View {
                         .accessibilityHidden(true)
                     }
                 }
-                ForEach(Self.rows) { row in
+                ForEach(Self.rows.filter { payload.kids.contains(where: $0.isFor) }) { row in
                     GridRow(alignment: .top) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(row.name).font(.subheadline.weight(.semibold))
@@ -429,9 +481,13 @@ private struct DashboardToday: View {
                         ForEach(payload.kids) { kid in
                             let done = kid.days.last { $0.day == payload.today }.map(row.done)
                                 ?? Done(amount: 0, met: false, right: 0, total: 0)
-                            cell(done)
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel(spoken(kid, row, done))
+                            if row.isFor(kid) {
+                                cell(done)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(spoken(kid, row, done))
+                            } else {
+                                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                            }
                         }
                     }
                 }
@@ -474,6 +530,52 @@ private struct DashboardToday: View {
     private func spoken(_ kid: DashboardPayload.Kid, _ row: Row, _ done: Done) -> String {
         "\(kid.name), \(row.name): \(done.amount) \(row.unit)\(done.met ? ", goal met" : "")"
             + (done.total > 0 ? ", \(done.right) of \(done.total) right" : "")
+    }
+}
+
+/// Which times tables each kid who's doing them knows, on the same grid they
+/// see themselves, and the ones they keep missing.
+private struct DashboardTimes: View {
+    let kids: [DashboardPayload.Kid]
+
+    private func seconds(_ ms: Int) -> String { (Double(ms) / 1000).formatted(.number.precision(.fractionLength(1))) + "s" }
+
+    var body: some View {
+        ForEach(kids.filter(\.doesTimes)) { kid in
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(kid.times?.known ?? 0) of \(kid.times?.total ?? TimesFact.all.count) known").font(.headline)
+                        Spacer()
+                        if let best = kid.times?.best, best > 0 {
+                            Text("Best game: \(best.formatted()), level \(kid.times?.top ?? 1)").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    TimesGrid { TimesKnown(stage: kid.times?.stages[$0.id] ?? 0).standing }
+                        .frame(maxWidth: 420)
+                    if let stuck = kid.times?.stuck, !stuck.isEmpty {
+                        Text("**Missing most:** \(stuck.compactMap { TimesFact.fact($0.fact)?.name }.joined(separator: ", "))")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let slow = kid.times?.slow, !slow.isEmpty {
+                        Text("**Slowest:** \(slow.compactMap { s in TimesFact.fact(s.fact).map { "\($0.name) (\(seconds(s.ms)))" } }.joined(separator: ", "))")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let usual = kid.times?.usualMs {
+                        Text("**Usual answer:** \(seconds(usual)). By heart is under \(TimesRules.quickMs / 1000)s.")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text("\(kid.name)'s times tables")
+            } footer: {
+                Text("Solid green is known: right in under \(TimesRules.quickMs / 1000) seconds on different days. Pale green is nearly there, amber is being learned, and gray hasn't come up yet.")
+            }
+        }
     }
 }
 
@@ -675,6 +777,7 @@ private struct DashboardWords: View {
 }
 
 /// Made-up numbers for `--demo`.
+@MainActor
 enum DemoDashboard {
     static var payload: DashboardPayload {
         let calendar = Calendar(identifier: .gregorian)
@@ -683,6 +786,7 @@ enum DemoDashboard {
         format.locale = Locale(identifier: "en_US_POSIX")
         func kid(_ id: String, _ name: String, level: String, seed: Int) -> DashboardPayload.Kid {
             var mastered = 40 + seed
+            let lowerKid = level == "lower"
             let days: [DashboardPayload.Day] = (0..<28).map { i in
                 let day = format.string(from: calendar.date(byAdding: .day, value: i - 27, to: .now) ?? .now)
                 let played = (i + seed) % 5 != 0
@@ -696,7 +800,9 @@ enum DemoDashboard {
                              readingDone: passages, readingAnswered: questions, readingCorrect: max(0, questions - (i + seed) % 4),
                              readingMs: passages * (250 + (i * 37 + seed * 20) % 120) * 1000,
                              formulasMs: played ? (3 + (i * 5 + seed) % 4) * 60_000 + 20_000 : 0,
-                             formulasAnswered: played ? 14 + (i + seed) % 8 : 0, formulasCorrect: played ? 11 + (i + seed) % 5 : 0)
+                             formulasAnswered: played ? 14 + (i + seed) % 8 : 0, formulasCorrect: played ? 11 + (i + seed) % 5 : 0,
+                             timesMs: lowerKid && i > 19 && played ? (3 + (i * 3) % 4) * 60_000 : 0,
+                             timesAnswered: lowerKid && i > 19 && played ? 48 + i : 0, timesCorrect: lowerKid && i > 19 && played ? 38 + i : 0)
             }
             let weeks: [DashboardPayload.Week] = stride(from: 0, to: 28, by: 7).map { at in
                 let slice = days[at..<at + 7]
@@ -734,7 +840,10 @@ enum DemoDashboard {
                 best: .init(score: 12_000 + seed * 2140, waves: 4 + seed, depth: 4 + seed, streak: 4 + seed), runs: 36 + seed, answeredTotal: 237, correctTotal: 166)
             return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks,
                          practice: words.sorted { ($0.reason == "trouble" ? 1 : 0, $0.misses) > ($1.reason == "trouble" ? 1 : 0, $1.misses) },
-                         vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed))
+                         vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed),
+                         times: lower ? .init(known: 20, total: 66, best: 1_720, top: 4, stages: DemoTimes.known.mapValues(\.stage),
+                                              stuck: [.init(fact: "4x7", missed: 4), .init(fact: "9x9", missed: 3), .init(fact: "4x8", missed: 3)],
+                                              usualMs: 2900, slow: [.init(fact: "3x9", ms: 5200), .init(fact: "6x9", ms: 4600), .init(fact: "9x11", ms: 4100)]) : nil)
         }
         // The ids are DemoVocab's kids', so "All of …'s words" opens the demo's list.
         return .init(today: format.string(from: .now), kids: [

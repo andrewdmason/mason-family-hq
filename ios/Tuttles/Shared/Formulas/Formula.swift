@@ -144,9 +144,6 @@ enum FormulaRules {
     static let dailyMs = dailyMinutes * 60_000
     /// Questions to a quiz.
     static let quizSize = 10
-    /// The longest a stretch without touching anything counts for, so a phone
-    /// put down with Formulas open doesn't run up the day's minutes.
-    static let idleMs = 90_000
 
     /// A quiz: the ones missed last time first, then new ones and the ones not
     /// seen for longest, each formula once, in no particular order.

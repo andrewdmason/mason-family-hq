@@ -94,7 +94,7 @@ struct FormulasHomeView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
-                FormulaTodayCard()
+                PracticeTodayCard(practice: FormulasStore.shared)
                 Button { showingSheet = true } label: {
                     HStack(spacing: 14) {
                         Image(systemName: "list.bullet.rectangle").font(.title2).foregroundStyle(TuttlesLook.accent)
@@ -118,106 +118,8 @@ struct FormulasHomeView: View {
         }
         .scrollContentBackground(.hidden)
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            FormulaButton("Quiz me") { start(level) }
+            PracticeButton("Quiz me") { start(level) }
         }
-    }
-}
-
-/// The one big button along the bottom.
-private struct FormulaButton: View {
-    let title: String
-    let action: () -> Void
-    init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title).font(.headline).frame(maxWidth: .infinity).frame(height: 40)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(TuttlesLook.accent)
-        .keyboardShortcut(.defaultAction)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
-        .vocabColumn()
-    }
-}
-
-/// Today's minutes against the five, and the week's.
-struct FormulaTodayCard: View {
-    private let formulas = FormulasStore.shared
-
-    var body: some View {
-        let today = MathStore.day()
-        let ms = formulas.ms(on: today)
-        let done = ms >= FormulaRules.dailyMs
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Today").font(.title2.weight(.bold))
-                Spacer()
-                Text("\(VocabRules.clock(ms)) of \(VocabRules.clock(FormulaRules.dailyMs))")
-                    .font(.title3.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(done ? VocabLook.rightText : .secondary)
-            }
-            ProgressView(value: min(1, Double(ms) / Double(FormulaRules.dailyMs)))
-                .tint(done ? VocabLook.right : TuttlesLook.accent)
-                .accessibilityHidden(true)
-            Text(done ? "Your five minutes are done." : "Five minutes a day. The quiz and the sheet both count.")
-                .font(.subheadline)
-                .foregroundStyle(done ? VocabLook.rightText : .secondary)
-            HStack(spacing: 0) {
-                ForEach((0..<7).map { VocabDay.add(today, $0 - 6) }, id: \.self) { day in
-                    let spent = formulas.ms(on: day)
-                    VStack(spacing: 5) {
-                        Image(systemName: spent >= FormulaRules.dailyMs ? "checkmark.circle.fill" : spent > 0 ? "circle.bottomhalf.filled" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(spent >= FormulaRules.dailyMs ? VocabLook.right : .secondary)
-                        Text(DashboardDates.date(day).formatted(.dateTime.weekday(.narrow)))
-                            .font(.caption.weight(day == today ? .bold : .regular))
-                            .foregroundStyle(day == today ? .primary : .secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(DashboardDates.date(day).formatted(.dateTime.weekday(.wide))), \(DashboardSubject.minutes(spent)) minutes")
-                }
-            }
-            .padding(.top, 4)
-        }
-        .padding(20)
-        .vocabGlass(radius: 24)
-    }
-}
-
-/// Counts the time a screen is open as time on Formulas.
-private struct FormulaClocked: ViewModifier {
-    @State private var id = UUID()
-    @Environment(\.scenePhase) private var phase
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear { FormulasStore.shared.begin(id) }
-            .onDisappear { FormulasStore.shared.end(id) }
-            .onChange(of: phase) { _, phase in
-                if phase == .active { FormulasStore.shared.resume() } else { FormulasStore.shared.pause() }
-            }
-    }
-}
-
-/// Today's time, running, green once the five minutes are in.
-private struct FormulaClock: View {
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let ms = FormulasStore.shared.ms(on: MathStore.day(context.date), at: context.date)
-            let done = ms >= FormulaRules.dailyMs
-            HStack(spacing: 4) {
-                Image(systemName: done ? "checkmark.circle.fill" : "clock")
-                Text(VocabRules.clock(ms)).monospacedDigit()
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(done ? VocabLook.rightText : .secondary)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Today, \(DashboardSubject.minutes(ms)) of \(FormulaRules.dailyMinutes) minutes")
-        }
-        .fixedSize()
     }
 }
 
@@ -252,7 +154,7 @@ struct FormulaQuizView: View {
                 ProgressView(value: Double(min(index + (solved ? 1 : 0), questions.count)), total: Double(max(questions.count, 1)))
                     .tint(TuttlesLook.accent)
                     .accessibilityLabel("Question \(min(index + 1, questions.count)) of \(questions.count)")
-                FormulaClock()
+                PracticeClockLabel(practice: FormulasStore.shared)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
@@ -261,7 +163,7 @@ struct FormulaQuizView: View {
         .background { VocabBackdrop(mood: finished ? .done : solved ? .right : missed.isEmpty ? .calm : .miss) }
         .animation(.snappy(duration: 0.25), value: missed)
         .animation(.snappy(duration: 0.25), value: solved)
-        .modifier(FormulaClocked())
+        .modifier(PracticeClocked(practice: FormulasStore.shared))
         .sheet(item: $opened) { formula in
             NavigationStack { FormulaCardView(formula: formula) { opened = nil } }
         }
@@ -297,7 +199,7 @@ struct FormulaQuizView: View {
         }
         .id(index)
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            if solved, !missed.isEmpty { FormulaButton("Next") { next() } }
+            if solved, !missed.isEmpty { PracticeButton("Next") { next() } }
         }
     }
 
@@ -396,7 +298,7 @@ struct FormulaQuizView: View {
                     Text("\(right) of \(questions.count)").font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
                     Text("right on the first try").font(.title3).foregroundStyle(.secondary)
                 }
-                FormulaTodayCard()
+                PracticeTodayCard(practice: FormulasStore.shared)
                 if !toReview.isEmpty {
                     Text("To look over").font(.title3.weight(.semibold))
                     VStack(spacing: 10) {
@@ -414,7 +316,7 @@ struct FormulaQuizView: View {
         .scrollContentBackground(.hidden)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                FormulaButton("Another \(FormulaRules.quizSize)", action: again)
+                PracticeButton("Another \(FormulaRules.quizSize)", action: again)
                 Button("Done", action: close).font(.headline).padding(.bottom, 10)
             }
         }
@@ -462,13 +364,13 @@ struct FormulaSheetView: View {
             .navigationTitle("Formula sheet")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark", action: close) }
-                ToolbarItem(placement: .primaryAction) { FormulaClock().padding(.horizontal, 6) }
+                ToolbarItem(placement: .primaryAction) { PracticeClockLabel(practice: FormulasStore.shared).padding(.horizontal, 6) }
             }
             .navigationDestination(for: String.self) { id in
                 if let formula = FormulaSheet.formula(id) { FormulaCardView(formula: formula) }
             }
         }
-        .modifier(FormulaClocked())
+        .modifier(PracticeClocked(practice: FormulasStore.shared))
     }
 }
 

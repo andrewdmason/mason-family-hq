@@ -52,9 +52,9 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, session.userID != nil {
                 Task { await store.vocabSendWaiting() }
-                Task { await store.formulasSendWaiting() }
+                Task { await store.practiceSendWaiting() }
             }
-            if phase == .background { store.formulasSendLeaving() }
+            if phase == .background { store.practiceSendLeaving() }
         }
     }
 }
@@ -89,6 +89,7 @@ struct ChatsView: View {
         if args.contains("--vocab") { return (mine ? .myVocab : .vocab, [], false) }
         if args.contains("--reading") { return (mine ? .myReading : .reading, [], false) }
         if args.contains("--formulas") { return (mine ? .myFormulas : .formulas, [], false) }
+        if args.contains("--times") { return (mine ? .myTimes : .times, [], false) }
         if args.contains("--math") { return (mine ? .myMath : .math, [], false) }
         if args.contains("--house") { return (mine ? .myHouse : .house, [], false) }
         if args.contains("--dashboard") { return (.dashboard, [], false) }
@@ -151,7 +152,7 @@ struct ChatsView: View {
             open(store.asParent ? .dashboard : .chat(UUID(), isNew: true), closingMenu: false)
         }
         .onAppear {
-            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myFormulas, .myMath, .myHouse].contains(root) {
+            if store.asParent, ![Route.dashboard, .week, .myVocab, .myReading, .myFormulas, .myTimes, .myMath, .myHouse].contains(root) {
                 // For a parent the kids' Vocab and Math are on the dashboard, and their houses a page off it (`--house`).
                 path = root == .house ? [.house] : []
                 root = .dashboard
@@ -211,6 +212,8 @@ struct ChatsView: View {
             ReadingHomeView().menuButton(isRoot)
         case .formulas, .myFormulas:
             FormulasHomeView().menuButton(isRoot)
+        case .times, .myTimes:
+            TimesHomeView().menuButton(isRoot)
         case .math, .myMath:
             MathHomeView().menuButton(isRoot)
         case .house, .myHouse:

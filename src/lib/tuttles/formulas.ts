@@ -39,15 +39,16 @@ export function parseFormulaDays(body: unknown): FormulaDays | { error: string; 
   const { device, level, days } = body;
   if (typeof device !== "string" || !UUID.test(device)) return { error: "device must be a UUID", status: 400 };
   if (level !== "lower" && level !== "middle") return { error: "level must be lower or middle", status: 400 };
+  const parsed = parseDays(days);
+  return "error" in parsed ? parsed : { device: device.toLowerCase(), level, ...parsed };
+}
+
+/** The days themselves, the last of each; Times tables sends the same. */
+export function parseDays(days: unknown): { days: FormulaDay[]; dropped: number } | { error: string; status: 400 | 413 } {
   if (!Array.isArray(days)) return { error: "days must be a list", status: 400 };
   if (days.length > MAX_FORMULA_DAYS) return { error: `too many days at once: ${MAX_FORMULA_DAYS} at most`, status: 413 };
-  const byDay = new Map<string, FormulaDay>();
-  for (const v of days) {
-    const d = formulaDay(v);
-    if (d) byDay.set(d.day, d);
-  }
-  const good = days.filter((v) => formulaDay(v) !== null).length;
-  return { device: device.toLowerCase(), level, days: [...byDay.values()], dropped: days.length - good };
+  const good = days.map(formulaDay).filter((d) => d !== null);
+  return { days: [...new Map(good.map((d) => [d.day, d])).values()], dropped: days.length - good.length };
 }
 
 /** Each day's time on the devices other than this one. */

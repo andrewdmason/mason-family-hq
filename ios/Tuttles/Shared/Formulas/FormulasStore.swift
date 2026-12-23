@@ -16,7 +16,7 @@ struct FormulaDay: Codable, Hashable {
 
 @MainActor
 @Observable
-final class FormulasStore {
+final class FormulasStore: DailyPractice {
     static let shared = FormulasStore()
 
     private struct Saved: Codable {
@@ -33,11 +33,10 @@ final class FormulasStore {
 
     private var saved = Saved()
     private(set) var owner: UUID?
-    /// The screens that count as doing Formulas, while they're open: the
-    /// quiz and the sheet. More than one for a moment as one gives way to another.
-    private var holders: Set<UUID> = []
-    /// When the time was last counted up to; nil while it isn't running.
-    private var mark: Date?
+    /// The quiz and the sheet are what count.
+    var clock = PracticeClock()
+    let dailyMinutes = FormulaRules.dailyMinutes
+    let goalNote = "Five minutes a day. The quiz and the sheet both count."
 
     var known: [String: FormulaKnown] { saved.known }
     var hasUnsent: Bool { !saved.unsent.isEmpty }
@@ -47,70 +46,21 @@ final class FormulasStore {
         guard self.owner != owner else { return }
         self.owner = owner
         saved = (try? Data(contentsOf: file(owner))).flatMap { try? Self.decoder.decode(Saved.self, from: $0) } ?? Saved()
-        mark = holders.isEmpty ? nil : .now
+        clock.restart()
     }
 
     /// For a look at it with nothing kept or sent: the demo, and the tests.
     func openEmpty(known: [String: FormulaKnown] = [:]) {
         owner = nil
         saved = Saved(known: known)
-        holders = []
-        mark = nil
+        clock = PracticeClock()
     }
 
     // MARK: Time
 
-    /// A screen that counts has come up.
-    func begin(_ holder: UUID, at now: Date = .now) {
-        count(to: now)
-        holders.insert(holder)
-        mark = now
-    }
+    func kept(_ day: String) -> Int { (saved.days[day]?.ms ?? 0) + (saved.elsewhere[day] ?? 0) }
 
-    func end(_ holder: UUID, at now: Date = .now) {
-        guard holders.contains(holder) else { return }
-        count(to: now)
-        holders.remove(holder)
-        mark = holders.isEmpty ? nil : now
-        save()
-    }
-
-    /// They did something (an answer, a scroll, a card opened): the time up to now counts.
-    func touch(at now: Date = .now) {
-        guard mark != nil else { return }
-        count(to: now)
-        save()
-    }
-
-    /// The app went to the background, or came back.
-    func pause(at now: Date = .now) {
-        guard mark != nil else { return }
-        count(to: now)
-        mark = nil
-        save()
-    }
-
-    func resume(at now: Date = .now) {
-        if !holders.isEmpty, mark == nil { mark = now }
-    }
-
-    /// Time since the last touch, as much of it as counts.
-    private func pending(_ now: Date) -> Int {
-        guard let mark else { return 0 }
-        return min(max(0, Int(now.timeIntervalSince(mark) * 1000)), FormulaRules.idleMs)
-    }
-
-    private func count(to now: Date) {
-        let ms = pending(now)
-        if mark != nil { mark = now }
-        guard ms > 0 else { return }
-        change(MathStore.day(now)) { $0.ms += ms }
-    }
-
-    /// A day's time on every device, up to this moment if it's today.
-    func ms(on day: String, at now: Date = .now) -> Int {
-        (saved.days[day]?.ms ?? 0) + (saved.elsewhere[day] ?? 0) + (day == MathStore.day(now) ? pending(now) : 0)
-    }
+    func add(_ ms: Int, to day: String) { change(day) { $0.ms += ms } }
 
     // MARK: Answers
 
@@ -136,6 +86,8 @@ final class FormulasStore {
     }
 
     // MARK: The website
+
+    func send(_ store: ChatStore) async { await upload(store) }
 
     /// Send the days that have changed, and hear what their other devices
     /// have. Nothing goes from the parents' view of the kids, the demo or the tests.
@@ -169,7 +121,7 @@ final class FormulasStore {
 
     // MARK: The file
 
-    private func save() {
+    func save() {
         guard let owner, let data = try? Self.encoder.encode(saved) else { return }
         let url = file(owner)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -192,33 +144,4 @@ final class FormulasStore {
         d.dateDecodingStrategy = .iso8601
         return d
     }()
-}
-
-extension ChatStore {
-    /// Back in the app: any Formulas minutes that never got to the website go now.
-    func formulasSendWaiting() async {
-        guard !isDemo, let ownerID else { return }
-        FormulasStore.shared.open(for: ownerID)
-        guard FormulasStore.shared.hasUnsent else { return }
-        await FormulasStore.shared.upload(self)
-    }
-
-    #if os(iOS)
-    /// Leaving the app: the same, with the moment the system allows for it.
-    func formulasSendLeaving() {
-        FormulasStore.shared.pause()
-        guard !isDemo, FormulasStore.shared.hasUnsent else { return }
-        let app = UIApplication.shared
-        var task = UIBackgroundTaskIdentifier.invalid
-        func finish() {
-            app.endBackgroundTask(task)
-            task = .invalid
-        }
-        task = app.beginBackgroundTask { finish() }
-        Task {
-            await FormulasStore.shared.upload(self)
-            finish()
-        }
-    }
-    #endif
 }
