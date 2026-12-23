@@ -58,8 +58,12 @@ const again = (ago: number, right: boolean) => Array.from({ length: 100 }, (_, i
 const verbal = (words: WordAsked[], day = today) => rangeOn("middle", "verbal", day, { ...nothing, words });
 assert.equal(verbal(met.slice(0, 20)), null);
 const learned = [...met, ...again(15, true), ...again(10, true), ...again(3, true)];
-assert.ok(middle(verbal(learned)) > middle(verbal(met)) + 0.03);
+assert.ok(middle(verbal(learned)) > middle(verbal(met)) + 0.005);
 assert.ok(middle(verbal([...learned, ...again(0, false)])) < middle(verbal(learned)));
+// Kept for days beats learned and lost again.
+const lost = [...met, ...again(15, true), ...again(10, false), ...again(9, true), ...again(8, true)];
+const kept = [...met, ...again(15, true), ...again(10, true), ...again(9, true), ...again(8, true)];
+assert.ok(middle(verbal(kept)) > middle(verbal(lost)));
 // The same day twice is one day of knowing it.
 assert.deepEqual(verbal([...met, ...again(15, true), ...again(15, true)]), verbal([...met, ...again(15, true)]));
 

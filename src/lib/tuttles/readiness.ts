@@ -102,36 +102,53 @@ function guess(done: Scored[], day: string, off: number, forms = 1): Guess | nul
   return { share, off: Math.hypot(luck(share, (of * of) / squares), off / Math.sqrt(forms)) };
 }
 
-/** How likely a word asked before is to be right on the test, by the different days it's been right since it was last missed. */
-const REMEMBERED = [0.4, 0.6, 0.75, 0.9];
-/** One right the first time it was ever asked: known all along, or a lucky guess. */
-const KNEW = 0.95;
+/**
+ * How often a word missed once and then learned is right when it comes back
+ * days later, to begin with; each kid's own reviews take over from it as they
+ * add up. It isn't Vocab's "mastered", which can come sooner than the word is kept.
+ */
+const RECALLED = { share: 0.65, reviews: 20, daysLater: 3 };
+/** Missed, and not right on a later day yet. */
+const JUST_MISSED = 0.5;
+/** Known all along; and right by a lucky guess, so half learned from seeing the answer. */
+const KNEW = 0.97;
+const LUCKY = 0.5;
 
 /**
- * Vocab's guess at the synonyms: the chance they know a word the test might
+ * Vocab's guess at the synonyms: the chance they get a word the test might
  * ask. Half of those are taken to be in the bank, known as well as practice
- * has left them; the other half new to them, known as often as new words here are.
+ * has left them; the other half new to them, got as often as new words here are.
  */
 function vocabGuess(words: WordAsked[], bank: number): Guess | null {
   const firsts: number[] = [];
-  const met = new Map<string, { knew: boolean; days: number; last: string }>();
+  let rightFirst = 0, wrongFirst = 0, reviews = 0, recalled = 0;
+  const met = new Map<string, { knew: boolean; learned: boolean; last: string }>();
   for (const w of words) {
     const before = met.get(w.item);
     if (!before) {
       // ("Don't know" would be a guess on the test, one in four.)
       firsts.push(w.right ? 1 : w.dontKnow ? 0.25 : 0);
-      met.set(w.item, { knew: w.right, days: w.right ? 1 : 0, last: w.day });
-    } else if (!w.right) {
-      met.set(w.item, { knew: false, days: 0, last: w.day });
-    } else if (w.day !== before.last) {
-      met.set(w.item, { ...before, days: before.days + 1, last: w.day });
+      if (w.right) rightFirst++;
+      else if (!w.dontKnow) wrongFirst++;
+      met.set(w.item, { knew: w.right, learned: false, last: w.day });
+      continue;
     }
+    if (before.learned && daysBetween(before.last, w.day) >= RECALLED.daysLater) {
+      reviews++;
+      if (w.right) recalled++;
+    }
+    // (Right again on the day it was missed is only having just been told.)
+    met.set(w.item, { knew: before.knew && w.right, learned: w.right && (before.learned || w.day !== before.last), last: w.day });
   }
   if (firsts.length < FIRSTS_LEAST) return null;
   const latest = firsts.slice(-FIRSTS_MOST);
   const unseen = latest.reduce((n, r) => n + r, 0) / latest.length;
+  // One guess in four is right, so for every three wrong there was a lucky one.
+  const lucky = rightFirst === 0 ? 0 : Math.min(1, wrongFirst / 3 / rightFirst);
+  const knew = KNEW + (LUCKY - KNEW) * lucky;
+  const learned = (recalled + RECALLED.share * RECALLED.reviews) / (reviews + RECALLED.reviews);
   let known = 0;
-  for (const w of met.values()) known += w.knew ? KNEW : REMEMBERED[Math.min(w.days, REMEMBERED.length - 1)];
+  for (const w of met.values()) known += w.knew ? knew : w.learned ? learned : JUST_MISSED;
   const inBank = (known + Math.max(0, bank - met.size) * unseen) / Math.max(bank, met.size);
   const share = (inBank + unseen) / 2;
   return { share, off: Math.hypot(luck(share, latest.length), OFF.vocab) };
