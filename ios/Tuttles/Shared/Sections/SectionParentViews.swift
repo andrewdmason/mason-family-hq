@@ -113,9 +113,9 @@ struct ParentSectionsView: View {
         .refreshable { await sections.load(store) }
     }
 
-    private func note(_ result: SectionResult, _ section: PracticeSection) -> String {
+    private func note(_ result: SectionResult, _ section: PracticeSection) -> String? {
         let misses = result.misses(in: section)
-        guard !misses.isEmpty else { return "Every one right" }
+        guard !misses.isEmpty else { return nil }
         let done = misses.count { result.reviewed.contains($0) }
         return done == misses.count ? "Gone over together" : "\(misses.count - done) to go over"
     }

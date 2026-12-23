@@ -150,7 +150,7 @@ struct SectionsHomeView: View {
                 ForEach(Array(rest.enumerated()), id: \.offset) { offset, slot in
                     HStack(spacing: 12) {
                         Image(systemName: slot.kind.icon).foregroundStyle(TuttlesLook.accent).frame(width: 24)
-                        Text(slot.kind.name)
+                        Text(slot.kind.shortName)
                         Spacer(minLength: 8)
                         Text(DashboardDates.date(VocabDay.add(MathStore.day(), offset + 1)).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                             .foregroundStyle(.secondary)
@@ -169,8 +169,8 @@ struct SectionsHomeView: View {
             ForEach(sections.results, id: \.section) { result in
                 let section = sections.section(result.section)
                 Button { opened = result.section } label: {
-                    SectionRow(result: result, note: section.map { section in
-                        if result.misses(in: section).isEmpty { return "Every one right" }
+                    SectionRow(result: result, note: section.flatMap { section in
+                        if result.misses(in: section).isEmpty { return nil }
                         let left = result.toTryAgain(in: section).count
                         return left == 0 ? "Misses gone over" : "\(left) to go over"
                     })
@@ -195,8 +195,8 @@ struct SectionRow: View {
         HStack(spacing: 14) {
             Image(systemName: result.kind.icon).font(.title3).foregroundStyle(TuttlesLook.accent).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(result.kind.name).font(.headline)
-                Text([result.at.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()), note].compactMap { $0 }.joined(separator: " · "))
+                Text(result.kind.shortName).font(.headline)
+                Text([result.at.formatted(.dateTime.month(.abbreviated).day()), note].compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
