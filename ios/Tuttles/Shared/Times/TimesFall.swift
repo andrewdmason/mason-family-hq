@@ -26,15 +26,16 @@ enum TimesLevels {
     }
 
     /// Seconds from the top to the bottom. Meant to get hard fast, as Tetris does (Andrew, 2026-12-23):
-    /// by 10 there's only time for an answer known by heart, and nobody lasts long past it.
+    /// by 8 there's only time for an answer known by heart, and nobody lasts long past 10. The first
+    /// used to be two levels slower, "just like way too slow" (Andrew, the same day).
     static func fall(_ level: Int) -> Double {
-        let first = [7, 6, 5.2, 4.5, 3.9, 3.35, 2.85, 2.4, 2.05, 1.75]
+        let first = [5.2, 4.5, 3.9, 3.35, 2.85, 2.4, 2.05, 1.75]
         if level <= first.count { return first[max(1, level) - 1] }
         return max(1, 1.75 * pow(0.92, Double(level - first.count)))
     }
 
     /// The most falling at once.
-    static func atOnce(_ level: Int) -> Int { level < 3 ? 1 : level < 6 ? 2 : 3 }
+    static func atOnce(_ level: Int) -> Int { level < 4 ? 2 : 3 }
 
     /// Facts that can come up at a level, and the ones it brings.
     static func facts(_ level: Int) -> [TimesFact] {
@@ -153,7 +154,7 @@ struct TimesFall {
         made += 1
         drops.append(Drop(id: made, card: card,
                           // One they're still learning comes down slower, on the early levels.
-                          x: x, fall: TimesLevels.fall(level) * (isLearning && level <= 5 ? 1.3 : 1), isLearning: isLearning,
+                          x: x, fall: TimesLevels.fall(level) * (isLearning && level <= 3 ? 1.3 : 1), isLearning: isLearning,
                           since: time))
         recent.append(fact)
         nextAt = time + TimesLevels.fall(level) * 0.5

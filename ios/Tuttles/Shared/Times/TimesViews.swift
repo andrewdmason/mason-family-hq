@@ -176,7 +176,7 @@ private struct TimesStartCard: View {
                     .accessibilityAddTraits(level == start ? .isSelected : [])
                 }
             }
-            Text("\(start == 1 ? "" : start <= 8 ? "Adds " : "")\(TimesLevels.name(start)). \(start == 1 ? "Slow to begin with." : "Every answer is worth \(start) times as much.")")
+            Text("\(start == 1 ? "" : start <= 8 ? "Adds " : "")\(TimesLevels.name(start)).\(start == 1 ? "" : " Every answer is worth \(start) times as much.")")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("\(TimesPay.least) points or more wins coins. \(TimesPay.gemPoints.formatted()) wins a gem, once a day.")

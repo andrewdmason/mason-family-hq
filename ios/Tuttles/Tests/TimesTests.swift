@@ -194,6 +194,9 @@ final class TimesTests: XCTestCase {
     func testLevelsGetHarder() {
         XCTAssertEqual(TimesLevels.facts(1).count, 21)
         XCTAssertEqual(TimesLevels.facts(8).count, 66)
+        // It opens at a pace that isn't slow, two at once.
+        XCTAssertEqual(TimesLevels.fall(1), 5.2)
+        XCTAssertEqual(TimesLevels.atOnce(1), 2)
         for level in 1..<30 {
             XCTAssertGreaterThanOrEqual(TimesLevels.fall(level), TimesLevels.fall(level + 1))
             XCTAssertGreaterThanOrEqual(TimesLevels.atOnce(level + 1), TimesLevels.atOnce(level))
@@ -245,7 +248,8 @@ final class TimesTests: XCTestCase {
         }
         // Hard by 10: under a second and a half each isn't enough to get past it.
         XCTAssertLessThan(usual(1.5, start: 1).level, 10)
-        XCTAssertGreaterThanOrEqual(usual(4, start: 1).seconds, 45)
+        // And from 1, somebody fairly quick still gets most of a minute.
+        XCTAssertGreaterThanOrEqual(usual(2.2, start: 1).seconds, 45)
         var last = 0
         for seconds in [4.0, 3.0, 2.2, 1.6, 1.2, 0.9] {
             let one = usual(seconds, start: 1), five = usual(seconds, start: 5)
