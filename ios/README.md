@@ -164,6 +164,12 @@ are in `src/lib/tuttles/prompt.ts`.
   view draws the same format, so keep the two in step.
 - Archiving tidies a chat out of the list; parents still read every chat at
   family.mason.io/tuttles.
+- How far along a kid is (`VocabKnownMeter`, on Vocab's Progress screen): about
+  how many of the 200 most important words they know, where they began, and the
+  160 that would be ready. It's the website's estimate from every answer they've
+  given (`src/lib/words/known.ts`), asked for by itself and kept on the device
+  for when there's no connection. On the Mac, `--demo --render-known=<file.png>`
+  draws it with no window.
 - **Vocab** (in the menu beside Classes and Study) is the website's ISEE
   Verbal Reasoning practice (`src/lib/words`, /words), native: a day is ten
   minutes of answering (a ring on the home card), over as many 25-question

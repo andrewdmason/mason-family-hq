@@ -3,6 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findItem, partsFor, titleOf, wordsFor } from "@/lib/words/content";
 import { wordsToday } from "@/lib/words/day";
+import { estimateKnown, type Known, type KnownAnswer } from "@/lib/words/known";
 import { buildOverview, unsortedWords, type Overview } from "@/lib/words/overview";
 import { ANSWER_MIN_MS, applyAnswer, dayGoal, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, SESSION_QUESTIONS, sessionLimitMs, testDateFor, totalsByDay, troubleScore, type DayGoal } from "@/lib/words/schedule";
 import {
@@ -628,6 +629,30 @@ export async function saveSort(profile: Profile, through: number, skip: string[]
     .update({ sorted_through: Math.max(sorted.through, Math.floor(through)), ...(done ? { sorted_at: now } : {}), updated_at: now })
     .eq("user_id", profile.userId);
   if (error) throw new Error(error.message);
+}
+
+/** How far along they are with the words that matter most, from every answer they've given. */
+export async function loadKnown(profile: Profile): Promise<Known | null> {
+  if (profile.level === "adult") return null;
+  const admin = createAdminClient();
+  const load = async () => {
+    const all: KnownAnswer[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await admin
+        .from("words_answers")
+        .select("item, result, created_at")
+        .eq("user_id", profile.userId)
+        .eq("level", profile.level)
+        .order("created_at")
+        .order("id")
+        .range(from, from + 999);
+      if (error) throw new Error(error.message);
+      for (const a of data ?? []) all.push({ item: a.item, result: a.result as Result, day: wordsToday(new Date(a.created_at)) });
+      if (!data || data.length < 1000) return all;
+    }
+  };
+  const [answers, progress] = await Promise.all([load(), loadProgress(profile.userId, profile.level, admin)]);
+  return estimateKnown(wordsFor(profile.level), answers, new Set([...progress.values()].filter((p) => p.removed_at).map((p) => p.item)));
 }
 
 export type { Overview } from "@/lib/words/overview";

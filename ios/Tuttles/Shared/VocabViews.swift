@@ -320,19 +320,22 @@ struct VocabHomeView: View {
     private func refresh() async {
         await store.refreshVocab()
         store.openHouse()
+        await store.refreshVocabKnown()
     }
 
     /// Across the top of the path: today against its questions and the
     /// words mastered, which opens the rest of how they're doing.
     private func status(_ overview: VocabOverview) -> some View {
-        NavigationLink(value: Route.vocabProgress) {
+        let known = overview.level.hasTest ? store.vocabKnown : nil
+        return NavigationLink(value: Route.vocabProgress) {
                 HStack(spacing: 12) {
                     if let goal = overview.day { VocabDayRing(goal: goal, size: 46) }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(overview.isDoneToday ? "Done today" : overview.day.map { "\($0.left) to go today" } ?? "Today's practice")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(overview.isDoneToday ? AnyShapeStyle(VocabLook.rightText) : AnyShapeStyle(.primary))
-                        Text("\(overview.count(.mastered)) of \(overview.totalWords) words mastered")
+                        Text(known.map { $0.isReady ? "Ready for the ISEE" : "\($0.left) more words to be ready" }
+                             ?? "\(overview.count(.mastered)) of \(overview.totalWords) words mastered")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -398,8 +401,50 @@ struct VocabProgressView: View {
         .navigationTitle("Progress")
         .inlineTitle()
         .kidUsing(store.actingKid)
-        .task { if store.vocab == nil { await store.refreshVocab() } }
-        .refreshable { await store.refreshVocab() }
+        .task { await refresh(fetch: store.vocab == nil) }
+        .refreshable { await refresh(fetch: true) }
+    }
+
+    private func refresh(fetch: Bool) async {
+        if fetch { await store.refreshVocab() }
+        await store.refreshVocabKnown()
+    }
+}
+
+/// How far along they are with the words that matter most, and how far there
+/// is to go: a bar with a mark where they'd be ready for the test.
+struct VocabKnownMeter: View {
+    let known: VocabKnown
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("You know about \(known.known) of the \(known.total) most important words.")
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.08)).frame(height: 14)
+                    Capsule().fill(VocabLook.right)
+                        .frame(width: geo.size.width * known.share(known.known), height: 14)
+                    // Where they'd be ready.
+                    Capsule().fill(Color.primary).frame(width: 3, height: 24)
+                        .offset(x: geo.size.width * known.share(known.ready) - 1.5)
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 24)
+            HStack {
+                Text("Started at \(known.started)")
+                Spacer()
+                Text("Ready at \(known.ready)")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            Text(known.isReady ? "You're ready. Keep them fresh." : "\(known.left) more to be ready for the ISEE.")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(known.isReady ? VocabLook.rightText : .primary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -423,12 +468,16 @@ struct VocabProgressCards: View {
         today
 
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("\(overview.count(.mastered))").font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
-                Text("of \(overview.totalWords) words mastered").font(.subheadline).foregroundStyle(.secondary)
+            if overview.level.hasTest, let known = store.vocabKnown {
+                VocabKnownMeter(known: known)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(overview.count(.mastered))").font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text("of \(overview.totalWords) words mastered").font(.subheadline).foregroundStyle(.secondary)
+                }
+                VocabWordsBar(overview: overview)
+                if !partsLine.isEmpty { Text(partsLine).font(.footnote).foregroundStyle(.secondary) }
             }
-            VocabWordsBar(overview: overview)
-            if !partsLine.isEmpty { Text(partsLine).font(.footnote).foregroundStyle(.secondary) }
             Divider()
             NavigationLink(value: Route.vocabList(kid: nil, name: nil)) {
                 row("All words", "list.bullet")
