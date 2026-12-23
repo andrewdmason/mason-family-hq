@@ -241,8 +241,12 @@ struct ReadingReveal: View {
                 }
             }
             .font(.system(size: 44, weight: .black, design: .rounded))
+            // On a phone it's a little smaller, to stay on one line.
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
         }
         .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
     }
 
     // MARK: The cards

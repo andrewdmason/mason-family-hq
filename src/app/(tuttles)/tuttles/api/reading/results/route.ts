@@ -14,11 +14,33 @@ export const runtime = "nodejs";
  *     { results: [{ passage, level, correct, total, ms, at }] }
  *   → { kept, dropped }
  *
+ *   GET    the same headers
+ *   → { results: [{ passage, level, correct, total, ms, at }] }
+ *     so a passage done on one device isn't given out again on another.
+ *
  * The device sends every result it has each time, so sending again is
  * harmless: a passage already here is brought up to the copy just sent.
  * The caller is whoever Vocab would be playing as; a parent in the parents'
  * own view has none to send.
  */
+export async function GET(request: Request) {
+  const caller = await vocabCaller(request);
+  if ("error" in caller) return NextResponse.json({ error: caller.error }, { status: caller.status });
+  if (caller.parentView) return NextResponse.json({ error: "Reading isn't kept for the parents' view." }, { status: 403 });
+  const { data, error } = await createAdminClient()
+    .from("tuttles_reading_results")
+    .select("passage, level, correct, total, ms, done_at")
+    .eq("user_id", caller.userId)
+    .order("done_at");
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const results = (data ?? []).map(({ done_at, ...r }) => ({
+    ...r,
+    // Whole seconds: the app's date reader doesn't take fractions.
+    at: new Date(done_at).toISOString().replace(/\.\d+Z$/, "Z"),
+  }));
+  return NextResponse.json({ results }, NO_STORE);
+}
+
 export async function POST(request: Request) {
   const caller = await vocabCaller(request);
   if ("error" in caller) return NextResponse.json({ error: caller.error }, { status: caller.status });
