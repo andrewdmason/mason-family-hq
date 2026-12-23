@@ -1,8 +1,8 @@
 import MasonKit
 import SwiftUI
 
-// Tuttles on the iPhone: a homework tutor for the kids. It opens on a new chat with the
-// camera one tap away; classes, study and earlier chats are in the menu that
+// Tuttles on the iPhone: a homework tutor for the kids. It opens on what they have to do
+// today for the ISEE (Shared/TodayView.swift), with a new chat a tap away in the menu; classes, study and earlier chats are in the menu that
 // slides in from the left (SideMenu.swift). The tutor guides rather
 // than answers (src/lib/tuttles/prompt.ts), and parents read every chat on the
 // website at /tuttles.
@@ -37,7 +37,7 @@ struct RootView: View {
             }
         }
         .animation(.default, value: session.isSignedIn)
-        // The app opens on a new chat, so the menu behind it loads now: it's
+        // The menu behind what the app opens on loads now: it's
         // ready by the time anyone slides it open.
         .task(id: session.userID) {
             guard store.isDemo || session.userID != nil else { return }
@@ -74,7 +74,11 @@ struct ChatsView: View {
     @State private var town: Route?
     @GestureState private var dragX: CGFloat = 0
 
-    /// A new chat, or with `--demo --open <n>`, the nth canned one; `--list` opens the menu.
+    /// The family's day when the app was last in front: a kid's next one starts back at Today.
+    @State private var lastDay = MathStore.day()
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Today, or with `--demo --open <n>`, the nth canned chat; `--chat` is a new one, and `--list` opens the menu.
     private static var launch: (root: Route, path: [Route], menuOpen: Bool) {
         let args = CommandLine.arguments
         if let at = args.firstIndex(of: "--open"), args.count > at + 1, let n = Int(args[at + 1]),
@@ -95,7 +99,8 @@ struct ChatsView: View {
         if args.contains("--math") { return (mine ? .myMath : .math, [], false) }
         if args.contains("--house") { return (mine ? .myHouse : .house, [], false) }
         if args.contains("--dashboard") { return (.dashboard, [], false) }
-        return (.chat(UUID(), isNew: true), [], args.contains("--list"))
+        if args.contains("--chat") { return (.chat(UUID(), isNew: true), [], false) }
+        return (.today, [], args.contains("--list"))
     }
 
     var body: some View {
@@ -149,9 +154,15 @@ struct ChatsView: View {
             MemorySheet(memory: store.classes?.memory, name: store.classes?.student.name ?? "")
         }
         .onChange(of: store.viewer) {
-            // A view starts at its home: the Parent Dashboard for a parent, or a new chat for a kid.
+            // A view starts at its home: the Parent Dashboard for a parent, or Today for a kid.
             // The menu stays out, so the next pick is a tap away.
-            open(store.asParent ? .dashboard : .chat(UUID(), isNew: true), closingMenu: false)
+            open(store.asParent ? .dashboard : .today, closingMenu: false)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, lastDay != MathStore.day() else { return }
+            lastDay = MathStore.day()
+            // Not out from under a call or a passage left open overnight.
+            if !store.asParent, !menu.locked, !menu.running, town == nil { open(.today) }
         }
         .onAppear {
             if store.asParent, ![Route.dashboard, .week, .sectionReview, .mySections, .myVocab, .myReading, .myFormulas, .myTimes, .myMath, .myHouse].contains(root) {
@@ -198,6 +209,8 @@ struct ChatsView: View {
             TopicView(topic: topic, week: week, path: $path).menuButton(isRoot)
         case .classPage(let id):
             ClassPageView(courseID: id, path: $path).menuButton(isRoot)
+        case .today:
+            TodayView().menuButton(isRoot)
         case .classes:
             ClassesListView(path: $path).menuButton(isRoot)
         case .study:
@@ -212,6 +225,8 @@ struct ChatsView: View {
             VocabProgressView().menuButton(isRoot)
         case .reading, .myReading:
             ReadingHomeView().menuButton(isRoot)
+        case .formulaProgress(let progress):
+            FormulaProgressView(progress: progress)
         case .formulas, .myFormulas:
             FormulasHomeView().menuButton(isRoot)
         case .times, .myTimes:

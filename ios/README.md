@@ -133,7 +133,7 @@ their to-do has reached the database (`Shared/TodoAttachments.swift`).
 The kids' homework tutor, in `Tuttles/`: an iPhone app (`Tuttles/iPhone`, scheme
 `Tuttles`) and a Mac app (`Tuttles/Mac`, scheme `TuttlesMac`, below) on the
 same code (`Tuttles/Shared`). Bundle id and URL scheme `io.mason.tuttles` for
-both. It opens on a new chat; earlier ones are a step back. The tutor's rules
+both. For a kid it opens on Today (below); chats are in the menu. The tutor's rules
 are in `src/lib/tuttles/prompt.ts`.
 
 - `Shared/` is everything that isn't the shape of the device: the store, the
@@ -229,6 +229,30 @@ are in `src/lib/tuttles/prompt.ts`.
   straight in; `--live` is the real app there, sign-in and all, and so is
   `--website <url>`, which points the chat at another server.
 
+### Today
+
+`Shared/TodayView.swift` and `StudyPlan.swift`: what a kid opens Tuttles to,
+on the iPhone and the Mac. What they have to do today for the ISEE, how far
+they've got with each, and the way into it. The first opening of a new day
+starts there too.
+
+- What's asked is on the website, in `src/lib/tuttles/study-plan.ts`: the
+  minutes of Vocab and Formulas for each level, the order of the practice
+  sections, and days off. The app draws what `/tuttles/api/today` sends, so
+  changing any of it is a deploy, not a new app. `npm run
+  verify:tuttles-study-plan` checks it.
+- One practice section a day, in the test's order, until the day before the
+  test. Reading is in the app and counts its passages. The others are taken on
+  Test Innovators and checked off by the kid (`tuttles_study_checks`).
+- The last week and the next are kept on the device, so it opens with no
+  connection, and Vocab, Formulas and Reading count from the device's own
+  numbers where those are ahead of the website's.
+- The Parent Dashboard opens with the same thing for both kids
+  (`DashboardStudy`).
+- `--demo` opens on it: `--today-done`, `--today-off` and `--today-reading`
+  are its other days, and `--chat` opens on a new chat instead. On the Mac,
+  `--demo --render-study=<file.png>` draws it with no window.
+
 ### Reading
 
 `Tuttles/Shared/Reading`: ISEE Reading Comprehension practice, one passage at a
@@ -310,7 +334,7 @@ at the top counting up from nothing.
 ### Formulas
 
 `Tuttles/Shared/Formulas`: the math formulas the ISEE expects them to know by
-heart, for five minutes a day. On the iPhone and the Mac.
+heart, a few minutes a day until they do. On the iPhone and the Mac.
 
 - The test gives out no formula sheet, and ERB, which makes it, publishes no
   list of what to memorize. `FormulaSheet` is put together from the standards
@@ -319,21 +343,31 @@ heart, for five minutes a day. On the iPhone and the Mac.
   which levels it's for. Cones, spheres, the distance and midpoint formulas
   and the quadratic formula are left out: the bank never uses them, and the
   prep lists disagree about them.
-- The quiz is ten questions, each a different formula. The first time, it asks
+- A formula is mastered once it's right on the first try on three different
+  days, with longer between them each time; a miss starts the count over
+  (`FormulaMastery.swift`). Each day asks for the ones that are up again and
+  some not met yet, 15 at most and 3 at least, so it gets shorter as they're
+  mastered. A mastered one still comes back now and then. The website works
+  out the day's amount by the same rules (`formulaToday` in
+  `src/lib/tuttles/formulas.ts`) for Today and the Parent Dashboard, which
+  shows how many each kid has mastered and, behind that, every formula.
+- The quiz is the day's formulas. The first time, it asks
   which formula is right; after that, mostly to use it, with new numbers every
   time (`FormulaMaker`). Every wrong choice is a mistake somebody makes and
   says what the mistake was. A miss stays on the question, with why, until
-  they get it right. The ones missed last time come first in the next quiz.
+  they get it right, and it's asked again at the end. "Practice more" is ten
+  extra: getting one right before it's due doesn't count, but a miss does.
 - The sheet has every formula for their level, with a picture, an example and
   what to look out for.
 - The time is counted while the quiz or the sheet is open (`FormulasStore`),
   90 seconds at most between touches. It's kept on the device, a file for each
   person, and each day's total goes to `/tuttles/api/formulas/days`
   (`tuttles_formula_days`), a row for each device, which the Parent Dashboard
-  adds up. How well each formula is known stays on the device. No coins.
+  adds up. How well each formula is known goes along with it
+  (`tuttles_formula_known`), so their phone and the Mac agree. No coins.
 - `--demo --formulas` opens on it (`--formulas-lower` for the Lower Level's),
-  `--formulas-start` straight into a quiz (with `--formulas-met`, on using the
-  formulas), and `--formulas-sheet` on the sheet.
+  `--formulas-start` straight into a quiz (with `--formulas-met`, as if they'd
+  been at it a while), and `--formulas-sheet` on the sheet.
 
 ### Times Tables
 

@@ -29,7 +29,8 @@
     "verify:tuttles-house": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-house.mts",
     "verify:tuttles-town": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-town.mts",
     "verify:tuttles-dashboard": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-dashboard.mts",
-    "verify:tuttles-sections": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-sections.mts"
+    "verify:tuttles-sections": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-sections.mts",
+    "verify:tuttles-study-plan": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-study-plan.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.96.0",

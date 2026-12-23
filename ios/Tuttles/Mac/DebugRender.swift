@@ -17,11 +17,11 @@ enum DebugRender {
     static func start() {
         let run = Launch.value("render-run"), town = Launch.value("render-town"), walk = Launch.value("render-walk")
         let reading = Launch.value("render-reading"), reveal = Launch.value("render-reveal"), today = Launch.value("render-today")
-        let dashboard = Launch.value("render-dashboard")
+        let dashboard = Launch.value("render-dashboard"), study = Launch.value("render-study")
         if let folder = Launch.value("render-music") { renderMusic(to: folder) }
         if let folder = Launch.value("render-babble") { renderBabble(to: folder) }
         let sections = Launch.value("render-sections")
-        guard sections != nil || run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil else { return }
+        guard sections != nil || run != nil || town != nil || walk != nil || reading != nil || reveal != nil || today != nil || dashboard != nil || study != nil else { return }
         NSApp.setActivationPolicy(.prohibited)
         let parts = (Launch.value("render-size") ?? "1440x900").split(separator: "x").compactMap { Double($0) }
         let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1440, height: 900)
@@ -33,6 +33,7 @@ enum DebugRender {
         if let reveal { renderReveal(to: reveal, size: size) }
         if let today { renderToday(to: today, size: size) }
         if let dashboard { renderDashboard(to: dashboard) }
+        if let study { renderStudy(to: study) }
         if let run { renderRun(to: run, size: size) }
         if let town { renderTown(to: town, size: size) }
         if let walk { renderWalk(to: walk, size: size) }
@@ -169,6 +170,25 @@ enum DebugRender {
                                  dayDone: CommandLine.arguments.contains("--render-day-done"), settled: true,
                                  atChest: CommandLine.arguments.contains("--render-chest"), done: {})
             .frame(width: size.width, height: size.height)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// `--render-study=<file.png>`: a kid's Today on the demo's day (`--today-done`, `--today-off` and
+    /// `--today-reading` as in the demo), `--dark` in the dark. Drawn without a window, so without the glass.
+    private static func renderStudy(to path: String) {
+        let plan = DemoStudyPlan.plan
+        guard let day = plan.day(plan.today) else { exit(1) }
+        let dark = CommandLine.arguments.contains("--dark")
+        let view = TodayPage(plan: plan, day: day, plain: true)
+            .padding(30)
+            .frame(width: 760)
+            .background(dark ? Color(white: 0.12) : Color(red: 0.99, green: 0.95, blue: 0.93))
+            .environment(ChatStore())
+            .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         guard let image = renderer.cgImage,

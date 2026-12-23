@@ -1,10 +1,10 @@
 import SwiftUI
 
-// What Formulas keeps: how well each formula is known, and how long was spent
-// on it each day, which is what the Parent Dashboard shows (5 minutes a day
-// is the goal). It's kept on the device it was done on, a file for each
-// person, and each day's minutes and answers are sent to the website
-// (/tuttles/api/formulas/days). No coins: it's a short daily habit, not a game.
+// What Formulas keeps: how well each formula is known (FormulaMastery.swift),
+// and how long was spent on it each day. It's kept on the device, a file for
+// each person, and the website (/tuttles/api/formulas/days) puts a kid's
+// devices together and shows the parents. No coins: it's a short daily habit,
+// not a game.
 
 /// One day's Formulas on one device.
 struct FormulaDay: Codable, Hashable {
@@ -12,6 +12,8 @@ struct FormulaDay: Codable, Hashable {
     var answered = 0
     /// Right on the first try.
     var correct = 0
+    /// The day's formulas were all done. Nil in a file from before mastery.
+    var done: Bool?
 }
 
 @MainActor
@@ -36,10 +38,24 @@ final class FormulasStore: DailyPractice {
     /// The quiz and the sheet are what count.
     var clock = PracticeClock()
     let dailyMinutes = FormulaRules.dailyMinutes
-    let goalNote = "Five minutes a day. The quiz and the sheet both count."
+    let goalNote = "The quiz and the sheet both count."
 
     var known: [String: FormulaKnown] { saved.known }
     var hasUnsent: Bool { !saved.unsent.isEmpty }
+
+    /// The day's formulas, for the level last opened at.
+    var today: FormulaToday { today(saved.level ?? .middle) }
+
+    func today(_ level: VocabLevel, at now: Date = .now) -> FormulaToday {
+        FormulaRules.today(level, known: saved.known, on: MathStore.day(now))
+    }
+
+    /// Which level's formulas are theirs, once it's known.
+    func use(_ level: VocabLevel) {
+        guard saved.level != level else { return }
+        saved.level = level
+        save()
+    }
 
     /// Open the store for whoever the app is being used as.
     func open(for owner: UUID) {
@@ -50,9 +66,9 @@ final class FormulasStore: DailyPractice {
     }
 
     /// For a look at it with nothing kept or sent: the demo, and the tests.
-    func openEmpty(known: [String: FormulaKnown] = [:]) {
+    func openEmpty(known: [String: FormulaKnown] = [:], level: VocabLevel? = nil) {
         owner = nil
-        saved = Saved(known: known)
+        saved = Saved(known: known, level: level)
         clock = PracticeClock()
     }
 
@@ -66,15 +82,14 @@ final class FormulasStore: DailyPractice {
 
     /// A question got right in the end; `firstTry` is what counts.
     func record(_ formula: String, firstTry: Bool, at now: Date = .now) {
-        change(MathStore.day(now)) {
+        let day = MathStore.day(now)
+        saved.known[formula, default: FormulaKnown()].answered(firstTry: firstTry, on: day, at: now)
+        let isDone = saved.level.map { today($0, at: now).isDone } ?? false
+        change(day) {
             $0.answered += 1
             if firstTry { $0.correct += 1 }
+            if isDone { $0.done = true }
         }
-        var k = saved.known[formula] ?? FormulaKnown()
-        k.asked += 1
-        k.streak = firstTry ? k.streak + 1 : 0
-        k.last = now
-        saved.known[formula] = k
         save()
     }
 
@@ -93,15 +108,17 @@ final class FormulasStore: DailyPractice {
     /// have. Nothing goes from the parents' view of the kids, the demo or the tests.
     func upload(_ store: ChatStore, level: VocabLevel? = nil) async {
         guard let owner, owner == store.ownerID, !store.isDemo, !store.showingParentView else { return }
-        if let level { saved.level = level }
+        if let level { use(level) }
         guard let level = saved.level, let token = try? await store.client.auth.session.accessToken else { return }
-        struct Sent: Encodable { let day: String; let ms: Int; let answered: Int; let correct: Int }
-        struct Body: Encodable { let device: String; let level: String; let days: [Sent] }
-        struct Reply: Decodable { let elsewhere: [String: Int] }
+        struct Sent: Encodable { let day: String; let ms: Int; let answered: Int; let correct: Int; let done: Bool }
+        struct Body: Encodable { let device: String; let level: String; let days: [Sent]; let known: [String: FormulaKnown] }
+        // (No `known` from an older website.)
+        struct Reply: Decodable { let elsewhere: [String: Int]; let known: [String: FormulaKnown]? }
         guard self.owner == owner, owner == store.ownerID else { return }
         let sending = saved.unsent.reduce(into: [String: FormulaDay]()) { $0[$1] = saved.days[$1] }
         let body = Body(device: saved.device, level: level.rawValue,
-                        days: sending.map { Sent(day: $0.key, ms: $0.value.ms, answered: $0.value.answered, correct: $0.value.correct) })
+                        days: sending.map { Sent(day: $0.key, ms: $0.value.ms, answered: $0.value.answered, correct: $0.value.correct, done: $0.value.done ?? false) },
+                        known: saved.known)
         guard let data = try? Self.encoder.encode(body) else { return }
         var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/formulas/days"))
         request.httpMethod = "POST"
@@ -116,7 +133,15 @@ final class FormulasStore: DailyPractice {
         // A day that moved on while it was being sent goes again next time.
         for (day, sent) in sending where saved.days[day] == sent { saved.unsent.remove(day) }
         saved.elsewhere = reply.elsewhere
+        take(reply.known ?? [:])
         save()
+    }
+
+    /// Another device's formulas: of each, whichever was answered last.
+    func take(_ known: [String: FormulaKnown]) {
+        for (id, theirs) in known where FormulaSheet.formula(id) != nil && theirs.at > (saved.known[id]?.at ?? -1) {
+            saved.known[id] = theirs
+        }
     }
 
     // MARK: The file

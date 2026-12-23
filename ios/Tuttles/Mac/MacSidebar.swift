@@ -13,15 +13,16 @@ struct MacSidebar: View {
 
     /// A row that can be the one open.
     private enum Item: Hashable {
-        case dashboard, week, classes, study, sections, sectionReview, mySections, vocab, reading, formulas, times, math, house, myVocab, myReading, myFormulas, myTimes, myMath, myHouse
+        case dashboard, week, today, classes, study, sections, sectionReview, mySections, vocab, reading, formulas, times, math, house, myVocab, myReading, myFormulas, myTimes, myMath, myHouse
         case thread(UUID)
     }
 
     private var selection: Binding<Item?> {
         Binding {
             switch current {
-            case .dashboard: .dashboard
+            case .dashboard, .formulaProgress: .dashboard
             case .week: .week
+            case .today: .today
             case .classes, .classPage: .classes
             case .study, .studySet: .study
             case .sections: .sections
@@ -46,6 +47,7 @@ struct MacSidebar: View {
             switch item {
             case .dashboard: open(.dashboard)
             case .week: open(.week)
+            case .today: open(.today)
             case .classes: open(.classes)
             case .study: open(.study)
             case .sections: open(.sections)
@@ -77,6 +79,7 @@ struct MacSidebar: View {
                     place("Practice Tests", "pencil.and.list.clipboard").tag(Item.sectionReview)
                     place("This week", "calendar").tag(Item.week)
                 } else {
+                    place("Today", "checkmark.circle").tag(Item.today)
                     place("Classes", "books.vertical").tag(Item.classes)
                     place("Study", "checklist").tag(Item.study)
                     place("Practice Tests", "pencil.and.list.clipboard").tag(Item.sections)

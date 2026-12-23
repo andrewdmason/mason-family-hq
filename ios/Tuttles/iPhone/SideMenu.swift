@@ -47,6 +47,7 @@ struct SideMenu: View {
                     place("Practice Tests", systemImage: "pencil.and.list.clipboard", .sectionReview)
                     place("This week", systemImage: "calendar", .week)
                 } else {
+                    place("Today", systemImage: "checkmark.circle", .today)
                     place("Classes", systemImage: "books.vertical", .classes)
                     place("Study", systemImage: "checklist", .study)
                     place("Practice Tests", systemImage: "pencil.and.list.clipboard", .sections)
