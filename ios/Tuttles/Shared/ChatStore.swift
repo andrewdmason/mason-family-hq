@@ -316,17 +316,17 @@ final class ChatStore {
     /// the demo without being asked, so tapping its icon there opens straight
     /// in; `--live` (or `--website <url>`) is the real thing, sign-in and all.
     let isDemo = ChatStore.demo
-    private static let demo = demo(launchedWith: CommandLine.arguments, onSimulator: onSimulator)
+    nonisolated static let demo = demo(launchedWith: CommandLine.arguments, onSimulator: onSimulator)
 
-    static func demo(launchedWith args: [String], onSimulator: Bool) -> Bool {
+    nonisolated static func demo(launchedWith args: [String], onSimulator: Bool) -> Bool {
         if args.contains("--demo") { return true }
         return onSimulator && !args.contains("--live") && !args.contains("--website")
     }
 
     #if targetEnvironment(simulator)
-    private static let onSimulator = true
+    private nonisolated static let onSimulator = true
     #else
-    private static let onSimulator = false
+    private nonisolated static let onSimulator = false
     #endif
 
     var client: SupabaseClient { Session.shared.client }

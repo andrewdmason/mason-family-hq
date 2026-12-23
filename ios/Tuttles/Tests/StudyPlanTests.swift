@@ -65,4 +65,41 @@ final class StudyPlanTests: XCTestCase {
     @MainActor func testTheParentDashboardHasThem() {
         XCTAssertTrue(DemoDashboard.payload.kids.allSatisfy { $0.study?.count == 7 })
     }
+
+    /// The day's section is taken in the app, unless it's one to check off.
+    func testTheSectionOpensPracticeTests() throws {
+        let byHand = try XCTUnwrap(plan().day("2026-12-24")?.items[2])
+        XCTAssertNil(byHand.route)
+        let here = StudyItem(id: "section", kind: "section", title: "", detail: "", unit: "count", goal: 1, amount: 0, met: false, byHand: false)
+        XCTAssertEqual(here.route, .sections)
+    }
+
+    /// The demo is one app: what a kid does in it is on their Today and the parents' pages, and only theirs.
+    @MainActor func testWhatAKidDoesInTheDemoShowsEverywhere() throws {
+        let kid = DemoFamily.oscar, today = MathStore.day()
+        func item(_ kid: DemoFamily.Kid, _ id: String) -> StudyItem? {
+            DemoFamily.open(kid)
+            return DemoStudyPlan.plan(kid).day(today)?.items.first { $0.id == id }
+        }
+        let before = try XCTUnwrap(item(kid, "formulas")), others = item(DemoFamily.sebastian, "formulas")
+        XCTAssertEqual(item(kid, "section")?.met, false)
+
+        DemoFamily.open(kid)
+        var dice = Dice(seed: 1)
+        for q in FormulaRules.quiz(kid.level, known: FormulasStore.shared.known, on: today, using: &dice).prefix(2) {
+            FormulasStore.shared.record(q.formula, firstTry: true)
+        }
+        let result = DemoSections.result(try XCTUnwrap(SectionStore.shared.next), daysAgo: 0)
+        SectionStore.shared.record(result)
+
+        XCTAssertEqual(item(DemoFamily.sebastian, "formulas"), others)
+        XCTAssertEqual(item(DemoFamily.sebastian, "section")?.met, false)
+        XCTAssertEqual(item(kid, "formulas")?.amount, before.amount + 2)
+        XCTAssertEqual(item(kid, "section")?.met, true)
+        let dashboard = try XCTUnwrap(DemoDashboard.payload.kids.first { $0.name == "Oscar" })
+        XCTAssertEqual(dashboard.study?.last?.items.first { $0.id == "section" }?.detail, "\(result.correct) of \(result.total) right.")
+        XCTAssertEqual(dashboard.days.last?.formulasAnswered, before.amount + 2)
+        XCTAssertTrue(DemoSections.kids.first { $0.name == "Oscar" }!.results.contains { $0.section == result.section })
+        XCTAssertFalse(DemoSections.kids.first { $0.name == "Sebastian" }!.results.contains { MathStore.day($0.at) == today })
+    }
 }

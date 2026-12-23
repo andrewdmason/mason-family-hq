@@ -77,14 +77,18 @@ enum DemoSections {
         return .init(level: level, plan: plan, sections: all, results: [result(quant, daysAgo: 1, tried: false)])
     }
 
+    /// What each kid has taken in the demo, for the parents.
     static var kids: [ParentSectionsPayload.Kid] {
-        [("Oscar", VocabLevel.lower, "a"), ("Sebastian", .middle, "b")].map { name, level, digit in
-            let taken = [section(.quantitative, level), section(.reading, level)]
-            var first = result(taken[0], daysAgo: 1)
-            first.reviewed = Array(first.misses(in: taken[0]).prefix(1))
-            return .init(id: "00000000-0000-0000-0000-00000000000\(digit)", name: name, level: level,
-                         plan: [.init(kind: .math, section: "x"), .init(kind: .verbal, section: "y")],
-                         results: [first, result(taken[1], daysAgo: 2)], sections: taken)
+        [DemoFamily.oscar, DemoFamily.sebastian].map { kid in
+            let store = SectionStore.shared
+            store.openDemo(kid)
+            var results = store.results
+            // One miss of the one taken before the demo began has been gone over.
+            if let last = results.indices.last, let section = store.section(results[last].section) {
+                results[last].reviewed = Array(results[last].misses(in: section).prefix(1))
+            }
+            return .init(id: kid.id.uuidString.lowercased(), name: kid.name, level: kid.level, plan: store.plan,
+                         results: results, sections: results.compactMap { store.section($0.section) })
         }
     }
 }

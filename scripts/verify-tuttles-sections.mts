@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import {
   SECTION_ORDER, mergeRetried, minutesFor, parseSectionResults, passageIds, readingId, readingSection, readingSections,
-  sectionDays, sectionPlan, sectionProblems, type SectionContent, type SectionKind, type SectionLevel, type StoredPassage, type StoredSection,
+  sectionPlan, sectionProblems, type SectionContent, type SectionKind, type SectionLevel, type StoredPassage, type StoredSection,
 } from "../src/lib/tuttles/sections";
 
 import lower from "../src/lib/tuttles/sections-content/lower.json";
@@ -70,10 +70,6 @@ assert.equal(readingSection("reading:gone-1", "lower", []), null);
 // A short section keeps the test's pace.
 assert.equal(minutesFor("lower", "verbal", 34), 20);
 assert.equal(minutesFor("middle", "math", 24), 20);
-
-// Days are the family's: 2am UTC is the evening before.
-const days = sectionDays([{ done_at: "2026-12-25T02:00:00Z", correct: 20, total: 25, ms: 1000 }], "America/Los_Angeles");
-assert.deepEqual(days.get("2026-12-24"), { done: 1, correct: 20, total: 25, ms: 1000 });
 
 // What a device sends.
 const good = { section: "v1", level: "lower", kind: "verbal", picked: [0, -1, 2], retried: [-1, 1, -1], questionMs: [5, 0, 9], late: [2, 2], correct: 2, inTime: 1, total: 3, ms: 14, at: "2026-12-24T20:00:00Z" };

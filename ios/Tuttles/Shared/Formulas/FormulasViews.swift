@@ -45,10 +45,9 @@ struct FormulasHomeView: View {
     private func open() async {
         store.openHouse()
         if store.isDemo {
-            // `--formulas-met`: as if they'd been at it a while, so the quiz is mostly on using them.
-            let level: VocabLevel = CommandLine.arguments.contains("--formulas-lower") ? .lower : .middle
-            formulas.openEmpty(known: CommandLine.arguments.contains("--formulas-met") ? DemoFormulas.known(level) : [:], level: level)
-            show(level)
+            let who = DemoFamily.using(store)
+            formulas.openDemo(who)
+            show(who.level)
             return
         }
         if let owner = store.ownerID { formulas.open(for: owner) }

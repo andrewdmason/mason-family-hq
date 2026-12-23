@@ -8,6 +8,7 @@
 // (scripts/verify-tuttles-study-plan.mts); the reading is in study-plan-db.ts.
 
 import { FORMULAS_BY_MASTERY, FORMULAS_MOST, FORMULAS_OLD_GOAL_MS, formulaToday, type FormulasKnown } from "@/lib/tuttles/formulas";
+import { SECTION_FORMAT, type SectionKind } from "@/lib/tuttles/sections";
 import { TEST_DATE, addDays, daysBetween } from "@/lib/words/schedule";
 
 export type StudyLevel = "lower" | "middle";
@@ -34,21 +35,14 @@ const MINUTES: { from: string; lower: Minutes; middle: Minutes }[] = [
 ];
 type Minutes = { vocab: number };
 
-export type Section = "verbal" | "quantitative" | "reading" | "math";
+const ROUND: SectionKind[] = ["verbal", "quantitative", "reading", "math"];
 
-/** The order the sections are taken in, one a day, over and over: the test's own. */
-export const SECTION_ORDER: Section[] = ["verbal", "quantitative", "reading", "math"];
-
-/** Each section as the real test has it: questions, and minutes to do them in. */
-const SECTIONS: Record<Section, { name: string } & Record<StudyLevel, { questions: number; minutes: number }>> = {
-  verbal: { name: "Verbal Reasoning", lower: { questions: 34, minutes: 20 }, middle: { questions: 40, minutes: 20 } },
-  quantitative: { name: "Quantitative Reasoning", lower: { questions: 38, minutes: 35 }, middle: { questions: 37, minutes: 35 } },
-  reading: { name: "Reading Comprehension", lower: { questions: 25, minutes: 25 }, middle: { questions: 36, minutes: 35 } },
-  math: { name: "Mathematics Achievement", lower: { questions: 30, minutes: 30 }, middle: { questions: 47, minutes: 40 } },
+const SECTION_NAMES: Record<SectionKind, string> = {
+  verbal: "Verbal Reasoning",
+  quantitative: "Quantitative Reasoning",
+  reading: "Reading Comprehension",
+  math: "Mathematics Achievement",
 };
-
-/** Reading passages in a whole section: the ones in the app are taken one at a time, so a section is this many of them. */
-export const READING_PASSAGES: Record<StudyLevel, number> = { lower: 5, middle: 6 };
 
 /** One thing to do on a day, and how much of it is done. */
 export type StudyItem = {
@@ -75,10 +69,21 @@ export type StudyDone = {
   /** Time on Vocab, by day. */
   vocabMs: Map<string, number>;
   formulas: FormulasDone;
-  /** Reading passages finished in the app, by day. */
-  passages: Map<string, number>;
+  sections: SectionsDone;
   /** Things checked off by hand, as "2026-12-23 section". */
   checks: Set<string>;
+};
+
+/**
+ * Practice test sections: the last one finished each day, and those still to
+ * come, the next one first (sectionPlan in sections.ts, the same order
+ * Practice Tests goes by). `next` is null where the app has none at all: then
+ * the day's is done on Test Innovators and checked off by hand.
+ */
+export type SectionsDone = {
+  today: string;
+  taken: Map<string, { kind: SectionKind; correct: number; total: number }>;
+  next: { kind: SectionKind; questions: number; minutes: number }[] | null;
 };
 
 /** Formulas: how well each is known now, which is what today's amount comes from, and the days gone by. */
@@ -92,10 +97,10 @@ export function isDayOff(level: StudyLevel, day: string, off = DAYS_OFF): boolea
 
 export const inPlan = (day: string) => day >= PLAN_START && day <= PLAN_END;
 
-/** The section for a day: the next in the order for every day studied before it. */
-export function sectionFor(level: StudyLevel, day: string, off = DAYS_OFF): Section {
+/** The section for a day when the app has none: the test's own order, a day at a time. */
+export function sectionFor(level: StudyLevel, day: string, off = DAYS_OFF): SectionKind {
   const before = Array.from({ length: Math.max(0, daysBetween(PLAN_START, day)) }, (_, i) => addDays(PLAN_START, i));
-  return SECTION_ORDER[before.filter((d) => !isDayOff(level, d, off)).length % SECTION_ORDER.length];
+  return ROUND[before.filter((d) => !isDayOff(level, d, off)).length % ROUND.length];
 }
 
 /** What a day asks of a kid, and how far they've got. Nothing on a day off, or outside the plan. */
@@ -110,8 +115,8 @@ export function studyDay(level: StudyLevel, day: string, done: StudyDone, off = 
       timed("vocab", "Vocab", minutes.vocab, done.vocabMs.get(day) ?? 0),
       formulasItem(level, day, done.formulas),
       sectionItem(level, day, done, off),
-      // (No minutes of something: not asked for that day.)
-    ].filter((i) => i.goal > 0),
+      // (No minutes of something, or no sections left: not asked for that day.)
+    ].filter((i): i is StudyItem => i !== null && i.goal > 0),
   };
 }
 
@@ -144,18 +149,31 @@ function formulasItem(level: StudyLevel, day: string, { today, known, days }: Fo
 /** About how long a formula question takes (FormulaRules.secondsEach). */
 const FORMULA_SECONDS = 20;
 
-/** The day's practice section: Reading is in the app and counts itself; the others are on Test Innovators, checked off by hand. */
-function sectionItem(level: StudyLevel, day: string, done: StudyDone, off: typeof DAYS_OFF): StudyItem {
-  const which = sectionFor(level, day, off);
-  const { name, [level]: { questions, minutes } } = SECTIONS[which];
-  const base = { id: "section", title: `${name} section`, unit: "count" as const };
-  if (which === "reading") {
-    const goal = READING_PASSAGES[level];
-    const amount = done.passages.get(day) ?? 0;
-    return { ...base, kind: "reading", detail: `${goal} passages, here in Tuttles. The test gives you ${minutes} minutes for them.`, goal, amount, met: amount >= goal, byHand: false };
+/**
+ * The day's practice section: taken in the app, which counts it by itself. A
+ * day it was done says which and how it went; today and the days ahead go down
+ * the order, a day off moving the rest along. Null once every section is done.
+ */
+function sectionItem(level: StudyLevel, day: string, done: StudyDone, off: typeof DAYS_OFF): StudyItem | null {
+  const { today, taken, next } = done.sections;
+  const item = (title: string, detail: string, met: boolean, byHand = false): StudyItem => ({
+    id: "section", kind: "section", title, detail, unit: "count", goal: 1, amount: met ? 1 : 0, met, byHand,
+  });
+  const did = taken.get(day);
+  if (did) return item(`${SECTION_NAMES[did.kind]} section`, `${did.correct} of ${did.total} right.`, true);
+  const checked = done.checks.has(checkKey(day, "section"));
+  if (checked || next === null) {
+    const which = sectionFor(level, day, off);
+    const { questions, minutes } = SECTION_FORMAT[level][which];
+    return item(`${SECTION_NAMES[which]} section`, `On Test Innovators: ${questions} questions in ${minutes} minutes.`, checked, true);
   }
-  const met = done.checks.has(checkKey(day, "section"));
-  return { ...base, kind: "section", detail: `On Test Innovators: ${questions} questions in ${minutes} minutes.`, goal: 1, amount: met ? 1 : 0, met, byHand: true };
+  // A day gone by with none done.
+  if (day < today) return item("Practice test section", "", false);
+  // How many come before it: one for each day of studying from today, but for today if it's done.
+  const ahead = Array.from({ length: daysBetween(today, day) }, (_, i) => addDays(today, i));
+  const before = ahead.filter((d) => inPlan(d) && !isDayOff(level, d, off) && !(d === today && (taken.has(d) || done.checks.has(checkKey(d, "section")))));
+  const slot = next[before.length];
+  return slot ? item(`${SECTION_NAMES[slot.kind]} section`, `${slot.questions} questions in ${slot.minutes} minutes, timed like the real test.`, false) : null;
 }
 
 /** How many days back and ahead are sent: the week behind to look at, and enough ahead for a device that's offline. */
@@ -180,7 +198,7 @@ export function parseCheck(body: unknown, level: StudyLevel, today: string): { d
   const { day, item, done } = body as Record<string, unknown>;
   if (typeof day !== "string" || typeof item !== "string" || typeof done !== "boolean") return { error: "day, item and done are needed" };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today || day < addDays(today, -DAYS_BACK)) return { error: "that day can't be changed" };
-  const nothing: StudyDone = { vocabMs: new Map(), formulas: { today, known: {}, days: [] }, passages: new Map(), checks: new Set() };
+  const nothing: StudyDone = { vocabMs: new Map(), formulas: { today, known: {}, days: [] }, sections: { today, taken: new Map(), next: null }, checks: new Set() };
   if (!studyDay(level, day, nothing).items.some((i) => i.id === item && i.byHand)) return { error: "that isn't something to check off" };
   return { day, item, done };
 }

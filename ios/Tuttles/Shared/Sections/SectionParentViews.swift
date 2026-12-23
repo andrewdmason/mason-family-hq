@@ -30,7 +30,17 @@ final class ParentSections {
     func load(_ store: ChatStore) async {
         defer { loaded = true }
         if store.isDemo {
-            if kids.isEmpty { kids = DemoSections.kids }
+            // What the kids have done in the demo, with the ticks made here.
+            let ticked = Dictionary(uniqueKeysWithValues: kids.map { kid in
+                (kid.id, Dictionary(uniqueKeysWithValues: kid.results.map { ($0.section, $0.reviewed) }))
+            })
+            kids = DemoSections.kids.map { kid in
+                var kid = kid
+                for i in kid.results.indices {
+                    if let reviewed = ticked[kid.id]?[kid.results[i].section] { kid.results[i].reviewed = reviewed }
+                }
+                return kid
+            }
             return
         }
         guard let token = try? await store.client.auth.session.accessToken else { return }

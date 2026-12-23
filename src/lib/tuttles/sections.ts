@@ -4,7 +4,6 @@
 // checked by scripts/verify-tuttles-sections.mts; the reading and writing is
 // in sections-db.ts. The app's side is ios/Tuttles/Shared/Sections.
 
-import { dayIn } from "@/lib/tuttles/math";
 
 export type SectionKind = "verbal" | "quantitative" | "reading" | "math";
 export type SectionLevel = "lower" | "middle";
@@ -232,21 +231,6 @@ export function sectionPlan(done: { section: string; kind: SectionKind }[], avai
   const next = slots.findIndex((s) => s.section);
   if (next > 0) slots.unshift(...slots.splice(next, 1));
   return slots;
-}
-
-/** What was done each day here: a day with one in it has its section done. For the dashboards. */
-export function sectionDays(
-  results: { done_at: string; correct: number; total: number; ms: number }[],
-  tz: string,
-): Map<string, { done: number; correct: number; total: number; ms: number }> {
-  const dayOf = dayIn(tz);
-  const days = new Map<string, { done: number; correct: number; total: number; ms: number }>();
-  for (const r of results) {
-    const day = dayOf(r.done_at);
-    const d = days.get(day) ?? { done: 0, correct: 0, total: 0, ms: 0 };
-    days.set(day, { done: d.done + 1, correct: d.correct + r.correct, total: d.total + r.total, ms: d.ms + r.ms });
-  }
-  return days;
 }
 
 export const MAX_SECTION_RESULTS = 200;

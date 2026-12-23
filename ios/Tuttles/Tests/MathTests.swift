@@ -151,11 +151,11 @@ final class MathTests: XCTestCase {
     }
 
     func testMathWaitsForTodaysVocab() {
-        // Oscar hasn't done today's ten minutes; Sebastian has.
+        // Sebastian hasn't done today's ten minutes; Oscar has.
         let oscar = DemoVocab.home(parent: false, kid: "Oscar").overview
         let sebastian = DemoVocab.home(parent: false, kid: "Sebastian").overview
-        XCTAssertEqual(MathGate.from(oscar), .locked(ms: 0, goalMs: oscar!.day!.goalMs))
-        XCTAssertEqual(MathGate.from(sebastian), .open)
+        XCTAssertEqual(MathGate.from(sebastian), .locked(ms: 0, goalMs: sebastian!.day!.goalMs))
+        XCTAssertEqual(MathGate.from(oscar), .open)
         // Not set up for Vocab: nothing to wait for.
         XCTAssertEqual(MathGate.from(nil), .open)
     }

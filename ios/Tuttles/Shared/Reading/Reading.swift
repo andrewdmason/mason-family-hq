@@ -478,7 +478,13 @@ final class ReadingStore {
         saved = (try? Data(contentsOf: file(owner))).flatMap { try? Self.decoder.decode(Saved.self, from: $0) } ?? Saved()
     }
 
-    /// For a look at it with nothing kept: the demo, and the tests.
+    /// The demo's: the placeholders, kept for each of them until the app's closed.
+    func openDemo(_ who: DemoFamily.Kid) {
+        open(for: who.id)
+        bankOnly = true
+    }
+
+    /// For a look at it with nothing kept: the tests.
     func openEmpty() {
         bankOnly = true
         owner = nil
@@ -629,8 +635,7 @@ final class ReadingStore {
     }
 
     private func file(_ owner: UUID) -> URL {
-        let root = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "io.mason.tuttles")
-        return root.appending(path: "reading").appending(path: owner.uuidString.lowercased() + ".json")
+        KeptFiles.folder.appending(path: "reading").appending(path: owner.uuidString.lowercased() + ".json")
     }
 
     private static let encoder: JSONEncoder = {

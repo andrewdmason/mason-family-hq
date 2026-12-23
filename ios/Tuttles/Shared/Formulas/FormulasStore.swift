@@ -65,11 +65,20 @@ final class FormulasStore: DailyPractice {
         clock.restart()
     }
 
-    /// For a look at it with nothing kept or sent: the demo, and the tests.
+    /// For a look at it with nothing kept or sent: the tests.
     func openEmpty(known: [String: FormulaKnown] = [:], level: VocabLevel? = nil) {
         owner = nil
         saved = Saved(known: known, level: level)
         clock = PracticeClock()
+    }
+
+    /// The demo's: kept for each of them until the app's closed. `--formulas-new` has met none yet.
+    func openDemo(_ who: DemoFamily.Kid) {
+        let fresh = !FileManager.default.fileExists(atPath: file(who.id).path)
+        open(for: who.id)
+        guard fresh, saved.level == nil else { return }
+        saved = Saved(known: CommandLine.arguments.contains("--formulas-new") ? [:] : DemoFormulas.known(who.level), level: who.level)
+        save()
     }
 
     // MARK: Time
@@ -154,8 +163,7 @@ final class FormulasStore: DailyPractice {
     }
 
     private func file(_ owner: UUID) -> URL {
-        URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "io.mason.tuttles")
-            .appending(path: "formulas").appending(path: owner.uuidString.lowercased() + ".json")
+        KeptFiles.folder.appending(path: "formulas").appending(path: owner.uuidString.lowercased() + ".json")
     }
 
     private static let encoder: JSONEncoder = {

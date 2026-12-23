@@ -177,10 +177,11 @@ enum DebugRender {
         try? png.write(to: URL(fileURLWithPath: path))
     }
 
-    /// `--render-study=<file.png>`: a kid's Today on the demo's day (`--today-done`, `--today-off` and
-    /// `--today-reading` as in the demo), `--dark` in the dark. Drawn without a window, so without the glass.
+    /// `--render-study=<file.png>`: a kid's Today on the demo's day (`--today-done`, `--today-off`
+    /// as in the demo), `--dark` in the dark. Drawn without a window, so without the glass.
     private static func renderStudy(to path: String) {
-        let plan = DemoStudyPlan.plan
+        DemoFamily.open(DemoFamily.sebastian)
+        let plan = DemoStudyPlan.plan(DemoFamily.sebastian)
         guard let day = plan.day(plan.today) else { exit(1) }
         let dark = CommandLine.arguments.contains("--dark")
         let view = TodayPage(plan: plan, day: day, plain: true)

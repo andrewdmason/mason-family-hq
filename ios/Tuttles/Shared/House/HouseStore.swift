@@ -1036,7 +1036,7 @@ extension ChatStore {
     func openHouse() {
         guard !showingParentView else { return }
         let owner = ownerID ?? UUID(uuidString: "00000000-0000-0000-0000-00000000d0e0")!
-        let demoName = CommandLine.arguments.contains("--math-oscar") ? "Oscar" : "Sebastian"
+        let demoName = CommandLine.arguments.contains("--math-oscar") ? "Oscar" : actingKid?.name ?? "Sebastian"
         let name = isDemo ? demoName : actingKid?.name ?? Session.shared.name?.split(separator: " ").first.map(String.init)
         let math = MathStore.shared, house = HouseStore.shared
         let local = vocabOpenLocal()

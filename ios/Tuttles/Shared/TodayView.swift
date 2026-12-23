@@ -250,6 +250,7 @@ struct StudyWeek: View {
 /// studying, what's left of it, and the week.
 struct DashboardStudy: View {
     let payload: DashboardPayload
+    @Environment(\.navigate) private var navigate
 
     private var kids: [(kid: DashboardPayload.Kid, days: [StudyDay], today: StudyDay)] {
         payload.kids.compactMap { kid in
@@ -271,7 +272,7 @@ struct DashboardStudy: View {
             } header: {
                 Text("Today's studying")
             } footer: {
-                Text("What each kid sees when they open Tuttles. Sections on Test Innovators are checked off by the kid.")
+                Text("What each kid sees when they open Tuttles. Once a section is done, tap it to go over the misses together.")
             }
         }
     }
@@ -285,21 +286,35 @@ struct DashboardStudy: View {
                     .foregroundStyle(today.isDone ? VocabLook.rightText : .secondary)
             }
             ForEach(today.items) { item in
-                HStack(spacing: 10) {
-                    StudyMark(item: item, size: 20)
-                    Text(item.title).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    if let progress = item.progress {
-                        Text(progress).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
-                    }
+                if item.kind == "section", item.met, !item.byHand {
+                    Button { navigate.go(.sectionReview) } label: { row(item).contentShape(.rect) }.buttonStyle(.plain)
+                } else {
+                    row(item)
                 }
-                .font(.subheadline)
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(item.met ? "Done" : "Not done yet")
             }
             StudyWeek(days: days, today: today)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func row(_ item: StudyItem) -> some View {
+        let opens = item.kind == "section" && item.met && !item.byHand
+        return HStack(spacing: 10) {
+            StudyMark(item: item, size: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                if opens { Text(item.detail).foregroundStyle(.secondary) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let progress = item.progress {
+                Text(progress).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
+            }
+            if opens { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(item.met ? "Done" : "Not done yet")
     }
 
     private func standing(_ day: StudyDay) -> String {

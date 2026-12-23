@@ -237,20 +237,22 @@ they've got with each, and the way into it. The first opening of a new day
 starts there too.
 
 - What's asked is on the website, in `src/lib/tuttles/study-plan.ts`: the
-  minutes of Vocab and Formulas for each level, the order of the practice
-  sections, and days off. The app draws what `/tuttles/api/today` sends, so
+  minutes of Vocab and Formulas for each level, and days off. The app draws what `/tuttles/api/today` sends, so
   changing any of it is a deploy, not a new app. `npm run
   verify:tuttles-study-plan` checks it.
-- One practice section a day, in the test's order, until the day before the
-  test. Reading is in the app and counts its passages. The others are taken on
-  Test Innovators and checked off by the kid (`tuttles_study_checks`).
+- One practice section a day until the day before the test: the next in
+  Practice Tests' own order (`src/lib/tuttles/sections.ts`), done when one is
+  finished that day. If the app has none to give, the day's is on Test
+  Innovators and checked off by the kid (`tuttles_study_checks`).
 - The last week and the next are kept on the device, so it opens with no
   connection, and Vocab, Formulas and Reading count from the device's own
   numbers where those are ahead of the website's.
 - The Parent Dashboard opens with the same thing for both kids
   (`DashboardStudy`).
-- `--demo` opens on it: `--today-done`, `--today-off` and `--today-reading`
-  are its other days, and `--chat` opens on a new chat instead. On the Mac,
+- The demo is one app (`DemoFamily.swift`): what's done as Oscar or Sebastian
+  shows on their Today and the Parent Dashboard until it's closed. Its Vocab
+  session is a short one that counts as the whole ten minutes.
+- `--demo` opens on it: `--today-done` and `--today-off` are its other days, and `--chat` opens on a new chat instead. On the Mac,
   `--demo --render-study=<file.png>` draws it with no window.
 
 ### Reading
@@ -366,8 +368,8 @@ heart, a few minutes a day until they do. On the iPhone and the Mac.
   adds up. How well each formula is known goes along with it
   (`tuttles_formula_known`), so their phone and the Mac agree. No coins.
 - `--demo --formulas` opens on it (`--formulas-lower` for the Lower Level's),
-  `--formulas-start` straight into a quiz (with `--formulas-met`, as if they'd
-  been at it a while), and `--formulas-sheet` on the sheet.
+  `--formulas-start` straight into a quiz (with `--formulas-new`, before
+  any have been met), and `--formulas-sheet` on the sheet.
 
 ### Times Tables
 

@@ -6,10 +6,10 @@
  */
 
 import assert from "node:assert/strict";
-import { DAYS_AHEAD, DAYS_BACK, PLAN_END, PLAN_START, checkKey, msByDay, parseCheck, sectionFor, studyDay, studyDays, type StudyDone } from "../src/lib/tuttles/study-plan";
+import { DAYS_AHEAD, DAYS_BACK, PLAN_END, PLAN_START, checkKey, msByDay, parseCheck, sectionFor, studyDay, studyDays, type SectionsDone, type StudyDone } from "../src/lib/tuttles/study-plan";
 import { addDays } from "../src/lib/words/schedule";
 
-const none: StudyDone = { vocabMs: new Map(), formulas: { today: addDays(PLAN_START, 1), known: {}, days: [] }, passages: new Map(), checks: new Set() };
+const none: StudyDone = { vocabMs: new Map(), formulas: { today: addDays(PLAN_START, 1), known: {}, days: [] }, sections: { today: addDays(PLAN_START, 1), taken: new Map(), next: null }, checks: new Set() };
 const noDaysOff = { both: [], lower: [], middle: [] };
 const day = (n: number) => addDays(PLAN_START, n);
 
@@ -27,7 +27,7 @@ const did: StudyDone = {
     },
     days: [{ day: day(1), ms: 299_999, answered: 2, done: false }],
   },
-  passages: new Map([[day(2), 5]]),
+  sections: none.sections,
   checks: new Set([checkKey(day(1), "section")]),
 };
 const one = studyDay("middle", day(1), did, noDaysOff);
@@ -42,12 +42,23 @@ const back = (d: string, ms: number, done: boolean) =>
   studyDay("lower", d, { ...none, formulas: { today: day(5), known: {}, days: [{ day: d, ms, answered: 20, done }] } }, noDaysOff).items[1].met;
 assert.deepEqual([back(day(0), 300_000, false), back(day(0), 200_000, false), back(day(2), 400_000, false), back(day(2), 90_000, true)], [true, false, false, true]);
 
-// Reading is done in the app, so it counts its passages rather than being checked off: five are a section at Lower, six at Middle.
-const reading = (level: "lower" | "middle") => studyDay(level, day(2), did, noDaysOff).items[2];
-assert.deepEqual([reading("lower").kind, reading("lower").byHand, reading("lower").amount, reading("lower").met], ["reading", false, 5, true]);
-assert.deepEqual([reading("middle").goal, reading("middle").met], [6, false]);
+// The section is taken in the app. A day it was done says which and how it went, and the days ahead go down Practice Tests' own order.
+const slot = (kind: "verbal" | "quantitative" | "reading" | "math") => ({ kind, questions: 34, minutes: 20 });
+const withSections = (sections: Partial<SectionsDone>, off = noDaysOff as Parameters<typeof sectionFor>[2]) =>
+  studyDays("lower", day(3), { ...none, sections: { today: day(3), taken: new Map(), next: [slot("reading"), slot("math"), slot("verbal")], ...sections } }, off)
+    .map((d) => d.items.find((i) => i.id === "section"));
+const title = (i: number, items: ReturnType<typeof withSections>) => items[DAYS_BACK + i]?.title;
+let items = withSections({});
+assert.deepEqual([items[DAYS_BACK]?.byHand, items[DAYS_BACK]?.met, items[DAYS_BACK]?.detail], [false, false, "34 questions in 20 minutes, timed like the real test."]);
+assert.deepEqual([0, 1, 2, 3].map((i) => title(i, items)), ["Reading Comprehension section", "Mathematics Achievement section", "Verbal Reasoning section", undefined], "none asked once they run out");
+assert.deepEqual([title(-1, items), items[DAYS_BACK - 1]?.met], ["Practice test section", false], "a day missed");
+items = withSections({ taken: new Map([[day(3), { kind: "quantitative", correct: 30, total: 38 }], [day(2), { kind: "verbal", correct: 20, total: 34 }]]) });
+assert.deepEqual([title(0, items), items[DAYS_BACK]?.detail, items[DAYS_BACK]?.met], ["Quantitative Reasoning section", "30 of 38 right.", true]);
+assert.deepEqual([title(-1, items), title(1, items)], ["Verbal Reasoning section", "Reading Comprehension section"], "today's done, so tomorrow is the next one");
+items = withSections({}, { both: [day(4)], lower: [], middle: [] });
+assert.deepEqual([title(1, items), title(2, items)], [undefined, "Mathematics Achievement section"], "a day off moves the rest along");
 
-// The sections go round in order; a day off pushes the rest along, for that kid only.
+// With none in the app, they go round in the test's order and are checked off by hand; a day off pushes the rest along, for that kid only.
 const order = (level: "lower" | "middle", off = noDaysOff as Parameters<typeof sectionFor>[2]) => [0, 1, 2, 3, 4].map((n) => sectionFor(level, day(n), off));
 assert.deepEqual(order("lower"), ["verbal", "quantitative", "reading", "math", "verbal"]);
 const travel = { both: [], lower: [day(1)], middle: [] };
@@ -70,7 +81,6 @@ for (const bad of [
   null,
   { day: today, item: "section" },
   { day: today, item: "vocab", done: true },
-  { day: day(2), item: "section", done: true },
   { day: day(4), item: "section", done: true },
   { day: day(-1), item: "section", done: true },
   { day: "soon", item: "section", done: true },

@@ -9,10 +9,10 @@ import Foundation
 /// One thing to do on a day.
 struct StudyItem: Codable, Hashable, Identifiable {
     let id: String
-    /// Where it's done: "vocab", "formulas", "reading", or "section" for one done outside the app.
+    /// Where it's done: "vocab", "formulas", "reading", or "section" for a practice test section.
     let kind: String
-    let title: String
-    let detail: String
+    var title: String
+    var detail: String
     /// "ms" for time spent, "count" for a number of them.
     let unit: String
     let goal: Int
@@ -27,6 +27,8 @@ struct StudyItem: Codable, Hashable, Identifiable {
         case "vocab": .vocab
         case "formulas": .formulas
         case "reading": .reading
+        // (Or on Test Innovators, checked off by hand.)
+        case "section": byHand ? nil : .sections
         default: nil
         }
     }
@@ -38,6 +40,16 @@ struct StudyItem: Codable, Hashable, Identifiable {
     var progress: String? {
         if isTimed { return "\(VocabRules.clock(amount)) of \(VocabRules.clock(goal))" }
         return goal > 1 ? "\(min(amount, goal)) of \(goal)" : nil
+    }
+
+    /// The day's section, done: which it was and how it went, as the website words it.
+    func finished(_ result: SectionResult) -> StudyItem {
+        var item = self
+        item.title = "\(result.kind.name) section"
+        item.detail = "\(result.correct) of \(result.total) right."
+        item.amount = goal
+        item.met = true
+        return item
     }
 
     /// With what this device knows of it, which the website may not have heard yet.
@@ -93,6 +105,7 @@ extension ChatStore {
     func studyToday(_ today: String) -> StudyDay? {
         guard var day = plan?.day(today) else { return nil }
         day.items = day.items.map { item in
+            if item.kind == "section" { return item.byHand ? item : sectionHere(item, on: today) }
             let unit = switch item.kind {
             case "reading": "count"
             case "formulas": item.unit
@@ -101,6 +114,18 @@ extension ChatStore {
             return item.with(atLeast: studiedHere(item, on: today), in: unit)
         }
         return day
+    }
+
+    /// The day's section as this device has it: finished here, or left part way through.
+    private func sectionHere(_ item: StudyItem, on day: String) -> StudyItem {
+        let sections = SectionStore.shared
+        guard let owner = sections.owner, owner == (isDemo ? DemoFamily.using(self).id : ownerID) else { return item }
+        if let last = sections.done(on: day).first { return item.finished(last) }
+        guard !item.met, let attempt = sections.unfinished else { return item }
+        var item = item
+        item.title = "\(attempt.section.kind.name) section"
+        item.detail = "Part way through: \(attempt.answered) of \(attempt.count) answered, \(VocabRules.clock(max(0, attempt.leftMs()))) left."
+        return item
     }
 
     /// Milliseconds of Vocab, a number of Reading passages, or Formulas in whichever the item asks for.
@@ -129,13 +154,16 @@ extension ChatStore {
         let asked = using
         defer { if using == asked { planLoaded = true } }
         if isDemo {
-            if plan == nil { plan = DemoStudyPlan.plan }
+            let kid = DemoFamily.using(self)
+            DemoFamily.open(kid)
+            plan = DemoStudyPlan.plan(kid)
             return
         }
         // What this device has to say for itself.
         if let ownerID {
             FormulasStore.shared.open(for: ownerID)
             ReadingStore.shared.open(for: ownerID)
+            SectionStore.shared.open(for: ownerID)
         }
         async let words: Void = refreshVocab()
         if let fresh = await planCall("GET"), using == asked { keep(fresh) }
@@ -175,32 +203,48 @@ extension ChatStore {
     }
 }
 
-/// Made-up days for `--demo`: `--today-done` has everything done, `--today-off` is a day off, and `--today-reading` a Reading day.
+/// Made-up days for `--demo`, but for today, which is what's been done in it:
+/// `--today-done` has everything done, and `--today-off` is a day off.
 @MainActor
 enum DemoStudyPlan {
-    static var plan: StudyPlan {
-        let args = CommandLine.arguments
-        return StudyPlan(today: MathStore.day(), daysLeft: 19,
-                         days: days(done: args.contains("--today-done") ? 3 : 1, off: args.contains("--today-off"), reading: args.contains("--today-reading")))
+    static func plan(_ kid: DemoFamily.Kid) -> StudyPlan {
+        StudyPlan(today: MathStore.day(), daysLeft: DemoFamily.daysLeft, days: days(kid))
     }
 
-    /// The last week, with `done` of today's three finished.
-    static func days(done: Int, off: Bool = false, reading: Bool = false) -> [StudyDay] {
-        let today = MathStore.day()
+    /// The last week. The kid's stores have to be open (DemoFamily.open).
+    static func days(_ kid: DemoFamily.Kid) -> [StudyDay] {
+        let today = MathStore.day(), args = CommandLine.arguments
         return (-6...0).map { back in
             let day = VocabDay.add(today, back)
-            if back == 0 ? off : back == -3 { return StudyDay(day: day, off: true, items: []) }
-            let done = back == 0 ? done : back == -5 ? 1 : 3
+            if back == 0 ? args.contains("--today-off") : back == -3 { return StudyDay(day: day, off: true, items: []) }
+            if back == 0, !args.contains("--today-done") { return StudyDay(day: day, off: false, items: now(kid, today)) }
+            let missed = back == -5
             return StudyDay(day: day, off: false, items: [
-                .init(id: "vocab", kind: "vocab", title: "Vocab", detail: "", unit: "ms", goal: 600_000, amount: done > 0 ? 622_000 : 0, met: done > 0, byHand: false),
-                .init(id: "formulas", kind: "formulas", title: "Formulas", detail: "About 4 minutes. It gets shorter as you master them.",
-                      unit: "count", goal: 12, amount: done > 1 ? 12 : 5, met: done > 1, byHand: false),
-                reading
-                    ? .init(id: "section", kind: "reading", title: "Reading Comprehension section", detail: "6 passages, here in Tuttles. The test gives you 35 minutes for them.",
-                            unit: "count", goal: 6, amount: done > 2 ? 6 : 2, met: done > 2, byHand: false)
-                    : .init(id: "section", kind: "section", title: "Quantitative Reasoning section", detail: "On Test Innovators: 37 questions in 35 minutes.",
-                            unit: "count", goal: 1, amount: done > 2 ? 1 : 0, met: done > 2, byHand: true),
+                vocab(622_000), formulas(done: missed ? 5 : 12, of: 12),
+                section("Quantitative Reasoning section", missed ? "" : "30 of 37 right.", done: !missed),
             ])
         }
+    }
+
+    private static func now(_ kid: DemoFamily.Kid, _ today: String) -> [StudyItem] {
+        let set = FormulasStore.shared.today
+        let known = [vocab(DemoVocab.ms(kid.id)), formulas(done: set.done, of: set.total)]
+        if let last = SectionStore.shared.done(on: today).first { return known + [section("", "", done: false).finished(last)] }
+        guard let next = SectionStore.shared.next else { return known }
+        return known + [section("\(next.kind.name) section", "\(next.questions.count) questions in \(next.minutes) minutes, timed like the real test.", done: false)]
+    }
+
+    private static func vocab(_ ms: Int) -> StudyItem {
+        .init(id: "vocab", kind: "vocab", title: "Vocab", detail: "", unit: "ms", goal: 600_000, amount: ms, met: ms >= 600_000, byHand: false)
+    }
+
+    private static func formulas(done: Int, of total: Int) -> StudyItem {
+        let minutes = FormulaRules.minutes(total)
+        return .init(id: "formulas", kind: "formulas", title: "Formulas", detail: "About \(minutes) minute\(minutes == 1 ? "" : "s"). It gets shorter as you master them.",
+                     unit: "count", goal: total, amount: done, met: done >= total, byHand: false)
+    }
+
+    private static func section(_ title: String, _ detail: String, done: Bool) -> StudyItem {
+        .init(id: "section", kind: "section", title: title, detail: detail, unit: "count", goal: 1, amount: done ? 1 : 0, met: done, byHand: false)
     }
 }

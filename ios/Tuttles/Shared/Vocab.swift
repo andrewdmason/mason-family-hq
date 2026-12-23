@@ -441,7 +441,7 @@ extension ChatStore {
     func vocabBegin() async throws -> VocabState {
         // Played on the phone once it has the words: nothing to wait for.
         if let local = vocabOpenLocal() { return local.begin() }
-        if isDemo { return DemoVocab.begin() }
+        if isDemo { return DemoVocab.begin(DemoFamily.using(self).id) }
         guard let state: VocabState = try await vocabPost("tuttles/api/vocab/session", [:]) else {
             throw SendError.server("Tuttles couldn't be reached.")
         }

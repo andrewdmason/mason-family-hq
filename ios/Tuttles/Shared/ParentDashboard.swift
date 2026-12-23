@@ -806,10 +806,12 @@ enum DemoDashboard {
         let format = DateFormatter()
         format.dateFormat = "yyyy-MM-dd"
         format.locale = Locale(identifier: "en_US_POSIX")
-        func kid(_ id: String, _ name: String, level: String, seed: Int) -> DashboardPayload.Kid {
+        func kid(_ who: DemoFamily.Kid, seed: Int) -> DashboardPayload.Kid {
+            DemoFamily.open(who)
+            let id = who.id.uuidString.lowercased(), name = who.name, level = who.level.rawValue
             var mastered = 40 + seed
             let lowerKid = level == "lower"
-            let days: [DashboardPayload.Day] = (0..<28).map { i in
+            var days: [DashboardPayload.Day] = (0..<28).map { i in
                 let day = format.string(from: calendar.date(byAdding: .day, value: i - 27, to: .now) ?? .now)
                 let played = (i + seed) % 5 != 0
                 let ms = played ? (6 + (i * 7 + seed) % 8) * 60_000 : 0
@@ -826,6 +828,7 @@ enum DemoDashboard {
                              timesMs: lowerKid && i > 19 && played ? (3 + (i * 3) % 4) * 60_000 : 0,
                              timesAnswered: lowerKid && i > 19 && played ? 48 + i : 0, timesCorrect: lowerKid && i > 19 && played ? 38 + i : 0)
             }
+            days[27] = today(who, mastered: mastered, times: days[27])
             let weeks: [DashboardPayload.Week] = stride(from: 0, to: 28, by: 7).map { at in
                 let slice = days[at..<at + 7]
                 return .init(start: slice.first!.day, vocabMs: slice.map(\.vocabMs).reduce(0, +), vocabAnswered: slice.map(\.vocabAnswered).reduce(0, +),
@@ -860,11 +863,11 @@ enum DemoDashboard {
                     .init(question: lower ? "L-0012" : "M-0021", topic: lower ? "patterns" : "ratios", section: "qr", at: "2026-11-24T18:00:00Z", timedOut: false),
                 ],
                 best: .init(score: 12_000 + seed * 2140, waves: 4 + seed, depth: 4 + seed, streak: 4 + seed), runs: 36 + seed, answeredTotal: 237, correctTotal: 166)
-            let formulas = DemoFormulas.known(lower ? .lower : .middle)
+            let formulas = FormulasStore.shared.known
             let set = FormulaRules.today(lower ? .lower : .middle, known: formulas, on: MathStore.day())
             return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks,
                          practice: words.sorted { ($0.reason == "trouble" ? 1 : 0, $0.misses) > ($1.reason == "trouble" ? 1 : 0, $1.misses) },
-                         study: DemoStudyPlan.days(done: lowerKid ? 1 : 3),
+                         study: DemoStudyPlan.days(who),
                          vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed),
                          times: lower ? .init(known: 20, total: 66, best: 1_720, top: 4, stages: DemoTimes.known.mapValues(\.stage),
                                               stuck: [.init(fact: "4x7", missed: 4), .init(fact: "9x9", missed: 3), .init(fact: "4x8", missed: 3)],
@@ -872,10 +875,21 @@ enum DemoDashboard {
                          formulas: .init(today: .init(done: set.done, total: set.total), mastered: FormulaRules.mastered(lower ? .lower : .middle, known: formulas),
                                          total: FormulaSheet.formulas(lower ? .lower : .middle).count, known: formulas))
         }
-        // The ids are DemoVocab's kids', so "All of …'s words" opens the demo's list.
         return .init(today: format.string(from: .now), kids: [
-            kid("00000000-0000-0000-0000-00000000000a", "Oscar", level: "lower", seed: 1),
-            kid("00000000-0000-0000-0000-00000000000b", "Sebastian", level: "middle", seed: 3),
-        ], daysLeft: 46)
+            kid(DemoFamily.oscar, seed: 1),
+            kid(DemoFamily.sebastian, seed: 3),
+        ], daysLeft: DemoFamily.daysLeft)
+    }
+
+    /// Today as it's gone in the demo. The kid's stores have to be open.
+    private static func today(_ kid: DemoFamily.Kid, mastered: Int, times: DashboardPayload.Day) -> DashboardPayload.Day {
+        let day = MathStore.day(), ms = DemoVocab.ms(kid.id)
+        let formulas = FormulasStore.shared.day(day), read = ReadingStore.shared.done(on: day)
+        return .init(day: times.day, vocabMs: ms, vocabAnswered: ms / 20_000, vocabCorrect: ms / 26_000, vocabDone: ms >= 600_000,
+                     mathAnswered: 0, mathCorrect: 0, mastered: mastered,
+                     readingDone: read.count, readingAnswered: read.map(\.total).reduce(0, +), readingCorrect: read.map(\.correct).reduce(0, +),
+                     readingMs: read.map(\.ms).reduce(0, +), formulasMs: formulas.ms, formulasAnswered: formulas.answered,
+                     formulasCorrect: formulas.correct, formulasMet: FormulasStore.shared.today.isDone,
+                     timesMs: times.timesMs, timesAnswered: times.timesAnswered, timesCorrect: times.timesCorrect)
     }
 }

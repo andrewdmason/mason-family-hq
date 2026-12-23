@@ -54,7 +54,7 @@ struct SectionsHomeView: View {
 
     private func open() async {
         if store.isDemo {
-            sections.open(DemoSections.payload(CommandLine.arguments.contains("--sections-lower") ? .lower : .middle))
+            sections.openDemo(DemoFamily.using(store))
             if CommandLine.arguments.contains("--sections-start") {
                 let kind = CommandLine.arguments.compactMap(SectionKind.init(rawValue:)).first
                 attempt = sections.plan.compactMap(\.section).compactMap(sections.section).first { kind == nil || $0.kind == kind }.map { SectionAttempt($0) }

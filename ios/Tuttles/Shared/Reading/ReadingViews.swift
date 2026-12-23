@@ -96,9 +96,9 @@ struct ReadingHomeView: View {
     private func open() async {
         store.openHouse()
         if store.isDemo {
-            reading.openEmpty()
-            let lower = CommandLine.arguments.contains("--reading-lower")
-            show(lower ? .lower : .middle)
+            let who = DemoFamily.using(store)
+            reading.openDemo(who)
+            show(who.level)
             return
         }
         if let owner = store.ownerID {

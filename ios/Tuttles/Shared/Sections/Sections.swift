@@ -345,12 +345,19 @@ final class SectionStore {
         saved = (try? Data(contentsOf: file(owner))).flatMap { try? Self.decoder.decode(Saved.self, from: $0) } ?? Saved()
     }
 
-    /// With nothing kept or sent: the demo, and the tests.
+    /// With nothing kept or sent: the tests.
     func open(_ payload: Payload) {
         owner = nil
         asked = true
         saved = Saved()
         take(payload)
+    }
+
+    /// The demo's: kept for each of them until the app's closed.
+    func openDemo(_ who: DemoFamily.Kid) {
+        open(for: who.id)
+        asked = true
+        if saved.level == nil { take(DemoSections.payload(who.level)) }
     }
 
     /// Where an attempt has got to.
@@ -444,8 +451,7 @@ final class SectionStore {
     }
 
     private func file(_ owner: UUID) -> URL {
-        URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "io.mason.tuttles")
-            .appending(path: "sections").appending(path: owner.uuidString.lowercased() + ".json")
+        KeptFiles.folder.appending(path: "sections").appending(path: owner.uuidString.lowercased() + ".json")
     }
 
     static let encoder: JSONEncoder = {
