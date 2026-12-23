@@ -41,8 +41,10 @@ struct StudyItem: Codable, Hashable, Identifiable {
     }
 
     /// With what this device knows of it, which the website may not have heard yet.
-    func with(atLeast local: Int?) -> StudyItem {
-        guard let local, local > amount else { return self }
+    /// `unit` is what the device counts in: the website may come to ask for
+    /// something else, and milliseconds are no number of questions.
+    func with(atLeast local: Int?, in unit: String) -> StudyItem {
+        guard let local, unit == self.unit, local > amount else { return self }
         var item = self
         item.amount = local
         item.met = met || local >= goal
@@ -90,10 +92,11 @@ extension ChatStore {
     /// wherever that's ahead of the website's.
     func studyToday(_ today: String) -> StudyDay? {
         guard var day = plan?.day(today) else { return nil }
-        day.items = day.items.map { $0.with(atLeast: studiedHere($0.kind, on: today)) }
+        day.items = day.items.map { $0.with(atLeast: studiedHere($0.kind, on: today), in: $0.kind == "reading" ? "count" : "ms") }
         return day
     }
 
+    /// Milliseconds of Vocab or Formulas, or a number of Reading passages.
     private func studiedHere(_ kind: String, on day: String) -> Int? {
         guard !isDemo, let ownerID else { return nil }
         switch kind {

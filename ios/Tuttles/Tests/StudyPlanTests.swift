@@ -37,10 +37,17 @@ final class StudyPlanTests: XCTestCase {
     /// This device's own count is used when it's ahead of the website's, and never takes any away.
     func testTheDevicesOwnCount() throws {
         let vocab = try XCTUnwrap(plan().day("2026-12-24")?.items.first)
-        XCTAssertEqual(vocab.with(atLeast: 100).amount, 372_000)
-        XCTAssertEqual(vocab.with(atLeast: nil), vocab)
-        XCTAssertEqual(vocab.with(atLeast: 400_000).met, false)
-        XCTAssertEqual(vocab.with(atLeast: 600_000).met, true)
+        XCTAssertEqual(vocab.with(atLeast: 100, in: "ms").amount, 372_000)
+        XCTAssertEqual(vocab.with(atLeast: nil, in: "ms"), vocab)
+        XCTAssertEqual(vocab.with(atLeast: 400_000, in: "ms").met, false)
+        XCTAssertEqual(vocab.with(atLeast: 600_000, in: "ms").met, true)
+    }
+
+    /// Time kept here says nothing about a goal the website has come to count in questions.
+    func testTimeIsntANumberOfQuestions() {
+        let item = StudyItem(id: "formulas", kind: "formulas", title: "Formulas", detail: "", unit: "count", goal: 15, amount: 4, met: false, byHand: false)
+        XCTAssertEqual(item.with(atLeast: 90_000, in: "ms"), item)
+        XCTAssertEqual(item.with(atLeast: 15, in: "count").met, true)
     }
 
     func testCheckingOffAndBack() throws {
