@@ -437,6 +437,26 @@ final class ReadingStore {
         return ReadingBank.passages(level)
     }
 
+    /// The real passages have never been downloaded to this device. Until they
+    /// are, there's nothing to give out: the placeholders are for a level the website has none for.
+    var needsPassages: Bool { !bankOnly && downloaded.isEmpty }
+
+    /// Waits for some work, but only so long: past that it carries on without
+    /// being waited for. For a phone with hardly any signal, where a request can take minutes to fail.
+    static func wait(atMost limit: Duration, for work: @escaping @MainActor () async -> Void) async {
+        let (ended, end) = AsyncStream<Void>.makeStream()
+        Task {
+            await work()
+            end.finish()
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            end.finish()
+        }
+        for await _ in ended {}
+        timer.cancel()
+    }
+
     /// The passages as the website has them now, kept for next time. Left as
     /// they were if it can't be reached.
     func refreshPassages(_ store: ChatStore) async {
