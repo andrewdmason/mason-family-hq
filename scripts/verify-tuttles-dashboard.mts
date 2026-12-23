@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { dashboardDays, dashboardHouse, dashboardMath, dashboardWeeks, practiceWords, vocabStreak } from "../src/lib/tuttles/dashboard";
 import { summarize, type Answered } from "../src/lib/tuttles/math";
+import { DAY_QUESTIONS_FROM, addDays } from "../src/lib/words/schedule";
 import type { Item, Progress } from "../src/lib/words/types";
 
 const tz = "America/Los_Angeles";
@@ -15,6 +16,7 @@ const today = "2026-11-26";
 
 // Days: Vocab sessions add up by day, Math answers by the day they were given on here, mastered words count from their day.
 const days = dashboardDays({
+  level: "lower",
   today,
   tz,
   n: 10,
@@ -108,16 +110,29 @@ assert.equal(practiceWords(items, progress, today, 1).length, 1);
 
 // Vocab's streak: days done in a row back from today, a day's sessions added up, and today not yet done doesn't break it.
 const ten = 600_000;
-const done = (day: string) => ({ day, elapsed_ms: ten, finished_at: `${day}T18:00:00Z` });
-assert.equal(vocabStreak([done("2026-11-26"), done("2026-11-25"), done("2026-11-24"), done("2026-11-22")], today), 3);
-assert.equal(vocabStreak([done("2026-11-25"), done("2026-11-24")], today), 2, "today still to do");
-assert.equal(vocabStreak([{ day: today, elapsed_ms: 200_000, finished_at: null }, done("2026-11-25")], today), 1, "four minutes isn't the day done");
+const done = (day: string) => ({ day, answered: 30, elapsed_ms: ten, finished_at: `${day}T18:00:00Z` });
+assert.equal(vocabStreak("lower", [done("2026-11-26"), done("2026-11-25"), done("2026-11-24"), done("2026-11-22")], today), 3);
+assert.equal(vocabStreak("lower", [done("2026-11-25"), done("2026-11-24")], today), 2, "today still to do");
+assert.equal(vocabStreak("lower", [{ day: today, answered: 10, elapsed_ms: 200_000, finished_at: null }, done("2026-11-25")], today), 1, "four minutes isn't the day done");
 assert.equal(
-  vocabStreak([{ day: today, elapsed_ms: 350_000, finished_at: null }, { day: today, elapsed_ms: 300_000, finished_at: null }], today),
+  vocabStreak("lower", [{ day: today, answered: 10, elapsed_ms: 350_000, finished_at: null }, { day: today, answered: 10, elapsed_ms: 300_000, finished_at: null }], today),
   1,
   "two sessions make the ten minutes",
 );
-assert.equal(vocabStreak([done("2026-11-20")], today), 0);
+assert.equal(vocabStreak("lower", [done("2026-11-20")], today), 0);
+// From DAY_QUESTIONS_FROM a day is fifty questions: time doesn't do it, and nor do taps. The day before, either does.
+const asked = (day: string, answered: number, counted: number | null, ms = 100_000) => ({ day, answered, counted, elapsed_ms: ms, finished_at: null });
+const before = addDays(DAY_QUESTIONS_FROM, -1);
+for (const [rows, streak, why] of [
+  [[asked(DAY_QUESTIONS_FROM, 49, 49, 900_000)], 0, "forty-nine, however long they took"],
+  [[asked(DAY_QUESTIONS_FROM, 30, 30), asked(DAY_QUESTIONS_FROM, 20, 20)], 1, "fifty over two sessions"],
+  [[asked(DAY_QUESTIONS_FROM, 55, 49)], 0, "the quick taps don't count"],
+  [[asked(DAY_QUESTIONS_FROM, 50, null)], 1, "answers from before they were told apart all count"],
+  [[asked(before, 50, 50)], 1, "fifty the day before"],
+  [[asked(before, 26, 26, ten)], 1, "ten minutes the day before"],
+] as const) {
+  assert.equal(vocabStreak("middle", [...rows], rows[0].day), streak, why);
+}
 
 // Math: the topics going worst that have enough answers behind them, and the latest misses.
 const answer = (n: number, topic: string, correct: boolean): Answered => ({
@@ -222,7 +237,8 @@ console.log("tuttles dashboard: ok");
   assert.ok(!("error" in parsed));
   if (!("error" in parsed)) {
     assert.equal(parsed.device, device);
-    assert.deepEqual(parsed.days, [{ day: "2026-12-23", ms: 310_000, answered: 20, correct: 17 }]);
+    assert.deepEqual(parsed.days, [{ day: "2026-12-23", ms: 310_000, answered: 20, correct: 17, done: false }]);
+    assert.deepEqual(parsed.known, {}, "an app from before mastery");
     assert.equal(parsed.dropped, 3);
   }
   assert.ok(!("error" in parseFormulaDays({ device, level: "middle", days: [] })));
@@ -232,4 +248,59 @@ console.log("tuttles dashboard: ok");
     timeElsewhere([{ day: "2026-12-23", device, ms: 5 }, { day: "2026-12-23", device: "mac", ms: 7 }, { day: "2026-12-23", device: "pad", ms: 3 }], device),
     { "2026-12-23": 10 },
   );
+}
+
+// How well the formulas are known: the same rules as the app's (FormulaMastery.swift).
+{
+  const { readFileSync } = await import("node:fs");
+  const { FORMULA_IDS, FORMULA_MASTERED, FORMULAS_FEWEST, FORMULAS_MOST, dashboardFormulas, formulaToday, mergeKnown, parseFormulaDays, parseKnown } = await import(
+    "../src/lib/tuttles/formulas"
+  );
+  const swift = (name: string) => readFileSync(new URL(`../ios/Tuttles/Shared/Formulas/${name}.swift`, import.meta.url), "utf8");
+
+  // The same formulas at each level, and the same numbers.
+  const sheet = [...(swift("FormulaSheet") + swift("FormulaSheetMore")).matchAll(/id: "([a-z-]+)", levels: (both|\[\.lower\]|\[\.middle\])/g)];
+  for (const level of ["lower", "middle"] as const) {
+    const ids = sheet.filter((m) => m[2] === "both" || m[2] === `[.${level}]`).map((m) => m[1]);
+    assert.deepEqual([...FORMULA_IDS[level]].sort(), ids.sort(), `${level}: FORMULA_IDS isn't what FormulaSheet has`);
+  }
+  const rules = swift("FormulaMastery");
+  for (const [name, n] of [["masteredDays", FORMULA_MASTERED], ["mostADay", FORMULAS_MOST], ["fewestADay", FORMULAS_FEWEST]] as const) {
+    assert.ok(rules.includes(`static let ${name} = ${n}\n`), `${name} isn't ${n} in the app`);
+  }
+
+  const day = "2026-12-28";
+  const k = (right: number, on: string, due: string, more = {}) => ({ right, seen: Math.max(1, right), missed: 0, day: on, due, owed: false, at: 1, ...more });
+  assert.deepEqual(formulaToday("middle", {}, day), { done: 0, total: 15 });
+  const ids = FORMULA_IDS.lower;
+  const settled = Object.fromEntries(ids.map((id) => [id, k(3, "2026-12-27", "2027-01-02")]));
+  assert.deepEqual(formulaToday("lower", settled, day), { done: 0, total: 3 });
+  // Two asked today, one of them missed and still to do again.
+  const started = { ...settled, [ids[0]]: k(1, day, "2026-12-29"), [ids[1]]: k(0, day, "2026-12-29", { missed: 1, owed: true }) };
+  assert.deepEqual(formulaToday("lower", started, day), { done: 1, total: 3 });
+  // Four more up today.
+  const due = { ...started, ...Object.fromEntries(ids.slice(2, 6).map((id) => [id, k(1, "2026-12-27", day)])) };
+  assert.deepEqual(formulaToday("lower", due, day), { done: 1, total: 6 });
+
+  const seen = dashboardFormulas("lower", { known: { ...due, slope: k(3, day, day), nonsense: k(3, day, day), mode: { right: 9, seen: 1 } } }, day);
+  // (Mode didn't make sense, so it's one not met: up today too.)
+  assert.deepEqual([seen.today, seen.total, "slope" in seen.known, "nonsense" in seen.known, "mode" in seen.known], [{ done: 1, total: 7 }, ids.length, false, false, false]);
+  assert.equal(dashboardFormulas("middle", null, day).mastered, 0);
+
+  const merged = mergeKnown({ slope: k(1, day, day, { at: 5 }) }, { slope: k(2, day, day, { at: 4 }), mean: k(1, day, day) });
+  assert.deepEqual([merged.slope.right, merged.mean.right], [1, 1]);
+  assert.deepEqual(parseKnown({ slope: k(1, "soon", day) }), {});
+  const sent = parseFormulaDays({
+    device: "0b9f8c1e-1111-4222-8333-444455556666",
+    level: "middle",
+    days: [{ day, ms: 1, answered: 1, correct: 1, done: true }],
+    known: { slope: k(1, day, day) },
+  });
+  assert.ok(!("error" in sent) && sent.days[0].done && sent.known.slope.right === 1);
+
+  // A day counts once it's done on any device; before mastery it was five minutes.
+  const row = (on: string, ms: number, done: boolean) => ({ day: on, ms, answered: 1, correct: 1, done });
+  const met = dashboardDays({ level: "lower", today: day, tz, sessions: [], answers: [], progress: [], n: 7,
+    formulas: [row("2026-12-22", 300_000, false), row("2026-12-23", 200_000, false), row("2026-12-26", 400_000, false), row(day, 60_000, false), row(day, 50_000, true)] });
+  assert.deepEqual(met.map((d) => d.formulasMet), [true, false, false, false, false, false, true]);
 }

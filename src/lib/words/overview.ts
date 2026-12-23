@@ -1,18 +1,18 @@
 // Where someone stands in Words, worked out from what they've done: today
-// against the ten minutes, the streak, how many words are at each stage and
+// against its questions, the streak, how many words are at each stage and
 // which are giving trouble. No database in it, so it can be run in a script,
 // and the Tuttles app works the same thing out on the phone
 // (VocabEngine.overview in ios/Tuttles/Shared/VocabEngine.swift).
 
-import { DAY_GOAL_MS, addDays, dayDone, streak, troubleScore } from "@/lib/words/schedule";
+import { addDays, dayDone, dayGoal, streak, totalsByDay, troubleScore, type DayGoal } from "@/lib/words/schedule";
 import { statusOf, type Item, type Level, type PartItem, type Progress, type Status, type WordItem } from "@/lib/words/types";
 
 export type Overview = {
   level: Level;
   questions: number;
   today: string;
-  /** Today against the ten minutes: time spent answering, over every session, and whether that's the day done. */
-  day: { ms: number; goalMs: number; done: boolean };
+  /** Today against its questions: how many answered, over every session, and whether that's the day done. */
+  day: DayGoal;
   /** Today's finished session, if there is one: the latest. (Not the day done: that's `day.done`.) */
   doneToday: { elapsedMs: number; limitMs: number; correct: number; total: number } | null;
   /** A session started today and not finished. */
@@ -38,6 +38,8 @@ export type OverviewSession = {
   day: string;
   total: number;
   answered: number;
+  /** Answers that count toward the day (ANSWER_MIN_MS); null from before they were told apart. */
+  counted?: number | null;
   correct: number;
   elapsed_ms: number;
   limit_ms: number;
@@ -62,16 +64,8 @@ export function buildOverview(input: {
 }): Overview {
   const { level, questions, today, words, parts, progress, sessions, sorted } = input;
   const finished = sessions.filter((s) => s.finished_at);
-  // Each day's answering time and finished sessions, which is what makes it done.
-  const byDay = new Map<string, { ms: number; finished: number }>();
-  for (const s of sessions) {
-    const d = byDay.get(s.day) ?? { ms: 0, finished: 0 };
-    d.ms += s.elapsed_ms;
-    d.finished += s.finished_at ? 1 : 0;
-    byDay.set(s.day, d);
-  }
-  const doneDays = [...byDay].filter(([day, d]) => dayDone(day, d.ms, d.finished)).map(([day]) => day);
-  const todayMs = byDay.get(today)?.ms ?? 0;
+  const byDay = totalsByDay(sessions);
+  const doneDays = [...byDay].filter(([day, d]) => dayDone(level, day, d)).map(([day]) => day);
   const done = finished.find((s) => s.day === today) ?? null;
   // Newest first as loaded: turned round, the day in the order it went.
   const doneToday = finished.filter((s) => s.day === today).reverse();
@@ -100,7 +94,7 @@ export function buildOverview(input: {
     level,
     questions,
     today,
-    day: { ms: todayMs, goalMs: DAY_GOAL_MS, done: doneDays.includes(today) },
+    day: dayGoal(level, today, byDay.get(today)),
     doneToday: done ? { elapsedMs: done.elapsed_ms, limitMs: done.limit_ms, correct: done.correct, total: done.total } : null,
     inProgress: open && open.answered > 0 ? { answered: open.answered, total: open.total } : null,
     sessionsToday: doneToday.length,

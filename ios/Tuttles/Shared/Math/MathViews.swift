@@ -289,7 +289,7 @@ struct MathPlayView: View {
     @State private var showingShop = false
     @State private var fired = false
     @State private var gate = MathGate.checking
-    /// Today against Vocab's ten minutes, for the button at the top (HouseStatusButton).
+    /// Today against Vocab's questions, for the button at the top (HouseStatusButton).
     @State private var day: VocabOverview.Goal?
     @Environment(\.navigate) private var navigate
     private let math = MathStore.shared
@@ -311,7 +311,7 @@ struct MathPlayView: View {
         }
         .gameBar(session?.stage == .home || session == nil)
         .toolbar {
-            // Today's ten minutes and the purse, as on Vocab; it opens the house.
+            // Today's questions and the purse, as on Vocab; it opens the house.
             ToolbarItem(placement: .tuttlesTrailing) { HouseStatusButton(day: day) }
         }
         .navigationTitle("")
@@ -562,8 +562,8 @@ struct MathHomeOverlay: View {
                     goal
                     board
                 }
-                if case .locked(let ms, let goalMs) = gate {
-                    MathLockedCard(ms: ms, goalMs: goalMs)
+                if case .locked(let goal) = gate {
+                    MathLockedCard(goal: goal)
                 }
                 HStack(spacing: 12) {
                     Button(action: shop) {

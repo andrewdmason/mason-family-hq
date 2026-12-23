@@ -243,7 +243,7 @@ final class MathStore {
 
     // MARK: The day
 
-    static func day(_ date: Date = Date()) -> String {
+    nonisolated static func day(_ date: Date = Date()) -> String {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")

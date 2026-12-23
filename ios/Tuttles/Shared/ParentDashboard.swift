@@ -3,7 +3,8 @@ import SwiftUI
 
 // The Parent Dashboard: the parents' one look at how the kids are doing
 // (/tuttles/api/parent/dashboard, src/lib/tuttles/dashboard.ts). Both kids at
-// once, no picking between them (Andrew, 2026-11-30): first the minutes each
+// once, no picking between them (Andrew, 2026-11-30): first whether each has done
+// today's studying, as the kid sees it on Today (Andrew, 2026-12-23), then the minutes each
 // spent on Vocab, Reading and Formulas on each of the last seven days (Andrew,
 // 2026-12-17 and 23), then today's against each one's goal and how many were right, then the last four weeks of each as charts, then the words each kid needs to work on, a
 // line a word. Only This week sits beside it in the menu.
@@ -28,6 +29,8 @@ struct DashboardPayload: Decodable {
         var formulasMs: Int? = nil
         var formulasAnswered: Int? = nil
         var formulasCorrect: Int? = nil
+        /// The day's formulas were all done. Nil from an older website.
+        var formulasMet: Bool? = nil
         /// Time on Times tables, and its questions. Nil from an older website.
         var timesMs: Int? = nil
         var timesAnswered: Int? = nil
@@ -39,7 +42,7 @@ struct DashboardPayload: Decodable {
         var formulasMinutes: Double { Double(formulasMs ?? 0) / 60_000 }
         var timesMinutes: Double { Double(timesMs ?? 0) / 60_000 }
         var timesDone: Bool { (timesMs ?? 0) >= TimesRules.dailyMs }
-        var formulasDone: Bool { (formulasMs ?? 0) >= FormulaRules.dailyMs }
+        var formulasDone: Bool { formulasMet ?? ((formulasMs ?? 0) >= FormulaRules.dailyMs) }
     }
     struct Week: Decodable, Hashable, Identifiable {
         let start: String
@@ -129,6 +132,17 @@ struct DashboardPayload: Decodable {
         }
         let slow: [Slow]
     }
+    /// Today's formulas, and how well each one is known (FormulaMastery.swift).
+    struct Formulas: Decodable, Hashable {
+        struct Today: Decodable, Hashable {
+            let done: Int
+            let total: Int
+        }
+        let today: Today
+        let mastered: Int
+        let total: Int
+        let known: [String: FormulaKnown]
+    }
     struct Kid: Decodable, Hashable, Identifiable {
         let id: String
         let name: String
@@ -138,13 +152,17 @@ struct DashboardPayload: Decodable {
         let days: [Day]
         let weeks: [Week]
         let practice: [Word]
-        /// Days in a row with Vocab's ten minutes done. These three are nil from an older website.
+        /// What each day asks of them for the ISEE, the last week and the next (StudyPlan.swift). Nil from an older website.
+        var study: [StudyDay]? = nil
+        /// Days in a row with Vocab's questions done. These three are nil from an older website.
         var vocabStreak: Int? = nil
         var math: Math? = nil
         /// Nil too when they've never opened the house.
         var house: House? = nil
         /// Nil until they've answered one.
         var times: Times? = nil
+        /// Nil from an older website.
+        var formulas: Formulas? = nil
 
         /// Times tables is for both of them (Andrew, 2026-12-23). False only from a website that doesn't have it yet.
         var doesTimes: Bool { days.contains { $0.timesMs != nil } }
@@ -220,13 +238,15 @@ struct ParentDashboardView: View {
     }
 }
 
-/// The page's sections, given the numbers: the week's minutes, today, the charts, the words.
+/// The page's sections, given the numbers: today's studying, the week's minutes, today, the charts, the words.
 struct ParentDashboardSections: View {
     let payload: DashboardPayload
 
     var body: some View {
+        DashboardStudy(payload: payload)
         DashboardMinutes(kids: payload.kids)
         DashboardToday(payload: payload)
+        DashboardFormulas(kids: payload.kids)
         DashboardTimes(kids: payload.kids)
         DashboardCharts(kids: payload.kids)
         DashboardWords(kids: payload.kids)
@@ -330,7 +350,7 @@ private struct DashboardMinutes: View {
         } header: {
             Text("Minutes a day, last 7 days")
         } footer: {
-            Text("The goal is 10 minutes of Vocab, \(FormulaRules.dailyMinutes) of Formulas\(kids.contains(where: \.doesTimes) ? " and \(TimesRules.dailyMinutes) of Times Tables" : ""). Reading counts once a passage is finished, 20 minutes at most for each.")
+            Text("The goal is \(VocabRuleSet.dayQuestions) questions of Vocab\(kids.contains(where: \.doesTimes) ? ", \(TimesRules.dailyMinutes) minutes of Times Tables" : "") and the day's Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
         }
     }
 
@@ -439,13 +459,13 @@ private struct DashboardToday: View {
     }
 
     private static let rows: [Row] = [
-        Row(name: "Vocab", goal: "10 minutes", unit: "minutes") {
-            Done(amount: Int($0.vocabMinutes), met: $0.vocabDone, right: $0.vocabCorrect, total: $0.vocabAnswered)
+        Row(name: "Vocab", goal: "\(VocabRuleSet.dayQuestions) questions", unit: "questions") {
+            Done(amount: $0.vocabAnswered, met: $0.vocabDone, right: $0.vocabCorrect, total: $0.vocabAnswered)
         },
         Row(name: "Reading", goal: "\(ReadingRules.daily) passages", unit: "passages") {
             Done(amount: $0.passages, met: $0.passages >= ReadingRules.daily, right: $0.readingCorrect ?? 0, total: $0.readingAnswered ?? 0)
         },
-        Row(name: "Formulas", goal: "\(FormulaRules.dailyMinutes) minutes", unit: "minutes") {
+        Row(name: "Formulas", goal: "the day's set", unit: "minutes") {
             Done(amount: Int($0.formulasMinutes), met: $0.formulasDone, right: $0.formulasCorrect ?? 0, total: $0.formulasAnswered ?? 0)
         },
         Row(name: "Times Tables", goal: "\(TimesRules.dailyMinutes) minutes", unit: "minutes", isFor: \.doesTimes) {
@@ -494,7 +514,7 @@ private struct DashboardToday: View {
             }
             .padding(.vertical, 4)
         } header: {
-            Text("Today")
+            Text("Today in detail")
         } footer: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("A check is the day's goal met. Under each, how many were right; for Formulas, on the first try.")
@@ -605,7 +625,7 @@ private struct DashboardCharts: View {
             Text("Reading, last four weeks")
         }
         Section {
-            amount("Minutes a day", goal: Double(FormulaRules.dailyMinutes)) { $0.formulasMinutes }
+            amount("Minutes a day", goal: nil) { $0.formulasMinutes }
             accuracy { ($0.formulasCorrect ?? 0, $0.formulasAnswered ?? 0) }
         } header: {
             Text("Formulas, last four weeks")
@@ -622,7 +642,7 @@ private struct DashboardCharts: View {
 
     private var names: [String] { kids.map(\.name) }
 
-    private func amount(_ title: String, goal: Double, _ value: @escaping (DashboardPayload.Day) -> Double) -> some View {
+    private func amount(_ title: String, goal: Double?, _ value: @escaping (DashboardPayload.Day) -> Double) -> some View {
         let points = kids.flatMap { kid in kid.days.map { Point(kid: kid.name, date: $0.date, value: value($0)) } }
         return VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.weight(.medium))
@@ -632,9 +652,11 @@ private struct DashboardCharts: View {
                         .foregroundStyle(by: .value("Kid", p.kid))
                         .position(by: .value("Kid", p.kid))
                 }
-                RuleMark(y: .value("Goal", goal))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                    .foregroundStyle(.secondary)
+                if let goal {
+                    RuleMark(y: .value("Goal", goal))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .foregroundStyle(.secondary)
+                }
             }
             .chartForegroundStyleScale(domain: names, range: DashboardKids.colors(kids))
             .chartLegend(position: .top, alignment: .trailing)
@@ -784,10 +806,12 @@ enum DemoDashboard {
         let format = DateFormatter()
         format.dateFormat = "yyyy-MM-dd"
         format.locale = Locale(identifier: "en_US_POSIX")
-        func kid(_ id: String, _ name: String, level: String, seed: Int) -> DashboardPayload.Kid {
+        func kid(_ who: DemoFamily.Kid, seed: Int) -> DashboardPayload.Kid {
+            DemoFamily.open(who)
+            let id = who.id.uuidString.lowercased(), name = who.name, level = who.level.rawValue
             var mastered = 40 + seed
             let lowerKid = level == "lower"
-            let days: [DashboardPayload.Day] = (0..<28).map { i in
+            var days: [DashboardPayload.Day] = (0..<28).map { i in
                 let day = format.string(from: calendar.date(byAdding: .day, value: i - 27, to: .now) ?? .now)
                 let played = (i + seed) % 5 != 0
                 let ms = played ? (6 + (i * 7 + seed) % 8) * 60_000 : 0
@@ -795,7 +819,7 @@ enum DemoDashboard {
                 let math = played ? 10 + (i * 3 + seed) % 18 : 0
                 let passages = played ? (i + seed) % 4 : 0
                 let questions = passages * (level == "lower" ? 5 : 6)
-                return .init(day: day, vocabMs: ms, vocabAnswered: ms / 20_000, vocabCorrect: ms / 26_000, vocabDone: ms >= 600_000,
+                return .init(day: day, vocabMs: ms, vocabAnswered: ms / 12_000, vocabCorrect: ms / 15_000, vocabDone: ms >= 600_000,
                              mathAnswered: math, mathCorrect: math * (2 + (i + seed) % 3) / 5, mastered: mastered,
                              readingDone: passages, readingAnswered: questions, readingCorrect: max(0, questions - (i + seed) % 4),
                              readingMs: passages * (250 + (i * 37 + seed * 20) % 120) * 1000,
@@ -804,6 +828,7 @@ enum DemoDashboard {
                              timesMs: lowerKid && i > 19 && played ? (3 + (i * 3) % 4) * 60_000 : 0,
                              timesAnswered: lowerKid && i > 19 && played ? 48 + i : 0, timesCorrect: lowerKid && i > 19 && played ? 38 + i : 0)
             }
+            days[27] = today(who, mastered: mastered, times: days[27])
             let weeks: [DashboardPayload.Week] = stride(from: 0, to: 28, by: 7).map { at in
                 let slice = days[at..<at + 7]
                 return .init(start: slice.first!.day, vocabMs: slice.map(\.vocabMs).reduce(0, +), vocabAnswered: slice.map(\.vocabAnswered).reduce(0, +),
@@ -838,17 +863,34 @@ enum DemoDashboard {
                     .init(question: lower ? "L-0012" : "M-0021", topic: lower ? "patterns" : "ratios", section: "qr", at: "2026-11-24T18:00:00Z", timedOut: false),
                 ],
                 best: .init(score: 12_000 + seed * 2140, waves: 4 + seed, depth: 4 + seed, streak: 4 + seed), runs: 36 + seed, answeredTotal: 237, correctTotal: 166)
+            let formulas = FormulasStore.shared.known
+            let set = FormulaRules.today(lower ? .lower : .middle, known: formulas, on: MathStore.day())
             return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks,
                          practice: words.sorted { ($0.reason == "trouble" ? 1 : 0, $0.misses) > ($1.reason == "trouble" ? 1 : 0, $1.misses) },
+                         study: DemoStudyPlan.days(who),
                          vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed),
                          times: lower ? .init(known: 20, total: 66, best: 1_720, top: 4, stages: DemoTimes.known.mapValues(\.stage),
                                               stuck: [.init(fact: "4x7", missed: 4), .init(fact: "9x9", missed: 3), .init(fact: "4x8", missed: 3)],
-                                              usualMs: 2900, slow: [.init(fact: "3x9", ms: 5200), .init(fact: "6x9", ms: 4600), .init(fact: "9x11", ms: 4100)]) : nil)
+                                              usualMs: 2900, slow: [.init(fact: "3x9", ms: 5200), .init(fact: "6x9", ms: 4600), .init(fact: "9x11", ms: 4100)]) : nil,
+                         formulas: .init(today: .init(done: set.done, total: set.total), mastered: FormulaRules.mastered(lower ? .lower : .middle, known: formulas),
+                                         total: FormulaSheet.formulas(lower ? .lower : .middle).count, known: formulas))
         }
-        // The ids are DemoVocab's kids', so "All of …'s words" opens the demo's list.
         return .init(today: format.string(from: .now), kids: [
-            kid("00000000-0000-0000-0000-00000000000a", "Oscar", level: "lower", seed: 1),
-            kid("00000000-0000-0000-0000-00000000000b", "Sebastian", level: "middle", seed: 3),
-        ], daysLeft: 46)
+            kid(DemoFamily.oscar, seed: 1),
+            kid(DemoFamily.sebastian, seed: 3),
+        ], daysLeft: DemoFamily.daysLeft)
+    }
+
+    /// Today as it's gone in the demo. The kid's stores have to be open.
+    private static func today(_ kid: DemoFamily.Kid, mastered: Int, times: DashboardPayload.Day) -> DashboardPayload.Day {
+        let day = MathStore.day(), answered = DemoVocab.answered(kid.id)
+        let formulas = FormulasStore.shared.day(day), read = ReadingStore.shared.done(on: day)
+        return .init(day: times.day, vocabMs: answered * 12_000, vocabAnswered: answered, vocabCorrect: answered * 4 / 5,
+                     vocabDone: answered >= VocabRuleSet.dayQuestions,
+                     mathAnswered: 0, mathCorrect: 0, mastered: mastered,
+                     readingDone: read.count, readingAnswered: read.map(\.total).reduce(0, +), readingCorrect: read.map(\.correct).reduce(0, +),
+                     readingMs: read.map(\.ms).reduce(0, +), formulasMs: formulas.ms, formulasAnswered: formulas.answered,
+                     formulasCorrect: formulas.correct, formulasMet: FormulasStore.shared.today.isDone,
+                     timesMs: times.timesMs, timesAnswered: times.timesAnswered, timesCorrect: times.timesCorrect)
     }
 }

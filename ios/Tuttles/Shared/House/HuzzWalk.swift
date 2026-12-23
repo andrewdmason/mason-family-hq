@@ -336,7 +336,7 @@ final class HuzzDesk {
             }
         } else {
             var note = "Conversations left today: \(talksLeft)."
-            if !walk.vocabDone || !walk.mathDone { note += " There's another for each of Vocab's ten minutes and Math's goal." }
+            if !walk.vocabDone || !walk.mathDone { note += " There's another for each of the day's Vocab and Math's goal." }
             card = Card(who: "nana", text: HuzzScript.nanaTip(day: today, who: me), note: note)
         }
         walk.sheet = .huzz("nana")
@@ -471,7 +471,7 @@ final class HuzzDesk {
         return secondReady(id) ? "word" : "chat"
     }
 
-    /// The second word of a day with her: there once Vocab's ten minutes are done.
+    /// The second word of a day with her: there once the day's Vocab is done.
     private func secondReady(_ id: String) -> Bool {
         walk.vocabDone && !walk.vocab.isEmpty && !state.did(HuzzRules.worded(id), on: today)
     }
@@ -773,7 +773,7 @@ final class HuzzDesk {
     func outingTrouble(_ id: String) -> String? {
         if state.bond(id).hearts < HuzzRules.dateHearts { return "She'd like to know you better first: \(HuzzRules.dateHearts) hearts." }
         if beenOut { return "One outing a day. Tomorrow." }
-        if !walk.vocabDone, !walk.mathDone { return "Nana's rule: practice first. Do Vocab's ten minutes or Math's goal, and she'll come." }
+        if !walk.vocabDone, !walk.mathDone { return "Nana's rule: practice first. Do the day's Vocab or Math's goal, and she'll come." }
         return nil
     }
 

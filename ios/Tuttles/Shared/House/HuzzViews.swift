@@ -423,7 +423,7 @@ struct HuzzBookSheet: View {
     private func standing(_ state: HuzzState) -> some View {
         let outing = desk.beenOut
         var lines = ["Conversations left today: \(desk.talksLeft)."]
-        if !walkabout.vocabDone || !walkabout.mathDone { lines.append("One more for each of Vocab's ten minutes and Math's goal.") }
+        if !walkabout.vocabDone || !walkabout.mathDone { lines.append("One more for each of the day's Vocab and Math's goal.") }
         lines.append(outing ? "You've been out today." : walkabout.vocabDone || walkabout.mathDone ? "An outing's still to be had." : "No outings till some practice is done: Nana's rule.")
         if let lost = desk.lost {
             lines.append(lost.found ? "You've found \(lost.girl.name)'s \(HuzzScript.voice(lost.girl.id)?.lost ?? "thing"). Take it to her." : "\(lost.girl.name)'s lost something on the beach.")

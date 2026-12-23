@@ -79,7 +79,8 @@ try {
   let now = await read();
   check("the session is there under the phone's id", now.s?.user_id === userId && now.s?.day === today);
   check("its score is counted from the answers", now.s?.answered === 3 && now.s?.correct === 1 && now.s?.wrong === 1 && now.s?.dontknow === 1);
-  check("a question counts for a minute at most", now.s?.elapsed_ms === 5000 + 5000 + 60_000, String(now.s?.elapsed_ms));
+  check("a question counts for half a minute at most", now.s?.elapsed_ms === 5000 + 5000 + 30_000, String(now.s?.elapsed_ms));
+  check("each of them counts toward the day", now.s?.counted === 3);
   check("still open", !now.s?.finished_at);
   check("three new words", now.s?.new_items === 3);
   check("the answers are kept, with the trap fallen for", now.answers.length === 3 && now.answers[2].result === "wrong" && now.answers[2].trap === (form(c)[1].traps[0].trap ?? null));
@@ -109,7 +110,7 @@ try {
   // (The website's fourth question is the next new word too, the same one the phone answered right.)
   check("the question the website answered first stays the website's", now.answers.length === 5 && now.answers[3].result === "dontknow" && now.progress.get(now.answers[3].item as string)?.right_count === 0);
   check("the phone's last answer finishes it", now.s?.answered === 5 && !!now.s?.finished_at && now.s?.current === null);
-  check("the time is the website's and the phone's together", now.s?.elapsed_ms === 70_000 + 3000 + 5000, String(now.s?.elapsed_ms));
+  check("the time is the website's and the phone's together", now.s?.elapsed_ms === 40_000 + 3000 + 5000, String(now.s?.elapsed_ms));
 
   console.log("\nSomeone else's session");
   const other = await admin.auth.admin.createUser({ email: `words-offline-other-${Date.now()}@example.test`, email_confirm: true });

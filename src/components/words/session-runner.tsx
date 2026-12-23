@@ -310,14 +310,12 @@ function SayIt({ word, show }: { word: string; show: boolean }) {
 }
 
 function Summary({ summary }: { summary: SessionSummary }) {
-  const left = summary.goalMs - summary.dayMs;
+  const { day } = summary;
   return (
     <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 pb-8 pt-8">
-      <h1 className="font-serif text-3xl tracking-tight text-foreground">{left <= 0 ? "Done for today" : "Session done"}</h1>
-      <p className={cn("mt-2 text-base", left <= 0 ? "text-emerald-700" : "text-amber-800")}>
-        {left <= 0
-          ? `${clock(summary.dayMs)} of practice today.`
-          : `${clock(summary.dayMs)} of today's ten minutes done: ${clock(left)} to go.`}
+      <h1 className="font-serif text-3xl tracking-tight text-foreground">{day.done ? "Done for today" : "Session done"}</h1>
+      <p className={cn("mt-2 text-base", day.done ? "text-emerald-700" : "text-amber-800")}>
+        {day.done ? `${day.answered} questions today.` : `${day.answered} of today's ${day.goal} questions done.`}
       </p>
 
       <div className="mt-6 grid grid-cols-3 gap-3">
@@ -343,7 +341,7 @@ function Summary({ summary }: { summary: SessionSummary }) {
 
       <div className="mt-8 flex flex-col gap-2">
         {/* A full page load, so the next session starts from a fresh one. Until the day's done, it's the way on. */}
-        {left > 0 ? (
+        {!day.done ? (
           <>
             <a href="/words/session" className={buttonVariants({ size: "lg" })}>
               Next session

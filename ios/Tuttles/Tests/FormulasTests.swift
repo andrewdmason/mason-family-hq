@@ -96,28 +96,119 @@ final class FormulasTests: XCTestCase {
         }
     }
 
+    private func known(_ right: Int, seen: Int? = nil, missed: Int = 0, day: String, due: String, owed: Bool = false) -> FormulaKnown {
+        FormulaKnown(right: right, seen: seen ?? max(right, 1), missed: missed, day: day, due: due, owed: owed, at: 1)
+    }
+
     func testAQuiz() {
+        let day = "2026-12-28"
         for level in levels {
             var dice = Dice(seed: 7)
-            let first = FormulaRules.quiz(level, known: [:], using: &dice)
-            XCTAssertEqual(first.count, FormulaRules.quizSize)
-            XCTAssertEqual(Set(first.map(\.formula)).count, FormulaRules.quizSize)
+            let first = FormulaRules.quiz(level, known: [:], on: day, using: &dice)
+            XCTAssertEqual(first.count, FormulaRules.mostADay)
+            XCTAssertEqual(Set(first.map(\.formula)).count, FormulaRules.mostADay)
             XCTAssertTrue(first.allSatisfy(\.isRecall), "a new one asks which formula it is")
 
-            // The ones missed last time come back, and there's room for some met before.
+            // The missed come back, with room for new ones too; one that isn't due stays away.
             let all = FormulaSheet.formulas(level)
-            var known: [String: FormulaKnown] = [:]
-            for f in all.prefix(8) { known[f.id] = FormulaKnown(asked: 2, streak: 2, last: .now) }
-            for f in all.dropFirst(8).prefix(2) { known[f.id] = FormulaKnown(asked: 1, streak: 0, last: .now) }
-            let next = Set(FormulaRules.quiz(level, known: known, using: &dice).map(\.formula))
-            XCTAssertEqual(next.count, FormulaRules.quizSize)
-            XCTAssertTrue(all.dropFirst(8).prefix(2).allSatisfy { next.contains($0.id) })
-            XCTAssertFalse(next.isDisjoint(with: all.prefix(8).map(\.id)))
+            var state: [String: FormulaKnown] = [:]
+            for f in all.prefix(12) { state[f.id] = known(1, day: "2026-12-27", due: day) }
+            for f in all.dropFirst(12).prefix(2) { state[f.id] = known(0, missed: 1, day: "2026-12-27", due: day) }
+            state[all[14].id] = known(2, day: "2026-12-27", due: "2026-12-29")
+            let next = FormulaRules.quiz(level, known: state, on: day, using: &dice).map(\.formula)
+            XCTAssertEqual(next.count, FormulaRules.mostADay)
+            XCTAssertTrue(all.dropFirst(12).prefix(2).allSatisfy { next.contains($0.id) })
+            XCTAssertEqual(next.filter { state[$0] == nil }.count, FormulaRules.roomForNew)
+            XCTAssertFalse(next.contains(all[14].id))
 
-            // Every one known: still a full quiz.
-            for f in all { known[f.id] = FormulaKnown(asked: 5, streak: 5, last: .now) }
-            XCTAssertEqual(FormulaRules.quiz(level, known: known, using: &dice).count, FormulaRules.quizSize)
+            // Every one mastered and none due: just a few, to keep them.
+            for f in all { state[f.id] = known(3, day: "2026-12-27", due: "2027-01-02") }
+            XCTAssertEqual(FormulaRules.quiz(level, known: state, on: day, using: &dice).count, FormulaRules.fewestADay)
+            XCTAssertEqual(FormulaRules.today(level, known: state, on: day), FormulaToday(done: 0, total: FormulaRules.fewestADay))
+            XCTAssertEqual(FormulaRules.extra(level, known: state, using: &dice).count, FormulaRules.quizSize)
         }
+    }
+
+    /// Right on three different days; a miss starts it over, and getting it right straight after doesn't count.
+    func testMastering() {
+        var k = FormulaKnown()
+        k.answered(firstTry: true, on: "2026-12-24")
+        XCTAssertEqual([k.due, "\(k.standing)"], ["2026-12-25", "learning"])
+        k.answered(firstTry: true, on: "2026-12-24")
+        XCTAssertEqual(k.right, 1, "twice in a day is one day")
+        k.answered(firstTry: true, on: "2026-12-25")
+        k.answered(firstTry: true, on: "2026-12-26")
+        XCTAssertEqual(k.right, 2, "before it's due says nothing new")
+        k.answered(firstTry: true, on: "2026-12-27")
+        XCTAssertEqual([k.due, "\(k.standing)"], ["2027-01-01", "mastered"])
+
+        k.answered(firstTry: false, on: "2026-12-28")
+        XCTAssertEqual(k.standing, .missed)
+        XCTAssertTrue(k.owed)
+        k.answered(firstTry: true, on: "2026-12-28")
+        XCTAssertFalse(k.owed)
+        XCTAssertEqual([k.right, k.seen, k.missed], [0, 7, 1])
+        XCTAssertEqual(k.due, "2026-12-29")
+    }
+
+    /// The day's count: a miss isn't done till it's been asked again, and the total holds still as they go.
+    @MainActor func testTheDay() {
+        let store = FormulasStore()
+        store.openEmpty(level: .middle)
+        let noon = DashboardDates.date("2026-12-28")
+        var dice = Dice(seed: 5)
+        let quiz = FormulaRules.quiz(.middle, known: [:], on: "2026-12-28", using: &dice)
+        for (n, q) in quiz.enumerated() {
+            store.record(q.formula, firstTry: n != 4, at: noon)
+            let day = store.today(.middle, at: noon)
+            XCTAssertEqual(day.total, FormulaRules.mostADay)
+            XCTAssertEqual(day.done, n < 4 ? n + 1 : n)
+        }
+        XCTAssertNil(store.day("2026-12-28").done)
+        let again = FormulaRules.quiz(.middle, known: store.known, on: "2026-12-28", using: &dice)
+        XCTAssertEqual(again.map(\.formula), [quiz[4].formula])
+        store.record(again[0].formula, firstTry: false, at: noon)
+        XCTAssertTrue(store.today(.middle, at: noon).isDone)
+        XCTAssertEqual(store.day("2026-12-28").done, true)
+    }
+
+    /// Practiced daily from the 24th, everything's met and the days have got
+    /// short well before the test, for somebody who starts out knowing half.
+    func testItGetsShorter() {
+        for level in levels {
+            for seed in 0..<20 {
+                var dice = Dice(seed: UInt64(seed))
+                var state: [String: FormulaKnown] = [:]
+                let easy = Set(FormulaSheet.formulas(level).map(\.id).filter { _ in dice.int(0...1) == 0 })
+                var amounts: [Int] = []
+                for n in 0..<18 {
+                    let day = VocabDay.add("2026-12-24", n)
+                    amounts.append(FormulaRules.today(level, known: state, on: day).total)
+                    for q in FormulaRules.quiz(level, known: state, on: day, using: &dice) {
+                        // The rest are learned a bit at a time.
+                        let seen = state[q.formula]?.seen ?? 0
+                        let right = easy.contains(q.formula) ? dice.int(1...100) <= 97 : dice.int(1...100) <= min(95, 35 + seen * 20)
+                        state[q.formula, default: FormulaKnown()].answered(firstTry: right, on: day)
+                        if !right { state[q.formula]?.answered(firstTry: true, on: day) }
+                    }
+                    XCTAssertTrue(FormulaRules.today(level, known: state, on: day).isDone)
+                }
+                if seed == 0 { print("formulas a day, \(level): \(amounts), mastered \(FormulaRules.mastered(level, known: state)) of \(FormulaSheet.formulas(level).count)") }
+                XCTAssertEqual(state.count, FormulaSheet.formulas(level).count)
+                XCTAssertLessThan(amounts.suffix(4).reduce(0, +), 4 * FormulaRules.mostADay)
+                XCTAssertGreaterThan(Double(FormulaRules.mastered(level, known: state)), 0.8 * Double(FormulaSheet.formulas(level).count))
+            }
+        }
+    }
+
+    /// A phone that kept it the old way doesn't lose anything.
+    func testTheOldFile() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let old = try decoder.decode([String: FormulaKnown].self, from: Data(#"{"slope":{"asked":4,"streak":3,"last":"2026-12-23T20:00:00Z"},"mode":{"asked":1,"streak":0,"last":"2026-12-23T20:00:00Z"}}"#.utf8))
+        XCTAssertEqual([old["slope"]?.right, old["slope"]?.seen, old["mode"]?.right, old["mode"]?.missed], [1, 4, 0, 1])
+        XCTAssertEqual(old["slope"]?.due, "2026-12-24")
+        XCTAssertEqual(try decoder.decode([String: FormulaKnown].self, from: JSONEncoder().encode(old)), old)
     }
 
     @MainActor func testTheClock() {
@@ -151,17 +242,14 @@ final class FormulasTests: XCTestCase {
         XCTAssertEqual(ms(1300), 150_000, "nothing open, nothing counted")
     }
 
-    @MainActor func testWhatsKnown() {
+    @MainActor func testTwoDevices() {
         let store = FormulasStore()
-        store.openEmpty()
-        let noon = DashboardDates.date("2026-12-23")
-        store.record("slope", firstTry: false, at: noon)
-        XCTAssertEqual(store.known["slope"]?.standing, .shaky)
-        store.record("slope", firstTry: true, at: noon)
-        XCTAssertEqual(store.known["slope"]?.standing, .learning)
-        store.record("slope", firstTry: true, at: noon)
-        store.record("slope", firstTry: true, at: noon)
-        XCTAssertEqual(store.known["slope"]?.standing, .solid)
-        XCTAssertEqual(store.day("2026-12-23"), FormulaDay(ms: 0, answered: 4, correct: 3))
+        store.openEmpty(known: ["slope": known(2, day: "2026-12-24", due: "2026-12-26"), "mode": known(1, day: "2026-12-24", due: "2026-12-25")])
+        var newer = known(0, missed: 1, day: "2026-12-26", due: "2026-12-27")
+        newer.at = 2
+        store.take(["slope": newer, "mode": known(3, day: "", due: ""), "nonsense": newer])
+        XCTAssertEqual(store.known["slope"], newer)
+        XCTAssertEqual(store.known["mode"]?.right, 1)
+        XCTAssertNil(store.known["nonsense"])
     }
 }

@@ -133,7 +133,7 @@ their to-do has reached the database (`Shared/TodoAttachments.swift`).
 The kids' homework tutor, in `Tuttles/`: an iPhone app (`Tuttles/iPhone`, scheme
 `Tuttles`) and a Mac app (`Tuttles/Mac`, scheme `TuttlesMac`, below) on the
 same code (`Tuttles/Shared`). Bundle id and URL scheme `io.mason.tuttles` for
-both. It opens on a new chat; earlier ones are a step back. The tutor's rules
+both. For a kid it opens on Today (below); chats are in the menu. The tutor's rules
 are in `src/lib/tuttles/prompt.ts`.
 
 - `Shared/` is everything that isn't the shape of the device: the store, the
@@ -180,7 +180,7 @@ are in `src/lib/tuttles/prompt.ts`.
   `--vocab-late` starts a session two questions from its end,
   `--vocab-slow` makes every answer take two seconds to save,
   `--vocab-second` has one session done and a second under way (with
-  `--vocab-late`, finishing it fills the day's ten minutes), and
+  `--vocab-late`, finishing it fills the day's questions), and
   `--vocab-sort` opens on sorting out the words known already
   (`VocabSortView.swift`).
   An ordinary session played on the phone opens on the stage's boss with
@@ -228,6 +228,36 @@ are in `src/lib/tuttles/prompt.ts`.
   simulator is the demo without the flag, so tapping its icon there opens
   straight in; `--live` is the real app there, sign-in and all, and so is
   `--website <url>`, which points the chat at another server.
+
+- `scripts/preview-on-phone.sh <udid>` puts the code as it is on a phone as
+  "Tuttles Preview", beside the real app: the demo's sample data, no sign-in
+  and no way to the family's records.
+
+### Today
+
+`Shared/TodayView.swift` and `StudyPlan.swift`: what a kid opens Tuttles to,
+on the iPhone and the Mac. What they have to do today for the ISEE, how far
+they've got with each, and the way into it. The first opening of a new day
+starts there too.
+
+- What's asked is on the website, in `src/lib/tuttles/study-plan.ts`: the
+  minutes of Vocab and Formulas for each level, and days off. The app draws what `/tuttles/api/today` sends, so
+  changing any of it is a deploy, not a new app. `npm run
+  verify:tuttles-study-plan` checks it.
+- One practice section a day until the day before the test: the next in
+  Practice Tests' own order (`src/lib/tuttles/sections.ts`), done when one is
+  finished that day. If the app has none to give, the day's is on Test
+  Innovators and checked off by the kid (`tuttles_study_checks`).
+- The last week and the next are kept on the device, so it opens with no
+  connection, and Vocab, Formulas and Reading count from the device's own
+  numbers where those are ahead of the website's.
+- The Parent Dashboard opens with each kid's tasks for the day, done or not
+  (`DashboardStudy`). No more than that: Andrew asked for it plain.
+- The demo is one app (`DemoFamily.swift`): what's done as Oscar or Sebastian
+  shows on their Today and the Parent Dashboard until it's closed. Its Vocab
+  session is a short one that counts as the whole day.
+- `--demo` opens on it: `--today-done` and `--today-off` are its other days, and `--chat` opens on a new chat instead. On the Mac,
+  `--demo --render-study=<file.png>` draws it with no window.
 
 ### Reading
 
@@ -278,10 +308,49 @@ at the top counting up from nothing.
   `--render-reading=<file.png>` draws a passage to a picture without opening a
   window (`Mac/DebugRender.swift`).
 
+### Practice Tests
+
+`Tuttles/Shared/Sections`: one ISEE section a day for each kid up to the test
+(2027-01-11), taken against its real clock and then gone over.
+
+- The website keeps the order, the questions and the results
+  (`/tuttles/api/sections`, `src/lib/tuttles/sections.ts`): Verbal,
+  Quantitative, Reading, Mathematics, over and over for 18 days. The order is
+  worked out from what's been taken, so a missed day moves everything along
+  rather than skipping one.
+- Reading sections are whole tests of the passages already loaded for Reading,
+  the last ones first; Reading's own practice leaves those alone
+  (`SectionStore.passages`). The other three come from `tuttles_sections`
+  (`scripts/sections/upload-sections.mts`), then from sections written for
+  Tuttles (`src/lib/tuttles/sections-content`, made by
+  `scripts/sections/build-original.mts`), which the parents' side says aren't a
+  published test. Nothing from a published book is ever committed.
+- The clock stops when the app's left, and a section can be picked up where it
+  was (`SectionAttempt.Saved`). When time's up it can be marked, or finished
+  for practice: the score then says how many were right in the time.
+- Afterwards each miss is tried again with no clock before it's explained.
+- A parent's Practice Tests (`SectionParentViews.swift`) goes through the same
+  misses with the kid: how each was missed, something to ask, the answer only
+  when it's asked for, and a tick once they've gone over it.
+- `--demo --sections` opens it (`--sections-start [math|reading|…]`,
+  `--sections-review`), and `--demo --section-review` the parents'. On the Mac
+  `--render-sections=<folder>` draws every screen with no window opening.
+- A question's picture (`SectionPicture.swift`) fills the page when it's
+  tapped; on the iPhone it can be pinched, dragged and double-tapped. The clock
+  keeps going. `--sections-picture=<file.png>` puts any picture on the first
+  maths question, to see how it reads.
+- A section of 20 questions or more gets an estimated stanine, or two when it
+  falls between (`Stanine.swift`), for the kid and the parents. It's from ERB's
+  2021 "What to Expect on the ISEE": raw to scaled scores, and the quartiles of
+  applicants to 6th grade (Lower) and 8th (Middle), 2018–2019. ERB doesn't
+  publish where each stanine starts, so that's read off a normal curve through
+  the quartiles. Only what was right in the time counts.
+- `npm run verify:tuttles-sections` checks the order and every question.
+
 ### Formulas
 
 `Tuttles/Shared/Formulas`: the math formulas the ISEE expects them to know by
-heart, for five minutes a day. On the iPhone and the Mac.
+heart, a few minutes a day until they do. On the iPhone and the Mac.
 
 - The test gives out no formula sheet, and ERB, which makes it, publishes no
   list of what to memorize. `FormulaSheet` is put together from the standards
@@ -290,21 +359,31 @@ heart, for five minutes a day. On the iPhone and the Mac.
   which levels it's for. Cones, spheres, the distance and midpoint formulas
   and the quadratic formula are left out: the bank never uses them, and the
   prep lists disagree about them.
-- The quiz is ten questions, each a different formula. The first time, it asks
+- A formula is mastered once it's right on the first try on three different
+  days, with longer between them each time; a miss starts the count over
+  (`FormulaMastery.swift`). Each day asks for the ones that are up again and
+  some not met yet, 15 at most and 3 at least, so it gets shorter as they're
+  mastered. A mastered one still comes back now and then. The website works
+  out the day's amount by the same rules (`formulaToday` in
+  `src/lib/tuttles/formulas.ts`) for Today and the Parent Dashboard, which
+  shows how many each kid has mastered and, behind that, every formula.
+- The quiz is the day's formulas. The first time, it asks
   which formula is right; after that, mostly to use it, with new numbers every
   time (`FormulaMaker`). Every wrong choice is a mistake somebody makes and
   says what the mistake was. A miss stays on the question, with why, until
-  they get it right. The ones missed last time come first in the next quiz.
+  they get it right, and it's asked again at the end. "Practice more" is ten
+  extra: getting one right before it's due doesn't count, but a miss does.
 - The sheet has every formula for their level, with a picture, an example and
   what to look out for.
 - The time is counted while the quiz or the sheet is open (`FormulasStore`),
   90 seconds at most between touches. It's kept on the device, a file for each
   person, and each day's total goes to `/tuttles/api/formulas/days`
   (`tuttles_formula_days`), a row for each device, which the Parent Dashboard
-  adds up. How well each formula is known stays on the device. No coins.
+  adds up. How well each formula is known goes along with it
+  (`tuttles_formula_known`), so their phone and the Mac agree. No coins.
 - `--demo --formulas` opens on it (`--formulas-lower` for the Lower Level's),
-  `--formulas-start` straight into a quiz (with `--formulas-met`, on using the
-  formulas), and `--formulas-sheet` on the sheet.
+  `--formulas-start` straight into a quiz (with `--formulas-new`, before
+  any have been met), and `--formulas-sheet` on the sheet.
 
 ### Times Tables
 
@@ -384,12 +463,12 @@ in each room fixed spots, each with its own things to choose between.
   300 coins for a good day of both): Vocab pays by the chest at the end of a
   session and for bosses, and Math by a run's stars, its only score, 10 to a
   coin; a gem for a boss beaten, and for a day's 20 Math questions with 15
-  right. Vocab's winnings wait in its own store until the day's ten minutes
-  are done (a chest not banked by midnight is lost, a boss waits), each under
+  right. Vocab's winnings wait in its own store until the day's fifty
+  questions are done (a chest not banked by midnight is lost, a boss waits), each under
   a key so nothing is paid twice. A house kept under the first economy
   (`HouseState.economy` 1, with back pay) starts again empty.
   The best of it pays the most: a Vocab session with every answer right is a
-  perfect chest (60, not gold's 40); the ten minutes done with every chest of
+  perfect chest (60, not gold's 40); the day's questions done with every chest of
   the day gold (at least three) is a golden day, a gem and 100 coins; in Math
   right answers in a row multiply up to ×3 (the ninth), the day's first 20 all
   right is a perfect day (a second gem and 100 coins), and a run with the most
@@ -398,11 +477,11 @@ in each room fixed spots, each with its own things to choose between.
 - Every house is given 1,500 coins to start with (`HouseState.startingCoins`,
   kept in `gifts` so it's never given twice), shown to the parents as "To start".
 - Vocab and Math have the same button at the top right (`HouseStatusButton`
-  in `HouseViews.swift`): today's Vocab time against the ten minutes (a ring,
+  in `HouseViews.swift`): today's Vocab questions against the day's fifty (a ring,
   then a tick), the coins and the gems. Tapping it slides the house up over
   the game, with an X at the top left to put it away. Vocab's
-  first screen opens the purse too, so its winnings are in as soon as the ten
-  minutes are done. (The Mac, with no house, keeps the streak there.)
+  first screen opens the purse too, so its winnings are in as soon as the
+  day's questions are done. (The Mac, with no house, keeps the streak there.)
 - Math's end screen has a stars top 10 of runs, today's and of all time
   (`top` from `/tuttles/api/math/sync`, `topRuns` in `src/lib/tuttles/math.ts`):
   the kids' runs since stars were the score, and a parent's own when they play.

@@ -1,8 +1,8 @@
 import SwiftUI
 
-// Formulas' screens: the day's five minutes with the way into a quiz and the
-// sheet; the quiz, ten questions with every miss explained and put right
-// before moving on; and the sheet, every formula for their level, to look
+// Formulas' screens: the day's formulas with the way into the quiz and the
+// sheet, and how many are mastered; the quiz, with every miss explained and put
+// right before moving on, and asked again at the end; and the sheet, every formula for their level, to look
 // anything up. Plain on purpose (Andrew: "it doesn't need to be super fancy
 // or gamified").
 
@@ -45,10 +45,9 @@ struct FormulasHomeView: View {
     private func open() async {
         store.openHouse()
         if store.isDemo {
-            // `--formulas-met`: as if each had come up once, so the quiz is on using them.
-            let met = CommandLine.arguments.contains("--formulas-met")
-            formulas.openEmpty(known: met ? Dictionary(uniqueKeysWithValues: FormulaSheet.all.map { ($0.id, FormulaKnown(asked: 1, streak: 1)) }) : [:])
-            show(CommandLine.arguments.contains("--formulas-lower") ? .lower : .middle)
+            let who = DemoFamily.using(store)
+            formulas.openDemo(who)
+            show(who.level)
             return
         }
         if let owner = store.ownerID { formulas.open(for: owner) }
@@ -65,7 +64,9 @@ struct FormulasHomeView: View {
 
     private func show(_ level: VocabLevel) {
         guard self.level == nil else { return }
-        self.level = level == .adult ? .lower : level
+        let level: VocabLevel = level == .adult ? .lower : level
+        self.level = level
+        formulas.use(level)
         // For trying it out: straight into a quiz, or the sheet.
         if CommandLine.arguments.contains("--formulas-start") { start(level) }
         if CommandLine.arguments.contains("--formulas-sheet") { showingSheet = true }
@@ -73,36 +74,30 @@ struct FormulasHomeView: View {
 
     private func start(_ level: VocabLevel) {
         var dice = Dice()
-        quiz = Quiz(questions: FormulaRules.quiz(level, known: formulas.known, using: &dice))
+        let left = FormulaRules.quiz(level, known: formulas.known, on: MathStore.day(), using: &dice)
+        quiz = Quiz(questions: left.isEmpty ? FormulaRules.extra(level, known: formulas.known, using: &dice) : left)
     }
 
     private func send() { Task { await formulas.upload(store, level: level) } }
 
     private func page(_ level: VocabLevel) -> some View {
-        let all = FormulaSheet.formulas(level)
-        let solid = all.filter { formulas.known[$0.id]?.standing == .solid }.count
+        let today = formulas.today(level)
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("\(level.name). The test doesn't give you any formulas, so these are the ones to know by heart.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 if store.asParent {
-                    Picker("Level", selection: Binding(get: { level }, set: { self.level = $0 })) {
+                    Picker("Level", selection: Binding(get: { level }, set: { self.level = $0; formulas.use($0) })) {
                         Text(VocabLevel.lower.name).tag(VocabLevel.lower)
                         Text(VocabLevel.middle.name).tag(VocabLevel.middle)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
-                PracticeTodayCard(practice: FormulasStore.shared)
+                FormulaTodayCard(today: today)
+                FormulaMasteryCard(level: level, known: formulas.known)
                 Button { showingSheet = true } label: {
                     HStack(spacing: 14) {
                         Image(systemName: "list.bullet.rectangle").font(.title2).foregroundStyle(TuttlesLook.accent)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Formula sheet").font(.headline)
-                            Text("All \(all.count), to look up any time." + (solid > 0 ? " You know \(solid) cold." : ""))
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
+                        Text("Formula sheet").font(.headline)
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
@@ -118,7 +113,7 @@ struct FormulasHomeView: View {
         }
         .scrollContentBackground(.hidden)
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            PracticeButton("Quiz me") { start(level) }
+            PracticeButton(today.isDone ? "Practice more" : today.done > 0 ? "Keep going" : "Start") { start(level) }
         }
     }
 }
@@ -136,6 +131,9 @@ struct FormulaQuizView: View {
     /// The formulas not right first try, this quiz.
     @State private var toReview: [String] = []
     @State private var right = 0
+    /// How many it began with: what's after them is the missed ones again.
+    @State private var firstTime: Int?
+    private var asked: Int { firstTime ?? questions.count }
     @State private var opened: Formula?
     private let formulas = FormulasStore.shared
 
@@ -154,7 +152,10 @@ struct FormulaQuizView: View {
                 ProgressView(value: Double(min(index + (solved ? 1 : 0), questions.count)), total: Double(max(questions.count, 1)))
                     .tint(TuttlesLook.accent)
                     .accessibilityLabel("Question \(min(index + 1, questions.count)) of \(questions.count)")
-                PracticeClockLabel(practice: FormulasStore.shared)
+                Text("\(min(index + 1, questions.count)) of \(questions.count)")
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
@@ -266,20 +267,32 @@ struct FormulaQuizView: View {
         formulas.touch()
         guard i == question.answer else {
             missed.append(i)
-            if missed.count == 1 { toReview.append(question.formula) }
+            if missed.count == 1, !toReview.contains(question.formula) { toReview.append(question.formula) }
             return
         }
         solved = true
         let firstTry = missed.isEmpty
         formulas.record(question.formula, firstTry: firstTry)
-        guard firstTry else { return }
-        right += 1
+        guard firstTry else {
+            comeBack()
+            return
+        }
+        if index < asked { right += 1 }
         // Right first time: a moment to see it, then on.
         let at = index
         Task {
             try? await Task.sleep(for: .seconds(0.9))
             if index == at, solved { next() }
         }
+    }
+
+    /// A miss is asked again at the end, with new numbers, once.
+    private func comeBack() {
+        if firstTime == nil { firstTime = questions.count }
+        guard let known = formulas.known[question.formula], known.owed, let formula = FormulaSheet.formula(question.formula) else { return }
+        guard !questions.dropFirst(index + 1).contains(where: { $0.formula == formula.id }) else { return }
+        var dice = Dice()
+        questions.append(FormulaRules.question(formula, known, using: &dice))
     }
 
     private func next() {
@@ -295,10 +308,11 @@ struct FormulaQuizView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(right) of \(questions.count)").font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text("\(right) of \(asked)").font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
                     Text("right on the first try").font(.title3).foregroundStyle(.secondary)
                 }
-                PracticeTodayCard(practice: FormulasStore.shared)
+                FormulaTodayCard(today: formulas.today(level))
+                FormulaMasteryCard(level: level, known: formulas.known)
                 if !toReview.isEmpty {
                     Text("To look over").font(.title3.weight(.semibold))
                     VStack(spacing: 10) {
@@ -316,7 +330,7 @@ struct FormulaQuizView: View {
         .scrollContentBackground(.hidden)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                PracticeButton("Another \(FormulaRules.quizSize)", action: again)
+                PracticeButton("Practice more", action: again)
                 Button("Done", action: close).font(.headline).padding(.bottom, 10)
             }
         }
@@ -324,7 +338,9 @@ struct FormulaQuizView: View {
 
     private func again() {
         var dice = Dice()
-        questions = FormulaRules.quiz(level, known: formulas.known, using: &dice)
+        let left = FormulaRules.quiz(level, known: formulas.known, on: MathStore.day(), using: &dice)
+        questions = left.isEmpty ? FormulaRules.extra(level, known: formulas.known, using: &dice) : left
+        firstTime = nil
         toReview = []
         right = 0
         index = 0
@@ -380,18 +396,11 @@ private struct FormulaRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(formula.name).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    switch FormulasStore.shared.known[formula.id]?.standing ?? .new {
-                    case .solid: Image(systemName: "checkmark.circle.fill").foregroundStyle(VocabLook.right).accessibilityLabel("Known")
-                    case .shaky: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(VocabLook.amber).accessibilityLabel("Missed last time")
-                    case .new, .learning: EmptyView()
-                    }
-                }
-                .font(.subheadline)
+                Text(formula.name).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 FormulaMath(latex: formula.latex, size: 21)
             }
             Spacer(minLength: 0)
+            FormulaDots(known: FormulasStore.shared.known[formula.id])
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 18)
@@ -402,7 +411,7 @@ private struct FormulaRow: View {
 }
 
 /// A formula on a line of its own, made smaller if it wouldn't fit.
-private struct FormulaMath: View {
+struct FormulaMath: View {
     let latex: String
     let size: CGFloat
     @Environment(\.colorScheme) private var scheme

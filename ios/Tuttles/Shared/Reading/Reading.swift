@@ -478,7 +478,13 @@ final class ReadingStore {
         saved = (try? Data(contentsOf: file(owner))).flatMap { try? Self.decoder.decode(Saved.self, from: $0) } ?? Saved()
     }
 
-    /// For a look at it with nothing kept: the demo, and the tests.
+    /// The demo's: the placeholders, kept for each of them until the app's closed.
+    func openDemo(_ who: DemoFamily.Kid) {
+        open(for: who.id)
+        bankOnly = true
+    }
+
+    /// For a look at it with nothing kept: the tests.
     func openEmpty() {
         bankOnly = true
         owner = nil
@@ -615,16 +621,21 @@ final class ReadingStore {
         return run
     }
 
+    /// Passages that belong to a practice test section (SectionStore): not given out here, or they'd be read before it's taken.
+    private var keptBack: Set<String> { !bankOnly && owner != nil && SectionStore.shared.owner == owner ? SectionStore.shared.passages : [] }
+
+    /// Not done, and not kept back.
+    func isToDo(_ passage: ReadingPassage) -> Bool { saved.results[passage.id] == nil && !keptBack.contains(passage.id) }
+
     /// The first passage of the level not done yet, and which one it is (from 1).
     func next(_ level: VocabLevel) -> (passage: ReadingPassage, number: Int)? {
         let all = passages(level)
-        guard let index = all.firstIndex(where: { saved.results[$0.id] == nil }) else { return nil }
+        guard let index = all.firstIndex(where: isToDo) else { return nil }
         return (all[index], index + 1)
     }
 
     private func file(_ owner: UUID) -> URL {
-        let root = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "io.mason.tuttles")
-        return root.appending(path: "reading").appending(path: owner.uuidString.lowercased() + ".json")
+        KeptFiles.folder.appending(path: "reading").appending(path: owner.uuidString.lowercased() + ".json")
     }
 
     private static let encoder: JSONEncoder = {

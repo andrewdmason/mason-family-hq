@@ -76,6 +76,10 @@ final class ChatStore {
     var classes: ClassesPayload?
     /// Their study sets (Study.swift); nil until loaded.
     var study: StudyPayload?
+    /// What they have to do each day for the ISEE (StudyPlan.swift); nil until loaded.
+    var plan: StudyPlan?
+    /// The plan has been asked for, whatever came of it.
+    var planLoaded = false
     /// Vocab's first screen (Vocab.swift); nil until loaded.
     var vocab: VocabHome?
     /// Why Vocab has nothing to show: no connection, the first time on this phone.
@@ -267,6 +271,8 @@ final class ChatStore {
         if let payload = classes { classes = payload.forSwitching() }
         classesLoaded = false
         study = nil
+        plan = nil
+        planLoaded = false
         vocab = nil
         vocabProblem = nil
         vocabWaiting = false
@@ -310,17 +316,19 @@ final class ChatStore {
     /// the demo without being asked, so tapping its icon there opens straight
     /// in; `--live` (or `--website <url>`) is the real thing, sign-in and all.
     let isDemo = ChatStore.demo
-    private static let demo = demo(launchedWith: CommandLine.arguments, onSimulator: onSimulator)
+    /// So is a copy installed as "Tuttles Preview" (scripts/preview-on-phone.sh), beside the real one.
+    nonisolated static let demo = demo(launchedWith: CommandLine.arguments, onSimulator: onSimulator || isPreview)
+    nonisolated static let isPreview = Bundle.main.bundleIdentifier == "io.mason.tuttles.preview"
 
-    static func demo(launchedWith args: [String], onSimulator: Bool) -> Bool {
+    nonisolated static func demo(launchedWith args: [String], onSimulator: Bool) -> Bool {
         if args.contains("--demo") { return true }
         return onSimulator && !args.contains("--live") && !args.contains("--website")
     }
 
     #if targetEnvironment(simulator)
-    private static let onSimulator = true
+    private nonisolated static let onSimulator = true
     #else
-    private static let onSimulator = false
+    private nonisolated static let onSimulator = false
     #endif
 
     var client: SupabaseClient { Session.shared.client }
@@ -350,6 +358,9 @@ final class ChatStore {
             classesLoaded = true
         }
         settleViewer()
+        if plan == nil, let userID = ownerID, let data = try? Data(contentsOf: Self.savedFile("plan", userID)) {
+            plan = try? JSONDecoder().decode(StudyPlan.self, from: data)
+        }
     }
 
     private static func savedFile(_ name: String, _ userID: UUID) -> URL {
@@ -363,7 +374,7 @@ final class ChatStore {
         return folder.appending(path: "tuttles-\(name)-\(userID.uuidString.lowercased()).json")
     }
 
-    private func save(_ data: Data, as name: String) {
+    func save(_ data: Data, as name: String) {
         guard let userID = ownerID else { return }
         try? data.write(to: Self.savedFile(name, userID), options: .atomic)
     }

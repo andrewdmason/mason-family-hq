@@ -82,12 +82,12 @@ struct HousePurse: View {
     }
 }
 
-/// Today's ten minutes of Vocab and the purse, in one button at the top of
+/// Today's questions of Vocab and the purse, in one button at the top of
 /// Vocab and of Math: the same three things on both, since Vocab's coins wait
-/// for the ten minutes. Tapping it slides the house up over what's there,
+/// for the day's questions. Tapping it slides the house up over what's there,
 /// with an X to come back.
 struct HouseStatusButton: View {
-    /// Today against Vocab's ten minutes. Nil for whoever isn't set up for Vocab: the purse alone.
+    /// Today against Vocab's questions. Nil for whoever isn't set up for Vocab: the purse alone.
     let day: VocabOverview.Goal?
     @State private var showingHouse = false
     private let house = HouseStore.shared
@@ -95,7 +95,7 @@ struct HouseStatusButton: View {
     var body: some View {
         Button { showingHouse = true } label: {
             HStack(spacing: 9) {
-                if let day { time(day) }
+                if let day { answered(day) }
                 count("circle.fill", .yellow, house.coins)
                 count("diamond.fill", .cyan, house.gems)
             }
@@ -112,8 +112,8 @@ struct HouseStatusButton: View {
         }
     }
 
-    /// The time answered today: a ring filling up, then a tick once the ten minutes are done.
-    private func time(_ day: VocabOverview.Goal) -> some View {
+    /// The questions answered today: a ring filling up, then a tick once they're done.
+    private func answered(_ day: VocabOverview.Goal) -> some View {
         HStack(spacing: 4) {
             if day.done {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(VocabLook.right)
@@ -126,7 +126,7 @@ struct HouseStatusButton: View {
                 }
                 .frame(width: 14, height: 14)
             }
-            Text(VocabRules.clock(day.ms))
+            Text("\(day.answered)")
                 .foregroundStyle(day.done ? VocabLook.rightText : Color.tuttlesLabel)
                 .contentTransition(.numericText())
         }
@@ -139,14 +139,12 @@ struct HouseStatusButton: View {
         }
     }
 
-    /// "4:12 of 10 minutes of Vocab today. 120 coins, 3 gems."
+    /// "32 of 50 questions of Vocab today. 120 coins, 3 gems."
     static func spoken(day: VocabOverview.Goal?, coins: Int, gems: Int) -> String {
         let purse = "\(coins) \(coins == 1 ? "coin" : "coins"), \(gems) \(gems == 1 ? "gem" : "gems")"
         guard let day else { return purse }
-        let minutes = day.goalMs / 60_000
-        let time = day.done ? "Today's \(minutes) minutes of Vocab done, \(VocabRules.clock(day.ms))"
-            : "\(VocabRules.clock(day.ms)) of \(minutes) minutes of Vocab today"
-        return "\(time). \(purse)"
+        let done = day.done ? "Today's Vocab done, \(day.answered) questions" : "\(day.answered) of \(day.goal) questions of Vocab today"
+        return "\(done). \(purse)"
     }
 }
 
