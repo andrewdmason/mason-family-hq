@@ -830,6 +830,12 @@ final class HouseStore {
         did(.feats(feats))
     }
 
+    /// The best a kid's likely stanines have been (StanineMark), kept with the feats because, like them, they
+    /// only go up and every device should know of them.
+    func note(best marks: [String: Int]) {
+        note(feats: saved.state.feats.merging(marks) { max($0, $1) })
+    }
+
     @discardableResult
     func place(_ item: HouseItem, in spot: HouseSpot, of room: String) -> Bool {
         guard saved.state.place(item, in: spot, of: room) else { return false }
@@ -877,17 +883,19 @@ final class HouseStore {
     /// as it is; if another device has changed it meanwhile, what was done
     /// here (`HouseOp`) is done again on top of theirs and that goes up. So
     /// coins won and things bought on the phone and on the Mac both stay.
-    func sync(with store: ChatStore) async {
-        guard !store.isDemo, !syncing else { return }
+    /// True if the website was reached, so this house is as it has it.
+    @discardableResult
+    func sync(with store: ChatStore) async -> Bool {
+        guard !store.isDemo, !syncing else { return false }
         let parents = store.showingParentView
-        guard parents || (owner != nil && owner == store.ownerID) else { return }
+        guard parents || (owner != nil && owner == store.ownerID) else { return false }
         syncing = true
         defer { syncing = false }
         let owner = owner
         // What's been done about the town goes up with the first call, and is taken out of the box once
         // the website's said it has the town: it keeps each by its id, so one sent twice is kept once.
         let sending = parents ? [] : saved.outbox
-        guard let first = await post(nil, town: sending, with: store), self.owner == owner else { return }
+        guard let first = await post(nil, town: sending, with: store), self.owner == owner else { return false }
         saved.street = first.street
         if let town = first.town {
             saved.town = town
@@ -912,6 +920,7 @@ final class HouseStore {
         startAgainIfOld()
         giveStart()
         changeOver()
+        return true
     }
 
     /// What to send, given the website's house: nil when there's nothing to.

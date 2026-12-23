@@ -335,7 +335,12 @@ struct MathPlayView: View {
         .onChange(of: session?.stage) { _, stage in
             menu?.locked = stage != nil && stage != .home
             menu?.running = stage != nil && stage != .home
-            if stage == .over || stage == .home { Task { await math.sync(with: store) } }
+            if stage == .over || stage == .home {
+                Task {
+                    await math.sync(with: store)
+                    if stage == .home { await Readiness.shared.practiced(store) }
+                }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { session?.pause(true) } else { MathAudio.shared.prepare() }

@@ -303,7 +303,10 @@ struct VocabHomeView: View {
             // Back from a session: the path and the day have moved.
             if closed {
                 store.vocabStopPlaying()
-                Task { await refresh() }
+                Task {
+                    await refresh()
+                    await Readiness.shared.practiced(store)
+                }
             }
         }
         .alert("Couldn't start", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {

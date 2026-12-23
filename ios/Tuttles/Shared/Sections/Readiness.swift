@@ -65,14 +65,27 @@ final class Readiness {
     private(set) var mine: ReadinessPayload.Kid?
     /// Both kids, for the Parent Dashboard.
     private(set) var family: [ReadinessPayload.Kid] = []
-    @ObservationIgnored private var whose: ChatStore.Using?
+    @ObservationIgnored private(set) var whose: ChatStore.Using?
+    /// Sections whose likely stanine has gone up, still to be celebrated (Raise.swift).
+    var raises: [Raise] = []
+    @ObservationIgnored var lookingForRaises = false
+    /// Where the kids stood when this device first looked, since it was opened.
+    @ObservationIgnored var firstSeen: [String: StanineMark] = [:]
 
     /// A kid's own. With no connection, what was there stays.
     func load(_ store: ChatStore) async {
         let asked = store.using
-        if whose != asked { mine = nil; whose = asked }
-        if store.isDemo { return openDemo(DemoFamily.using(store)) }
-        if let fresh = await fetch(store, { store.authorize(&$0, token: $1) }), store.using == asked { mine = fresh.first }
+        let first = whose != asked
+        if first { mine = nil; raises = []; whose = asked }
+        if store.isDemo {
+            if first, CommandLine.arguments.contains("--raise") { raises = [.demo] }
+            return openDemo(DemoFamily.using(store))
+        }
+        if let fresh = await fetch(store, { store.authorize(&$0, token: $1) }), store.using == asked {
+            mine = fresh.first
+            // (On its own: nothing on screen waits for it.)
+            Task { await lookForRaises(store) }
+        }
     }
 
     func loadFamily(_ store: ChatStore) async {

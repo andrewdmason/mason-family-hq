@@ -66,7 +66,13 @@ struct ReadingHomeView: View {
                     reading.record(result)
                     // So the Parent Dashboard counts it (ReadingStore.upload).
                     Task { await reading.upload(store) }
-                }, close: { self.attempt = nil })
+                }, close: {
+                    self.attempt = nil
+                    Task {
+                        await reading.upload(store)
+                        await Readiness.shared.practiced(store)
+                    }
+                })
                     .id(attempt.id)
             } else if let level {
                 list(level)
