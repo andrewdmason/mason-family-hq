@@ -353,6 +353,27 @@ at the top counting up from nothing.
   the quartiles. Only what was right in the time counts.
 - `npm run verify:tuttles-sections` checks the order and every question.
 
+### Likely stanines
+
+How ready each kid is for the four sections, as a range of stanines: on their
+Today, and for both of them on the Parent Dashboard. A tap shows how each has
+moved, day by day (`Sections/Readiness.swift`).
+
+- The website works out the share of a real section they'd likely get right,
+  low end and high end (`src/lib/tuttles/readiness.ts`, sent by
+  `/tuttles/api/readiness`), and the app makes stanines of it with
+  `Stanine.swift`, as for a section taken.
+- Practice sections count most. Before there are any, Verbal goes by Vocab,
+  Reading by its passages, and the two math sections by the Math game's
+  questions, each the first time it's met. Formulas and Times Tables don't
+  count: they aren't like anything on the test.
+- "Not yet" means there's too little to say: less than about one whole section.
+- The range is where two scores in three should land. How far each kind of
+  practice could be from the real test (`OFF`) is judgment, not measured.
+- Nothing about it is red or green, a low one least of all.
+- `npm run verify:tuttles-readiness` checks the rules. `--demo`'s ranges are
+  made up and don't follow what's done in it.
+
 ### Formulas
 
 `Tuttles/Shared/Formulas`: the math formulas the ISEE expects them to know by

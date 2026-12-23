@@ -151,6 +151,7 @@ extension ChatStore {
     /// The plan as the website has it now. With no connection, what was kept last time stays.
     func refreshPlan() async {
         guard !asParent else { return }
+        async let ready: Void = Readiness.shared.load(self)
         let asked = using
         defer { if using == asked { planLoaded = true } }
         if isDemo {
@@ -168,6 +169,7 @@ extension ChatStore {
         async let words: Void = refreshVocab()
         if let fresh = await planCall("GET"), using == asked { keep(fresh) }
         await words
+        await ready
     }
 
     /// Checks something off, or takes it back. It shows at once; false when it couldn't be saved, and then it's as it was.

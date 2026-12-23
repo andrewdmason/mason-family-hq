@@ -233,7 +233,9 @@ struct ParentDashboardView: View {
     }
 
     private func load() async {
+        async let ready: Void = Readiness.shared.loadFamily(store)
         if let fresh = await store.loadDashboard() { payload = fresh }
+        await ready
         loaded = true
     }
 }
@@ -244,6 +246,7 @@ struct ParentDashboardSections: View {
 
     var body: some View {
         DashboardStudy(payload: payload)
+        DashboardReadiness()
         DashboardMinutes(kids: payload.kids)
         DashboardToday(payload: payload)
         DashboardFormulas(kids: payload.kids)

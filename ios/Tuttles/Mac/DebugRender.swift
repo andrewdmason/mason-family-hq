@@ -146,6 +146,7 @@ enum DebugRender {
             ("score", AnyView(SectionOutcomeView(section: section, result: taken, retry: { _, _ in }, close: {}))),
             ("miss", AnyView(SectionOutcomeView(section: section, result: tried, retry: { _, _ in }, close: {}, open: misses[0]))),
             ("lesson", AnyView(SectionOutcomeView(section: section, result: tried, retry: { _, _ in }, close: {}, open: misses[1]))),
+            ("readiness", AnyView(ReadinessCharts(kid: DemoReadiness.kid(DemoFamily.sebastian)).padding(30))),
             ("parent", AnyView(NavigationStack { ParentSectionsView().macPage() })),
             ("parent-score", AnyView(NavigationStack { ParentSectionView(kid: kid.id, id: kid.results[0].section) })),
             ("parent-question", AnyView(NavigationStack { ParentSectionView(kid: kid.id, id: kid.results[0].section, open: miss) })),
@@ -207,7 +208,11 @@ enum DebugRender {
         let plan = DemoStudyPlan.plan(DemoFamily.sebastian)
         guard let day = plan.day(plan.today) else { exit(1) }
         let dark = CommandLine.arguments.contains("--dark")
-        let view = TodayPage(plan: plan, day: day, plain: true)
+        Readiness.shared.openDemo(DemoFamily.sebastian)
+        let view = VStack(spacing: 16) {
+            TodayPage(plan: plan, day: day, plain: true)
+            ReadinessCard(plain: true)
+        }
             .padding(30)
             .frame(width: 760)
             .background(dark ? Color(white: 0.12) : Color(red: 0.99, green: 0.95, blue: 0.93))
@@ -225,6 +230,7 @@ enum DebugRender {
     /// `--render-dashboard=<file.png>`: the Parent Dashboard on the demo's numbers, `--dark` in the dark.
     /// Drawn without a window, so its sections are stacked plainly rather than in the form's grouped boxes.
     private static func renderDashboard(to path: String) {
+        Readiness.shared.openDemoFamily()
         let dark = CommandLine.arguments.contains("--dark")
         let view = NavigationStack {
             VStack(alignment: .leading, spacing: 28) { ParentDashboardSections(payload: DemoDashboard.payload) }
