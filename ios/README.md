@@ -331,6 +331,10 @@ at the top counting up from nothing.
 - `--demo --sections` opens it (`--sections-start [math|reading|…]`,
   `--sections-review`), and `--demo --section-review` the parents'. On the Mac
   `--render-sections=<folder>` draws every screen with no window opening.
+- A question's picture (`SectionPicture.swift`) fills the page when it's
+  tapped; on the iPhone it can be pinched, dragged and double-tapped. The clock
+  keeps going. `--sections-picture=<file.png>` puts any picture on the first
+  maths question, to see how it reads.
 - `npm run verify:tuttles-sections` checks the order and every question.
 
 ### Formulas

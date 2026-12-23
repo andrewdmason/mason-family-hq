@@ -24,13 +24,23 @@ enum DemoSections {
     private static func maths(_ part: String, _ level: VocabLevel) -> [SectionQuestion] {
         let all = MathBank.questions(level).filter { $0.section == part }
         let some = all.filter { $0.diagram != nil }.prefix(4) + all.filter { $0.diagram == nil && $0.type != "comparison" }.prefix(6)
-        return (some + all.filter { $0.type == "comparison" }.prefix(2)).map { q in
+        var made = (some + all.filter { $0.type == "comparison" }.prefix(2)).map { q in
             let lesson = MathTeach.lesson(q.id)
             return SectionQuestion(id: q.id, skill: q.type == "comparison" ? "Comparisons" : q.topic.capitalized, stem: q.prompt,
                                    columnA: q.columnA, columnB: q.columnB,
                                    choices: q.choices.enumerated().map { SectionChoice(text: $1, why: $0 == q.answer ? nil : lesson?.wrong[$1] ?? "Not this one.") },
                                    answer: q.answer, why: q.explanation, steps: lesson?.steps, tip: lesson?.idea, diagram: q.diagram)
         }
+        #if DEBUG
+        // `--sections-picture=<file.png>`: the first question asks about that picture, to see how one reads.
+        let flag = "--sections-picture="
+        if let path = CommandLine.arguments.first(where: { $0.hasPrefix(flag) })?.dropFirst(flag.count),
+           let picture = FileManager.default.contents(atPath: String(path)), let q = made.first {
+            made[0] = SectionQuestion(id: "picture", skill: q.skill, stem: "Which figure comes next in the pattern?",
+                                      choices: q.choices, answer: q.answer, why: q.why, image: picture.base64EncodedString())
+        }
+        #endif
+        return made
     }
 
     private static var verbal: [SectionQuestion] {

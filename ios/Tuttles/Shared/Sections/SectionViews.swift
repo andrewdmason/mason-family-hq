@@ -234,6 +234,7 @@ struct SectionSessionView: View {
             foot
         }
         .background { VocabBackdrop(mood: .calm) }
+        .enlargesPictures(question: attempt.current)
         .gameBar(false)
         .readingKeys(press)
         .onAppear {
@@ -437,6 +438,7 @@ struct SectionOutcomeView: View {
             }
         }
         .background { VocabBackdrop(mood: open == nil ? .done : .calm) }
+        .enlargesPictures(question: open)
         .gameBar(false)
     }
 

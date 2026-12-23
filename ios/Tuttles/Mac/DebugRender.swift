@@ -138,7 +138,7 @@ enum DebugRender {
         }
         let kid = DemoSections.kids[1]
         let miss = kid.results[0].misses(in: kid.sections[0])[0]
-        let screens: [(String, AnyView)] = [
+        var screens: [(String, AnyView)] = [
             ("home", AnyView(SectionsHomeView())),
             ("math", AnyView(SectionSessionView(attempt: attempt(.math), finished: { _ in }, close: {}))),
             ("reading", AnyView(SectionSessionView(attempt: attempt(.reading), finished: { _ in }, close: {}))),
@@ -149,6 +149,9 @@ enum DebugRender {
             ("parent-score", AnyView(NavigationStack { ParentSectionView(kid: kid.id, id: kid.results[0].section) })),
             ("parent-question", AnyView(NavigationStack { ParentSectionView(kid: kid.id, id: kid.results[0].section, open: miss) })),
         ]
+        if let picture = DemoSections.section(.math, .middle).questions[0].image.flatMap({ Data(base64Encoded: $0) }).flatMap(NSImage.init(data:)) {
+            screens.append(("picture", AnyView(SectionPictureViewer(image: picture, close: {}))))
+        }
         for (name, screen) in screens {
             let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
             let host = NSHostingView(rootView: screen.environment(store).frame(width: size.width, height: size.height))

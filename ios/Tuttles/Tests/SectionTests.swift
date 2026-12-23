@@ -117,4 +117,24 @@ final class SectionTests: XCTestCase {
         XCTAssertTrue(labels.contains("Got it second time"))
         XCTAssertTrue(labels.contains("Missed twice") || labels.contains("Blank, then missed"))
     }
+
+    #if os(iOS)
+    /// Four figures in a row open zoomed in, and a double tap fits them all; two by two, they fit from the start.
+    func testAWidePictureOpensZoomedIn() {
+        func open(_ size: CGSize) -> ZoomingPicture.Scroller {
+            let view = ZoomingPicture.Scroller(UIGraphicsImageRenderer(size: size).image { _ in })
+            view.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+            view.layoutIfNeeded()
+            return view
+        }
+        let wide = open(CGSize(width: 1200, height: 340))
+        XCTAssertEqual(wide.zoomScale, 2)
+        XCTAssertGreaterThan(wide.contentSize.width, wide.bounds.width)
+        UIView.performWithoutAnimation { wide.doubleTapped(UITapGestureRecognizer()) }
+        XCTAssertEqual(wide.zoomScale, 1, accuracy: 0.01)
+        let square = open(CGSize(width: 600, height: 680))
+        XCTAssertEqual(square.zoomScale, 1)
+        XCTAssertLessThanOrEqual(square.contentSize.width, square.bounds.width)
+    }
+    #endif
 }

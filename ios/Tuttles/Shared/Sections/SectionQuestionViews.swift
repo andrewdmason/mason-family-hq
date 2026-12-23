@@ -33,11 +33,7 @@ struct SectionQuestionBody: View {
             if let diagram = question.diagram {
                 MathDiagramView(diagram: diagram).frame(maxWidth: 420, maxHeight: 220).frame(maxWidth: .infinity)
             }
-            if let picture = question.image.flatMap({ Data(base64Encoded: $0) }).flatMap(PlatformImage.init(data:)) {
-                // (On white: it's cut from a printed page.)
-                Image(platformImage: picture).resizable().scaledToFit().frame(maxHeight: 260)
-                    .padding(8).background(.white, in: .rect(cornerRadius: 12)).frame(maxWidth: .infinity)
-            }
+            if let picture = question.image { SectionPicture(id: question.id, base64: picture) }
             if let a = question.columnA, let b = question.columnB {
                 HStack(alignment: .top, spacing: 10) {
                     column("Column A", a)

@@ -145,6 +145,7 @@ struct ParentSectionView: View {
             }
         }
         .background { VocabBackdrop(mood: .calm) }
+        .enlargesPictures(question: open)
         .inlineTitle()
         .task { if sections.kids.isEmpty { await sections.load(store) } }
     }
