@@ -134,12 +134,11 @@ function formulasItem(level: StudyLevel, day: string, { today, known, days }: Fo
   const answered = rows.reduce((n, r) => n + r.answered, 0);
   const now = day >= today ? formulaToday(level, known, day) : { done: Math.min(answered, FORMULAS_MOST - 1), total: FORMULAS_MOST };
   const met = wasMet || now.done >= now.total;
-  const minutes = Math.ceil((now.total * FORMULA_SECONDS) / 60);
   return {
     id: "formulas",
     kind: "formulas",
     title: "Formulas",
-    detail: `About ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    detail: "",
     unit: "count",
     goal: now.total,
     amount: met ? now.total : now.done,
@@ -156,8 +155,8 @@ function timesItem(level: StudyLevel, day: string, { facts, days }: StudyDone["t
   return { id: "times", kind: "times", title: "Times Tables", detail: "", unit: "count", goal, amount: right, met: right >= goal, byHand: false };
 }
 
-/** About how long a formula question takes (FormulaRules.secondsEach). */
-const FORMULA_SECONDS = 20;
+/** Said to be a test, with how long it takes, so they know to sit down to it without a break (Andrew, 2026-12-23). */
+const sectionTitle = (kind: SectionKind) => `Practice test: ${SECTION_NAMES[kind]}`;
 
 /**
  * The day's practice section: taken in the app, which counts it by itself. A
@@ -170,20 +169,19 @@ function sectionItem(level: StudyLevel, day: string, done: StudyDone, off: typeo
     id: "section", kind: "section", title, detail, unit: "count", goal: 1, amount: met ? 1 : 0, met, byHand,
   });
   const did = taken.get(day);
-  if (did) return item(`${SECTION_NAMES[did.kind]} section`, `${did.correct} of ${did.total} right.`, true);
+  if (did) return item(sectionTitle(did.kind), `${did.correct} of ${did.total} right.`, true);
   const checked = done.checks.has(checkKey(day, "section"));
   if (checked || next === null) {
     const which = sectionFor(level, day, off);
-    const { questions, minutes } = SECTION_FORMAT[level][which];
-    return item(`${SECTION_NAMES[which]} section`, `On Test Innovators: ${questions} questions in ${minutes} minutes.`, checked, true);
+    return item(sectionTitle(which), `${SECTION_FORMAT[level][which].minutes} minutes, on Test Innovators`, checked, true);
   }
   // A day gone by with none done.
-  if (day < today) return item("Practice test section", "", false);
+  if (day < today) return item("Practice test", "", false);
   // How many come before it: one for each day of studying from today, but for today if it's done.
   const ahead = Array.from({ length: daysBetween(today, day) }, (_, i) => addDays(today, i));
   const before = ahead.filter((d) => inPlan(d) && !isDayOff(level, d, off) && !(d === today && (taken.has(d) || done.checks.has(checkKey(d, "section")))));
   const slot = next[before.length];
-  return slot ? item(`${SECTION_NAMES[slot.kind]} section`, `${slot.questions} questions in ${slot.minutes} minutes.`, false) : null;
+  return slot ? item(sectionTitle(slot.kind), `${slot.minutes} minutes`, false) : null;
 }
 
 /** How many days back and ahead are sent: the week behind to look at, and enough ahead for a device that's offline. */

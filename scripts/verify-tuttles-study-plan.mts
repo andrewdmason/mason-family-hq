@@ -40,8 +40,8 @@ const vocab = (level: "lower" | "middle", n: number) => studyDay(level, day(n), 
 assert.deepEqual([vocab("middle", 2).amount, vocab("middle", 2).met, vocab("middle", 0).amount, vocab("middle", 0).met], [49, false, 50, true]);
 assert.deepEqual([vocab("middle", 1).detail, vocab("lower", 1).detail], ["Try for 80 if you can.", ""]);
 assert.match(one.items[3].title, /Quantitative Reasoning/);
-assert.match(one.items[3].detail, /37 questions in 35 minutes/);
-assert.match(studyDay("lower", day(1), none, noDaysOff).items[3].detail, /38 questions in 35 minutes/);
+assert.match(one.items[3].detail, /^35 minutes, on Test/);
+assert.match(studyDay("lower", day(1), none, noDaysOff).items[3].detail, /^35 minutes, on Test/);
 assert.ok(studyDay("middle", day(3), did, noDaysOff).items.every((i) => !i.met), "yesterday's doesn't count today");
 
 // Once they're all mastered, the day doesn't ask for any.
@@ -79,14 +79,14 @@ const withSections = (sections: Partial<SectionsDone>, off = noDaysOff as Parame
     .map((d) => d.items.find((i) => i.id === "section"));
 const title = (i: number, items: ReturnType<typeof withSections>) => items[DAYS_BACK + i]?.title;
 let items = withSections({});
-assert.deepEqual([items[DAYS_BACK]?.byHand, items[DAYS_BACK]?.met, items[DAYS_BACK]?.detail], [false, false, "34 questions in 20 minutes."]);
-assert.deepEqual([0, 1, 2, 3].map((i) => title(i, items)), ["Reading Comprehension section", "Mathematics Achievement section", "Verbal Reasoning section", undefined], "none asked once they run out");
-assert.deepEqual([title(-1, items), items[DAYS_BACK - 1]?.met], ["Practice test section", false], "a day missed");
+assert.deepEqual([items[DAYS_BACK]?.byHand, items[DAYS_BACK]?.met, items[DAYS_BACK]?.detail], [false, false, "20 minutes"]);
+assert.deepEqual([0, 1, 2, 3].map((i) => title(i, items)), ["Practice test: Reading Comprehension", "Practice test: Mathematics Achievement", "Practice test: Verbal Reasoning", undefined], "none asked once they run out");
+assert.deepEqual([title(-1, items), items[DAYS_BACK - 1]?.met], ["Practice test", false], "a day missed");
 items = withSections({ taken: new Map([[day(3), { kind: "quantitative", correct: 30, total: 38 }], [day(2), { kind: "verbal", correct: 20, total: 34 }]]) });
-assert.deepEqual([title(0, items), items[DAYS_BACK]?.detail, items[DAYS_BACK]?.met], ["Quantitative Reasoning section", "30 of 38 right.", true]);
-assert.deepEqual([title(-1, items), title(1, items)], ["Verbal Reasoning section", "Reading Comprehension section"], "today's done, so tomorrow is the next one");
+assert.deepEqual([title(0, items), items[DAYS_BACK]?.detail, items[DAYS_BACK]?.met], ["Practice test: Quantitative Reasoning", "30 of 38 right.", true]);
+assert.deepEqual([title(-1, items), title(1, items)], ["Practice test: Verbal Reasoning", "Practice test: Reading Comprehension"], "today's done, so tomorrow is the next one");
 items = withSections({}, { both: [day(4)], lower: [], middle: [] });
-assert.deepEqual([title(1, items), title(2, items)], [undefined, "Mathematics Achievement section"], "a day off moves the rest along");
+assert.deepEqual([title(1, items), title(2, items)], [undefined, "Practice test: Mathematics Achievement"], "a day off moves the rest along");
 
 // With none in the app, they go round in the test's order and are checked off by hand; a day off pushes the rest along, for that kid only.
 const order = (level: "lower" | "middle", off = noDaysOff as Parameters<typeof sectionFor>[2]) => [0, 1, 2, 3, 4].map((n) => sectionFor(level, day(n), off));
