@@ -47,28 +47,26 @@ struct TimesFact: Hashable, Identifiable {
         let text: String
         /// Rows to color apart, when it's done in two pieces.
         var split: Int? = nil
-        /// The same, stopping short of the answer: under a fact as it falls.
-        var hint = ""
     }
 
     var trick: Trick {
         // The easier of its two tables, by how simple the trick is.
         let table = [10, 2, 5, 11, 9, 12, 4, 3, 6, 8, 7].first { $0 == a || $0 == b }!
         let n = table == a ? b : a
-        func trick(_ text: String, split: Int? = nil, hint: String) -> Trick { Trick(rows: table, columns: n, text: text, split: split, hint: hint) }
+        func trick(_ text: String, split: Int? = nil) -> Trick { Trick(rows: table, columns: n, text: text, split: split) }
         switch table {
-        case 10: return trick("Ten times a number: put a 0 on the end. \(n) becomes \(10 * n).", hint: "\(n), then a 0")
-        case 2: return trick("Double it. \(n) + \(n) = \(2 * n).", split: 1, hint: "\(n) + \(n)")
-        case 5: return trick("Half of 10 × \(n). Half of \(10 * n) is \(5 * n).", hint: "Half of \(10 * n)")
-        case 11 where n < 10: return trick("Write the \(n) twice: \(11 * n).", hint: "\(n), twice")
-        case 11: return trick("10 × \(n) is \(10 * n). One more \(n) makes \(11 * n).", split: 10, hint: "\(10 * n) + \(n)")
-        case 9: return trick("10 × \(n) is \(10 * n). Take one \(n) away: \(9 * n).", hint: "\(10 * n) − \(n)")
-        case 12: return trick("10 × \(n) is \(10 * n), and 2 × \(n) is \(2 * n). Together, \(12 * n).", split: 10, hint: "\(10 * n) + \(2 * n)")
-        case 4: return trick("Double it, then double again: \(n), \(2 * n), \(4 * n).", split: 2, hint: "\(2 * n) + \(2 * n)")
-        case 3: return trick("2 × \(n) is \(2 * n). One more \(n) makes \(3 * n).", split: 2, hint: "\(2 * n) + \(n)")
-        case 6: return trick("5 × \(n) is \(5 * n). One more \(n) makes \(6 * n).", split: 5, hint: "\(5 * n) + \(n)")
-        case 8: return trick("Double it three times: \(n), \(2 * n), \(4 * n), \(8 * n).", split: 4, hint: "\(4 * n) + \(4 * n)")
-        default: return trick("5 × \(n) is \(5 * n), and 2 × \(n) is \(2 * n). Together, \(7 * n).", split: 5, hint: "\(5 * n) + \(2 * n)")
+        case 10: return trick("Ten times a number: put a 0 on the end. \(n) becomes \(10 * n).")
+        case 2: return trick("Double it. \(n) + \(n) = \(2 * n).", split: 1)
+        case 5: return trick("Half of 10 × \(n). Half of \(10 * n) is \(5 * n).")
+        case 11 where n < 10: return trick("Write the \(n) twice: \(11 * n).")
+        case 11: return trick("10 × \(n) is \(10 * n). One more \(n) makes \(11 * n).", split: 10)
+        case 9: return trick("10 × \(n) is \(10 * n). Take one \(n) away: \(9 * n).")
+        case 12: return trick("10 × \(n) is \(10 * n), and 2 × \(n) is \(2 * n). Together, \(12 * n).", split: 10)
+        case 4: return trick("Double it, then double again: \(n), \(2 * n), \(4 * n).", split: 2)
+        case 3: return trick("2 × \(n) is \(2 * n). One more \(n) makes \(3 * n).", split: 2)
+        case 6: return trick("5 × \(n) is \(5 * n). One more \(n) makes \(6 * n).", split: 5)
+        case 8: return trick("Double it three times: \(n), \(2 * n), \(4 * n), \(8 * n).", split: 4)
+        default: return trick("5 × \(n) is \(5 * n), and 2 × \(n) is \(2 * n). Together, \(7 * n).", split: 5)
         }
     }
 }
@@ -135,8 +133,6 @@ struct TimesCard: Equatable {
 
     var answer: Int { form == .product ? fact.product : right }
     var solved: String { "\(left) × \(right) = \(fact.product)" }
-    /// A nudge that stops short of the answer.
-    var hint: String { form == .product ? fact.trick.hint : "How many \(left)s in \(fact.product)?" }
     var spoken: String {
         form == .product ? "\(left) times \(right)" : "\(left) times what is \(fact.product)?"
     }

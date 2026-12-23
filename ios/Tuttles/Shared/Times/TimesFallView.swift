@@ -19,7 +19,7 @@ struct TimesFallView: View {
     @State private var shakes = 0
     @State private var streak = 0
     @State private var missed: [TimesFact] = []
-    /// How long each answer took, of those got without a hint.
+    /// How long each answer took, of those got without a wrong one first.
     @State private var speeds: [Int] = []
     @State private var started = false
     /// One's landed: a moment to see it before the score.
@@ -334,13 +334,8 @@ private struct TimesBlock: View {
     var body: some View {
         let card = drop.card
         let factor = card.form == .factor
-        VStack(spacing: 0) {
-            Text(solved ? card.solved : factor ? "\(card.left) × ? = \(card.fact.product)" : "\(card.left) × \(card.right)")
-                .font(.system(size: factor || solved ? 21 : 27, weight: .heavy, design: .rounded)).monospacedDigit()
-            if drop.showsHint, !solved {
-                Text(card.hint).font(.system(size: 14, weight: .semibold, design: .rounded)).monospacedDigit()
-            }
-        }
+        Text(solved ? card.solved : factor ? "\(card.left) × ? = \(card.fact.product)" : "\(card.left) × \(card.right)")
+            .font(.system(size: factor || solved ? 21 : 27, weight: .heavy, design: .rounded)).monospacedDigit()
         .foregroundStyle(.white)
         .fixedSize()
         .padding(.horizontal, 14)
@@ -355,7 +350,7 @@ private struct TimesBlock: View {
             if drop.y > 0.7 { RoundedRectangle(cornerRadius: 14).strokeBorder(.yellow, lineWidth: 3) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(card.spoken + (drop.showsHint ? ". \(card.hint)" : ""))
+        .accessibilityLabel(card.spoken)
     }
 }
 

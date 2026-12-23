@@ -428,8 +428,8 @@ time (made for Oscar, 2026-12-23). 7 × 8 and 8 × 7 are one fact: 66 in all.
   (`TimesRules.weakness`: how long each takes and how often it's missed,
   against the rest of theirs), and one in five is one of their worst from a
   table the level doesn't have. One still being learned
-  gets a hint partway (and falls slower, up to level 3), for half the points; a wrong answer
-  drops everything a little. Pay is `TimesPay` (`HousePay.swift`).
+  falls slower, up to level 3; there are no hints. A wrong answer
+  drops everything a little, and that fact is worth half. Pay is `TimesPay` (`HousePay.swift`).
 - **Practice** (`TimesRound`) is 20 typed answers. A new fact is tried cold, so
   the ones he has go by quickly; one he doesn't is taught, with a way to work
   it out (`TimesFact.trick`) and dots, and he types the answer himself. It
