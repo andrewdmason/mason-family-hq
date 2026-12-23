@@ -72,6 +72,9 @@ enum Route: Hashable {
     case classPage(Int)
     /// Parent view: one of the kid's topics this week.
     case topic(WeekPayload.Topic, WeekPayload.ClassWeek)
+    /// What a kid has to do today for the ISEE, and how far they've got
+    /// (TodayView.swift): what the app opens on for a kid.
+    case today
     /// From the menu: the class list, the study sets, and a parent's This week.
     case classes
     case study

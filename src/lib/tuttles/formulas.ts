@@ -94,6 +94,10 @@ const EVERY = new Set([...BOTH, ...LOWER, ...MIDDLE]);
 
 /** Right on the first try this many different days in a row is mastered (FormulaRules). */
 export const FORMULA_MASTERED = 3;
+/** Before mastery the goal was five minutes a day, so that's what a day back then goes by. */
+export const FORMULAS_BY_MASTERY = "2026-12-24";
+export const FORMULAS_OLD_GOAL_MS = 5 * 60 * 1000;
+/** The most a day asks for, and the fewest. */
 export const FORMULAS_MOST = 15;
 export const FORMULAS_FEWEST = 3;
 

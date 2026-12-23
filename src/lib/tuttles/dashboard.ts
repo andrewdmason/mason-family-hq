@@ -6,6 +6,7 @@
 // they run in a script (scripts/verify-tuttles-dashboard.mts); the reading is
 // in the route (src/app/(tuttles)/tuttles/api/parent/dashboard/route.ts).
 
+import { FORMULAS_BY_MASTERY, FORMULAS_OLD_GOAL_MS } from "@/lib/tuttles/formulas";
 import { countDays, dayIn, type Answered, type KidSummary, type Miss, type TopicStat } from "@/lib/tuttles/math";
 import { addDays, dayDone, streak, troubleScore } from "@/lib/words/schedule";
 import { statusOf, type Item, type Progress, type Status } from "@/lib/words/types";
@@ -113,10 +114,6 @@ export type ReadingResultDay = { done_at: string; correct: number; total: number
 
 /** A day of Formulas or Times tables on one device (tuttles_formula_days, tuttles_times_days). */
 export type FormulaDayRow = { day: string; ms: number; answered: number; correct: number; done?: boolean };
-
-/** Before mastery (00256) the goal was five minutes, so that's what a day back then goes by. */
-const FORMULAS_BY_MASTERY = "2026-12-24";
-const FORMULAS_OLD_GOAL_MS = 5 * 60 * 1000;
 
 /**
  * The most one passage counts for. Its clock runs from opening it to

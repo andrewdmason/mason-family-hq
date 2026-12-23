@@ -3,7 +3,8 @@ import SwiftUI
 
 // The Parent Dashboard: the parents' one look at how the kids are doing
 // (/tuttles/api/parent/dashboard, src/lib/tuttles/dashboard.ts). Both kids at
-// once, no picking between them (Andrew, 2026-11-30): first the minutes each
+// once, no picking between them (Andrew, 2026-11-30): first whether each has done
+// today's studying, as the kid sees it on Today (Andrew, 2026-12-23), then the minutes each
 // spent on Vocab, Reading and Formulas on each of the last seven days (Andrew,
 // 2026-12-17 and 23), then today's against each one's goal and how many were right, then the last four weeks of each as charts, then the words each kid needs to work on, a
 // line a word. Only This week sits beside it in the menu.
@@ -151,6 +152,8 @@ struct DashboardPayload: Decodable {
         let days: [Day]
         let weeks: [Week]
         let practice: [Word]
+        /// What each day asks of them for the ISEE, the last week and the next (StudyPlan.swift). Nil from an older website.
+        var study: [StudyDay]? = nil
         /// Days in a row with Vocab's ten minutes done. These three are nil from an older website.
         var vocabStreak: Int? = nil
         var math: Math? = nil
@@ -235,11 +238,12 @@ struct ParentDashboardView: View {
     }
 }
 
-/// The page's sections, given the numbers: the week's minutes, today, the charts, the words.
+/// The page's sections, given the numbers: today's studying, the week's minutes, today, the charts, the words.
 struct ParentDashboardSections: View {
     let payload: DashboardPayload
 
     var body: some View {
+        DashboardStudy(payload: payload)
         DashboardMinutes(kids: payload.kids)
         DashboardToday(payload: payload)
         DashboardFormulas(kids: payload.kids)
@@ -510,7 +514,7 @@ private struct DashboardToday: View {
             }
             .padding(.vertical, 4)
         } header: {
-            Text("Today")
+            Text("Today in detail")
         } footer: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("A check is the day's goal met. Under each, how many were right; for Formulas, on the first try.")
@@ -860,6 +864,7 @@ enum DemoDashboard {
             let set = FormulaRules.today(lower ? .lower : .middle, known: formulas, on: MathStore.day())
             return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks,
                          practice: words.sorted { ($0.reason == "trouble" ? 1 : 0, $0.misses) > ($1.reason == "trouble" ? 1 : 0, $1.misses) },
+                         study: DemoStudyPlan.days(done: lowerKid ? 1 : 3),
                          vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed),
                          times: lower ? .init(known: 20, total: 66, best: 1_720, top: 4, stages: DemoTimes.known.mapValues(\.stage),
                                               stuck: [.init(fact: "4x7", missed: 4), .init(fact: "9x9", missed: 3), .init(fact: "4x8", missed: 3)],
