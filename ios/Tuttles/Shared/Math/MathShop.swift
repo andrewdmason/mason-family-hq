@@ -12,7 +12,7 @@ struct MathLookView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                MathPreview(look: math.look)
+                MathPreview(look: math.look, bell: true)
                     .frame(height: 250)
                     .background(LinearGradient(colors: [Color(red: 0.55, green: 0.8, blue: 0.95), Color(red: 0.93, green: 0.9, blue: 0.8)], startPoint: .top, endPoint: .bottom))
                 HStack {
@@ -106,6 +106,7 @@ struct MathLookEditor: View {
 struct MathPreview: PlatformViewRepresentable {
     let look: MathLook
     var height: Float = 1.25
+    var bell = false
     var board: [String]?
     var trail: String?
 
@@ -137,9 +138,9 @@ struct MathPreview: PlatformViewRepresentable {
         scene.rootNode.addChildNode(disc)
         let camera = SCNNode()
         camera.camera = SCNCamera()
-        camera.camera?.fieldOfView = 38
+        camera.camera?.fieldOfView = bell ? 25 : 38
         camera.position = SCNVector3(0, 1.25, 4.4)
-        camera.look(at: SCNVector3(0, 0.85, 0))
+        camera.look(at: SCNVector3(0, bell ? 0.64 : 0.85, 0))
         scene.rootNode.addChildNode(camera)
         let sun = SCNNode()
         sun.light = SCNLight()
@@ -169,13 +170,13 @@ struct MathPreview: PlatformViewRepresentable {
         SCNTransaction.animationDuration = 0
         if c.character == nil || c.height != height {
             c.character?.node.removeFromParentNode()
-            let made = MathCharacter(look: look, height: height)
+            let made = MathCharacter(look: look, height: height, bell: bell)
             made.node.eulerAngles.y = SCNFloat(Float.pi)
             made.play("idle")
             c.turntable.addChildNode(made.node)
             c.character = made
             c.height = height
-        } else {
+        } else if c.character?.look != look {
             c.character?.setLook(look)
         }
         let key = "\(board ?? [])|\(trail ?? "")"

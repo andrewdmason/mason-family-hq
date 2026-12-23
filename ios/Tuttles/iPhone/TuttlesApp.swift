@@ -154,7 +154,10 @@ struct ChatsView: View {
         .sheet(isPresented: $showingMemory) {
             MemorySheet(memory: store.classes?.memory, name: store.classes?.student.name ?? "")
         }
-        .onChange(of: store.viewer) {
+        .onChange(of: store.viewer) { old, _ in
+            // On a fresh simulator the demo selects its first kid after
+            // launch. Preserve an explicit runner preview through that change.
+            if store.isDemo, old == .unchosen, CommandLine.arguments.contains("--math") { return }
             // A view starts at its home: the Parent Dashboard for a parent, or Today for a kid.
             // The menu stays out, so the next pick is a tap away.
             open(store.asParent ? .dashboard : .today, closingMenu: false)

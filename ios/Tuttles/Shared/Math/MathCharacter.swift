@@ -2,7 +2,7 @@ import Foundation
 import SceneKit
 import simd
 
-// The runner, the teacher and the people in the halls are Kenney's "Mini
+// Outside the run, House previews use Kenney's "Mini
 // Characters": twelve little people on one skeleton of seven bones, each
 // vertex fixed to one bone, coloured from a sheet of swatches. That makes
 // them easy to take apart: any head goes on any body, and hair, skin, top,
@@ -227,6 +227,7 @@ final class MathCharacter {
     private var joints: [SCNNode] = []
     private var partNodes: [SCNNode] = []
     private var body: MiniRigData?
+    private var bellRig: BellCharacter?
     private let material = SCNMaterial()
     private(set) var look: MathLook
 
@@ -240,12 +241,16 @@ final class MathCharacter {
     private var pose: [(SIMD3<Float>, simd_quatf)] = []
 
     /// `height` is how tall they stand, in metres.
-    init(look: MathLook, height: Float = 1.25) {
+    init(look: MathLook, height: Float = 1.25, bell: Bool = false, crowd: Bool = false) {
         self.look = look
         turn.eulerAngles.y = SCNFloat(Float.pi)
         let scale = height / 0.74
         turn.scale = SCNVector3(scale, scale, scale)
         node.addChildNode(turn)
+        if bell {
+            bellRig = BellCharacter(under: turn, look: look, height: height, crowd: crowd)
+            return
+        }
         material.lightingModel = .lambert
         material.diffuse.magnificationFilter = .linear
         material.diffuse.minificationFilter = .linear
@@ -263,6 +268,7 @@ final class MathCharacter {
     func setLook(_ new: MathLook) {
         let rebuild = new.head != look.head || new.body != look.body
         look = new
+        if let bellRig { bellRig.paint(new); return }
         if rebuild { build() } else { paint() }
     }
 
@@ -389,7 +395,9 @@ final class MathCharacter {
 
     // MARK: Movement
 
-    func has(_ name: String) -> Bool { body?.clips[name] != nil }
+    func steer(_ lean: Float) { bellRig?.lean = lean }
+
+    func has(_ name: String) -> Bool { bellRig?.duration(name) != nil || body?.clips[name] != nil }
 
     /// The clip that's playing.
     var playing: String { clip }
@@ -399,6 +407,7 @@ final class MathCharacter {
         self.speed = speed
         guard name != clip || restart else { return }
         from = pose
+        bellRig?.start(from: clip, to: name)
         self.fade = 0
         fadeLength = max(0.001, fade)
         clip = name
@@ -407,18 +416,20 @@ final class MathCharacter {
     }
 
     var current: String { clip }
-    var finished: Bool { !loops && time >= (body?.durations[clip] ?? 0) }
+    private var duration: Float { bellRig?.duration(clip) ?? body?.durations[clip] ?? 0 }
+    var finished: Bool { !loops && time >= duration }
 
     func setSpeed(_ s: Float) { speed = s }
 
     func update(_ dt: Float) {
-        guard let body, let tracks = body.clips[clip] else { return }
-        let length = max(0.001, body.durations[clip] ?? 0.001)
+        let length = max(0.001, duration)
         time += dt * speed
         if loops { time = time.truncatingRemainder(dividingBy: length) } else { time = min(time, length) }
-        fade = min(fadeLength, fade + dt)
+        fade = max(0, min(fadeLength, fade + dt))
         let mix = fade / fadeLength
         let eased = mix * mix * (3 - 2 * mix)
+        if let bellRig { bellRig.sample(clip, time: time, mix: eased); return }
+        guard let body, let tracks = body.clips[clip] else { return }
         for i in 0..<joints.count {
             var position = body.rest[i]
             var rotation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
