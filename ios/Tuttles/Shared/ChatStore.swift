@@ -316,7 +316,9 @@ final class ChatStore {
     /// the demo without being asked, so tapping its icon there opens straight
     /// in; `--live` (or `--website <url>`) is the real thing, sign-in and all.
     let isDemo = ChatStore.demo
-    nonisolated static let demo = demo(launchedWith: CommandLine.arguments, onSimulator: onSimulator)
+    /// So is a copy installed as "Tuttles Preview" (scripts/preview-on-phone.sh), beside the real one.
+    nonisolated static let demo = demo(launchedWith: CommandLine.arguments, onSimulator: onSimulator || isPreview)
+    nonisolated static let isPreview = Bundle.main.bundleIdentifier == "io.mason.tuttles.preview"
 
     nonisolated static func demo(launchedWith args: [String], onSimulator: Bool) -> Bool {
         if args.contains("--demo") { return true }
