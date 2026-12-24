@@ -7,8 +7,8 @@
 
 import assert from "node:assert/strict";
 import {
-  SECTION_ORDER, mergeRetried, minutesFor, parseSectionResults, passageIds, readingId, readingSection, readingSections,
-  sectionPlan, sectionProblems, type SectionContent, type SectionKind, type SectionLevel, type StoredPassage, type StoredSection,
+  SECTION_ORDER, mergeRetried, minutesFor, missesLeft, parseSectionResults, passageIds, readingId, readingSection, readingSections,
+  sectionPlan, sectionProblems, toReview, type SectionContent, type SectionKind, type SectionLevel, type StoredPassage, type StoredSection,
 } from "../src/lib/tuttles/sections";
 
 import lower from "../src/lib/tuttles/sections-content/lower.json";
@@ -80,6 +80,10 @@ assert.equal(parsed.dropped, 3);
 assert.deepEqual(parsed.results[0].late, [2]);
 assert.ok("error" in parseSectionResults({}));
 assert.deepEqual(mergeRetried([-1, 2, -1], [1, 0, -1]), [1, 2, -1]);
+// What the kid has left to go over, and what's in the queue to go over with a parent.
+assert.equal(missesLeft({ total: 5, correct: 2, retried: [-1, 3, -1, 0, -1] }), 1);
+assert.equal(missesLeft({ total: 5, correct: 5, retried: [-1, -1, -1, -1, -1] }), 0);
+assert.equal(toReview([{ total: 34, correct: 27, reviewed: [] }, { total: 38, correct: 18, reviewed: [1, 4] }]), 25);
 
 // What's refused before it's loaded.
 const content = (over: object): SectionContent => ({

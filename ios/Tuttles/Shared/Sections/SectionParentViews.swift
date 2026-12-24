@@ -14,8 +14,22 @@ struct ParentSectionsPayload: Codable {
         let sections: [PracticeSection]
 
         func section(_ id: String) -> PracticeSection? { sections.first { $0.id == id } }
+
+        /// The misses still to go over together, from every section, the oldest first.
+        var queue: [ReviewQuestion] {
+            results.sorted { $0.at < $1.at }.flatMap { result in
+                guard let section = section(result.section) else { return [ReviewQuestion]() }
+                return result.misses(in: section).filter { !result.reviewed.contains($0) }.map { ReviewQuestion(section: section.id, index: $0) }
+            }
+        }
     }
     var kids: [Kid]
+}
+
+/// A question in a kid's review queue: its section, and its place there.
+struct ReviewQuestion: Hashable {
+    let section: String
+    let index: Int
 }
 
 @MainActor
@@ -26,6 +40,21 @@ final class ParentSections {
     private(set) var loaded = false
     /// The last tick couldn't be saved.
     private(set) var problem = false
+    /// How many questions are in each kid's review queue, by their id: the
+    /// dashboard's count until the questions themselves are here.
+    private(set) var left: [String: Int] = [:]
+    /// Goes up as a tick is made and as it's saved: what was asked for before then is out of date.
+    private var changes = 0
+    /// The last tick being saved. They go one at a time, in order.
+    private var saving: Task<Bool, Never>?
+
+    func counted(_ dashboard: DashboardPayload) {
+        for kid in dashboard.kids { left[kid.id] = kid.toReview }
+    }
+
+    private func count() {
+        for kid in kids { left[kid.id] = kid.queue.count }
+    }
 
     func load(_ store: ChatStore) async {
         defer { loaded = true }
@@ -41,8 +70,10 @@ final class ParentSections {
                 }
                 return kid
             }
+            count()
             return
         }
+        let before = changes
         guard let token = try? await store.client.auth.session.accessToken else { return }
         var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/parent/sections"))
         request.timeoutInterval = 60
@@ -50,32 +81,52 @@ final class ParentSections {
         store.authorize(&request, token: token)
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
-              let payload = try? SectionStore.decoder.decode(ParentSectionsPayload.self, from: data) else { return }
+              let payload = try? SectionStore.decoder.decode(ParentSectionsPayload.self, from: data), changes == before else { return }
         kids = payload.kids
+        count()
     }
 
     /// Tick a question as gone over, or take the tick off.
     func toggle(_ question: Int, kid: String, section: String, _ store: ChatStore) async {
-        guard let k = kids.firstIndex(where: { $0.id == kid }), let r = kids[k].results.firstIndex(where: { $0.section == section }) else { return }
-        let before = kids[k].results[r].reviewed
-        let reviewed = before.contains(question) ? before.filter { $0 != question } : (before + [question]).sorted()
-        kids[k].results[r].reviewed = reviewed
+        guard let result = kids.first(where: { $0.id == kid })?.results.first(where: { $0.section == section }) else { return }
+        let done = !result.reviewed.contains(question)
         problem = false
+        mark(question, done, kid: kid, section: section)
         guard !store.isDemo else { return }
-        struct Body: Encodable { let kid: String; let section: String; let reviewed: [Int] }
-        if let token = try? await store.client.auth.session.accessToken, let body = try? JSONEncoder().encode(Body(kid: kid, section: section, reviewed: reviewed)) {
-            var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/parent/sections"))
-            request.httpMethod = "POST"
-            request.timeoutInterval = 20
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            store.authorize(&request, token: token)
-            request.httpBody = body
-            if let (_, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 { return }
+        let last = saving
+        let task = Task {
+            _ = await last?.value
+            return await save(question, done, kid: kid, section: section, store)
         }
-        // Not saved: the tick comes off again rather than looking as if it was.
-        problem = true
-        if let k = kids.firstIndex(where: { $0.id == kid }), let r = kids[k].results.firstIndex(where: { $0.section == section }),
-           kids[k].results[r].reviewed == reviewed { kids[k].results[r].reviewed = before }
+        saving = task
+        if await !task.value {
+            // Not saved: it goes back to how it was rather than looking as if it had been.
+            problem = true
+            mark(question, !done, kid: kid, section: section)
+        }
+        changes += 1
+    }
+
+    private func mark(_ question: Int, _ done: Bool, kid: String, section: String) {
+        guard let k = kids.firstIndex(where: { $0.id == kid }), let r = kids[k].results.firstIndex(where: { $0.section == section }) else { return }
+        let others = kids[k].results[r].reviewed.filter { $0 != question }
+        kids[k].results[r].reviewed = done ? (others + [question]).sorted() : others
+        changes += 1
+        count()
+    }
+
+    private func save(_ question: Int, _ done: Bool, kid: String, section: String, _ store: ChatStore) async -> Bool {
+        struct Body: Encodable { let kid: String; let section: String; let question: Int; let done: Bool }
+        guard let token = try? await store.client.auth.session.accessToken,
+              let body = try? JSONEncoder().encode(Body(kid: kid, section: section, question: question, done: done)) else { return false }
+        var request = URLRequest(url: ChatStore.websiteURL.appending(path: "tuttles/api/parent/sections"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        store.authorize(&request, token: token)
+        request.httpBody = body
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
     }
 }
 
@@ -227,6 +278,67 @@ struct ParentSectionView: View {
                 open = left.first ?? misses.first ?? 0
             }
         }
+    }
+}
+
+/// A kid's review queue: every miss from every section, one at a time with the
+/// kid beside you, each leaving the queue once it's been gone over (Andrew, 2026-12-24).
+struct ReviewQueueView: View {
+    let kid: String
+    @Environment(ChatStore.self) private var store
+    /// The one that's open; nil for the first.
+    @State var open: ReviewQuestion?
+    private let sections = ParentSections.shared
+
+    var body: some View {
+        let who = sections.kids.first { $0.id == kid }
+        let queue = who?.queue ?? []
+        let at = open.flatMap { queue.firstIndex(of: $0) } ?? 0
+        Group {
+            if let who, queue.indices.contains(at), let section = who.section(queue[at].section),
+               let result = who.results.first(where: { $0.section == section.id }) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 12) {
+                        step("Previous question", "chevron.left", to: at - 1, queue)
+                        VStack(spacing: 1) {
+                            Text("\(at + 1) of \(queue.count)").font(.headline).monospacedDigit()
+                            Text("\(section.kind.shortName) · \(result.at.formatted(.dateTime.month(.abbreviated).day()))")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .combine)
+                        step("Next question", "chevron.right", to: at + 1, queue)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: 680)
+                    ParentQuestionView(name: who.name, section: section, result: result, index: queue[at].index, missed: true, problem: sections.problem, tick: {
+                        // On to the one after it, or back to any that were skipped.
+                        open = queue.indices.contains(at + 1) ? queue[at + 1] : nil
+                        Task { await sections.toggle(queue[at].index, kid: kid, section: section.id, store) }
+                    }, next: {})
+                    .id(queue[at])
+                }
+            } else if who != nil {
+                ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
+            } else if sections.loaded {
+                ContentUnavailableView("Couldn't load the questions", systemImage: "wifi.slash", description: Text("Check your connection and try again."))
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background { VocabBackdrop(mood: .calm) }
+        .enlargesPictures(question: at)
+        .navigationTitle(who.map { "\($0.name)'s review" } ?? "")
+        .inlineTitle()
+        .task { await sections.load(store) }
+    }
+
+    private func step(_ label: String, _ icon: String, to place: Int, _ queue: [ReviewQuestion]) -> some View {
+        Button { open = queue[place] } label: { Image(systemName: icon).font(.headline).frame(width: 34, height: 32) }
+            .buttonStyle(.glass)
+            .disabled(!queue.indices.contains(place))
+            .accessibilityLabel(label)
     }
 }
 

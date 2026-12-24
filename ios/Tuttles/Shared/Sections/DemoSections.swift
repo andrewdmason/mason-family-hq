@@ -60,15 +60,16 @@ enum DemoSections {
         ]
     }
 
-    /// Taken a while ago: a few wrong, one blank, some tried again.
-    static func result(_ section: PracticeSection, daysAgo: Int, tried: Bool = true) -> SectionResult {
+    /// Finished a while ago, to the minute: a few wrong, one blank, some tried again.
+    static func result(_ section: PracticeSection, daysAgo: Int, tried: Bool = true, asOf today: Date = .now) -> SectionResult {
         let attempt = SectionAttempt(section)
-        let start = Date.now.addingTimeInterval(-Double(daysAgo) * 86_400)
-        var now = start
+        func seconds(on index: Int) -> Double { index % 5 == 1 ? 5 : 31 }
+        // Counted back from the finish, so one taken late in the evening doesn't end on the next day.
+        var now = today.addingTimeInterval(-Double(daysAgo) * 86_400 - section.questions.indices.map(seconds).reduce(0, +))
         attempt.run(at: now)
         for (index, question) in section.questions.enumerated() {
             attempt.go(to: index, at: now)
-            now += index % 5 == 1 ? 5 : 31
+            now += seconds(on: index)
             if index % 7 == 4 { continue }
             attempt.pick(index % 5 == 1 || index % 6 == 3 ? (question.answer + 1) % 4 : question.answer, at: now)
         }

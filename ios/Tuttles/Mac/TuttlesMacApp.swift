@@ -222,6 +222,8 @@ struct MacShell: View {
             ParentSectionsView().macPage()
         case .sectionResult(let kid, let section):
             ParentSectionView(kid: kid, id: section)
+        case .reviewQueue(let kid):
+            ReviewQueueView(kid: kid)
         case .math, .myMath:
             MathHomeView()
         case .house, .myHouse:

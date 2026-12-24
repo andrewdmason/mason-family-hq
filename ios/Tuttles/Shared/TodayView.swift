@@ -207,7 +207,8 @@ private struct StudyItemCard: View {
     }
 }
 
-/// The top of the Parent Dashboard: which of today's tasks each kid has done, and nothing else (Andrew, 2026-12-23).
+/// The top of the Parent Dashboard: which of today's tasks each kid has done, how the day's practice
+/// section went, and the way to the questions to review with them (Andrew, 2026-12-23 and 24). Nothing else.
 struct DashboardStudy: View {
     let payload: DashboardPayload
     @Environment(\.navigate) private var navigate
@@ -236,11 +237,27 @@ struct DashboardStudy: View {
 
     private func card(_ kid: DashboardPayload.Kid, _ today: StudyDay) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(kid.name).font(.headline)
+            HStack {
+                Text(kid.name).font(.headline)
+                Spacer(minLength: 8)
+                let left = ParentSections.shared.left[kid.id] ?? kid.toReview ?? 0
+                if left > 0 {
+                    Button { navigate.go(.reviewQueue(kid: kid.id)) } label: {
+                        HStack(spacing: 5) {
+                            Text("\(left) \(left == 1 ? "question" : "questions") to review")
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(TuttlesLook.accent)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
             if today.items.isEmpty { Text(today.off ? "Day off" : "Nothing today").font(.subheadline).foregroundStyle(.secondary) }
             ForEach(today.items) { item in
-                // A section that's done opens to go over.
-                if item.kind == "section", item.met, !item.byHand {
+                // A section that's been taken opens to go over.
+                if item.kind == "section", item.met || item.score != nil, !item.byHand {
                     Button { navigate.go(.sectionReview) } label: { row(item, opens: true).contentShape(.rect) }.buttonStyle(.plain)
                 } else {
                     row(item)
@@ -256,7 +273,14 @@ struct DashboardStudy: View {
                 .font(.title3)
                 .foregroundStyle(item.met ? AnyShapeStyle(VocabLook.right) : AnyShapeStyle(.tertiary))
                 .accessibilityHidden(true)
-            Text(item.title)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                if let score = item.score {
+                    // (Taken but not checked off: why.)
+                    Text("\(score.correct) of \(score.total) right\(item.met ? "" : ", misses not gone over yet")")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
             Spacer(minLength: 8)
             if opens { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
         }

@@ -241,6 +241,8 @@ struct ChatsView: View {
             ParentSectionsView().menuButton(isRoot)
         case .sectionResult(let kid, let section):
             ParentSectionView(kid: kid, id: section).menuButton(isRoot)
+        case .reviewQueue(let kid):
+            ReviewQueueView(kid: kid).menuButton(isRoot)
         case .math, .myMath:
             MathHomeView().menuButton(isRoot)
         case .house, .myHouse:

@@ -13,7 +13,8 @@ export const runtime = "nodejs";
  * them (ios/Tuttles/Shared/Sections/SectionParentViews.swift).
  *
  *   GET    → { kids: [{ id, name, level, plan, results: [SectionResult], sections: [Section] }] }
- *   POST   { kid, section, reviewed: [2, 7] }   the questions gone over, by place
+ *   POST   { kid, section, question: 7, done: true }   a question gone over, by place, or not after all
+ *          { kid, section, reviewed: [2, 7] }          all of them at once, from an older app
  *          → { reviewed }
  *
  * Parents only, in the parents' own view, as with the dashboard.
@@ -48,11 +49,14 @@ export async function POST(request: Request) {
   if (!(await loadStudents()).some((s) => s.userId === kid)) return NextResponse.json({ error: "not one of the kids" }, { status: 404 });
 
   const admin = createAdminClient();
-  const { data, error } = await admin.from("tuttles_section_results").select("total").eq("user_id", kid).eq("section", section).maybeSingle();
+  const { data, error } = await admin.from("tuttles_section_results").select("total, reviewed").eq("user_id", kid).eq("section", section).maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ error: "that section hasn't been taken" }, { status: 404 });
-  const reviewed = places(body?.reviewed, data.total);
-  if (!reviewed) return NextResponse.json({ error: "reviewed must be places in the section" }, { status: 400 });
+  const { question, done } = body ?? {};
+  // One at a time, added to what's kept: the other parent's phone may have ticked some this one hasn't heard of.
+  const kept = data.reviewed as number[];
+  const reviewed = places(typeof done !== "boolean" ? body?.reviewed : done ? [...kept, question] : kept.filter((n) => n !== question), data.total);
+  if (!reviewed) return NextResponse.json({ error: "question or reviewed must be places in the section" }, { status: 400 });
   const { error: failed } = await admin
     .from("tuttles_section_results")
     .update({ reviewed, updated_at: new Date().toISOString() })

@@ -20,6 +20,13 @@ struct StudyItem: Codable, Hashable, Identifiable {
     var met: Bool
     /// Done where the app can't see, so they check it off.
     let byHand: Bool
+    /// How the day's practice section went, once it's been taken. Nil too from an older website.
+    var score: Score? = nil
+
+    struct Score: Codable, Hashable {
+        let correct: Int
+        let total: Int
+    }
 
     /// The screen it's done on; nil when it isn't one of the app's.
     var route: Route? {
@@ -43,13 +50,15 @@ struct StudyItem: Codable, Hashable, Identifiable {
         return goal > 1 ? "\(min(amount, goal)) of \(goal)" : nil
     }
 
-    /// The day's section, done: which it was and how it went, as the website words it.
-    func finished(_ result: SectionResult) -> StudyItem {
+    /// The day's section, taken: which it was and how it went, as the website words it. It's done once its misses are gone over.
+    func taken(_ result: SectionResult) -> StudyItem {
         var item = self
+        let left = result.missesLeft
         item.title = result.kind.testTitle
-        item.detail = "\(result.correct) of \(result.total) right."
-        item.amount = goal
-        item.met = true
+        item.detail = left > 0 ? "\(left) \(left == 1 ? "miss" : "misses") to go over" : "\(result.correct) of \(result.total) right."
+        item.score = .init(correct: result.correct, total: result.total)
+        item.met = left == 0
+        item.amount = item.met ? goal : 0
         return item
     }
 
@@ -120,8 +129,10 @@ extension ChatStore {
     private func sectionHere(_ item: StudyItem, on day: String) -> StudyItem {
         let sections = SectionStore.shared
         guard let owner = sections.owner, owner == (isDemo ? DemoFamily.using(self).id : ownerID) else { return item }
-        if let last = sections.done(on: day).first { return item.finished(last) }
-        guard !item.met, let attempt = sections.unfinished else { return item }
+        // (Gone over on their other device, which this one may not have heard about.)
+        if item.met { return item }
+        if let last = sections.taken(on: day) { return item.taken(last) }
+        guard let attempt = sections.unfinished else { return item }
         var item = item
         item.title = attempt.section.kind.testTitle
         item.detail = "\(VocabRules.clock(max(0, attempt.leftMs()))) left"
@@ -233,7 +244,7 @@ enum DemoStudyPlan {
             let missed = back == -5
             return StudyDay(day: day, off: false, items: [
                 vocab(kid, 54), formulas(done: missed ? 5 : 12, of: 12), tables(done: 20, of: 20),
-                section(SectionKind.quantitative.testTitle, missed ? "" : "30 of 37 right.", done: !missed),
+                section(SectionKind.quantitative.testTitle, missed ? "" : "30 of 37 right.", done: !missed, score: missed ? nil : .init(correct: 30, total: 37)),
             ])
         }
     }
@@ -243,7 +254,7 @@ enum DemoStudyPlan {
         let times = TimesStore.shared
         let known = [vocab(kid, DemoVocab.answered(kid.id)), formulas(done: set.done, of: set.total),
                      tables(done: times.right(on: today), of: DemoTimes.goal(kid.level, times.known))].filter { $0.goal > 0 }
-        if let last = SectionStore.shared.done(on: today).first { return known + [section("", "", done: false).finished(last)] }
+        if let last = SectionStore.shared.taken(on: today) { return known + [section("", "", done: false).taken(last)] }
         guard let next = SectionStore.shared.next else { return known }
         return known + [section(next.kind.testTitle, "\(next.minutes) minute\(next.minutes == 1 ? "" : "s")", done: false)]
     }
@@ -263,7 +274,7 @@ enum DemoStudyPlan {
         .init(id: "times", kind: "times", title: "Times Tables", detail: "", unit: "count", goal: goal, amount: done, met: done >= goal, byHand: false)
     }
 
-    private static func section(_ title: String, _ detail: String, done: Bool) -> StudyItem {
-        .init(id: "section", kind: "section", title: title, detail: detail, unit: "count", goal: 1, amount: done ? 1 : 0, met: done, byHand: false)
+    private static func section(_ title: String, _ detail: String, done: Bool, score: StudyItem.Score? = nil) -> StudyItem {
+        .init(id: "section", kind: "section", title: title, detail: detail, unit: "count", goal: 1, amount: done ? 1 : 0, met: done, byHand: false, score: score)
     }
 }

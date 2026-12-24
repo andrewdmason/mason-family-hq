@@ -156,6 +156,8 @@ struct DashboardPayload: Decodable {
         let practice: [Word]
         /// What each day asks of them for the ISEE, the last week and the next (StudyPlan.swift). Nil from an older website.
         var study: [StudyDay]? = nil
+        /// Questions missed on practice sections that a parent hasn't gone over with them yet. Nil from an older website.
+        var toReview: Int? = nil
         /// Days in a row with Vocab's questions done. These three are nil from an older website.
         var vocabStreak: Int? = nil
         var math: Math? = nil
@@ -236,7 +238,10 @@ struct ParentDashboardView: View {
 
     private func load() async {
         async let ready: Void = Readiness.shared.loadFamily(store)
-        if let fresh = await store.loadDashboard() { payload = fresh }
+        if let fresh = await store.loadDashboard() {
+            payload = fresh
+            if store.isDemo { await ParentSections.shared.load(store) } else { ParentSections.shared.counted(fresh) }
+        }
         await ready
         loaded = true
     }
@@ -800,6 +805,8 @@ enum DemoDashboard {
         let format = DateFormatter()
         format.dateFormat = "yyyy-MM-dd"
         format.locale = Locale(identifier: "en_US_POSIX")
+        // (Before either kid's stores are opened: this opens both.)
+        let queues = Dictionary(uniqueKeysWithValues: DemoSections.kids.map { ($0.id, $0.queue.count) })
         func kid(_ who: DemoFamily.Kid, seed: Int) -> DashboardPayload.Kid {
             DemoFamily.open(who)
             let id = who.id.uuidString.lowercased(), name = who.name, level = who.level.rawValue
@@ -860,7 +867,7 @@ enum DemoDashboard {
             let set = FormulaRules.today(lower ? .lower : .middle, known: formulas, on: MathStore.day())
             return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks,
                          practice: words.sorted { ($0.reason == "trouble" ? 1 : 0, $0.misses) > ($1.reason == "trouble" ? 1 : 0, $1.misses) },
-                         study: DemoStudyPlan.days(who),
+                         study: DemoStudyPlan.days(who), toReview: queues[id],
                          vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed),
                          times: .init(known: TimesRules.count(tables), total: 66, best: 1_720, top: 4, stages: tables.mapValues(\.stage),
                                       stuck: [.init(fact: "4x7", missed: 4), .init(fact: "9x9", missed: 3), .init(fact: "4x8", missed: 3)],
