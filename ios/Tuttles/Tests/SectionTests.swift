@@ -110,6 +110,18 @@ final class SectionTests: XCTestCase {
         XCTAssertEqual(store.results.first?.reviewed, [0])
     }
 
+    /// However near midnight it is, a demo one counts for the day it says.
+    func testADemoResultIsOnItsOwnDay() {
+        let midnight = Calendar.current.startOfDay(for: .now)
+        for minutes in [-10.0, 5] {
+            let now = midnight.addingTimeInterval(minutes * 60)
+            for daysAgo in 0...1 {
+                let result = DemoSections.result(DemoSections.section(.quantitative, .lower), daysAgo: daysAgo, asOf: now)
+                XCTAssertEqual(MathStore.day(result.at), MathStore.day(now.addingTimeInterval(-Double(daysAgo) * 86_400)))
+            }
+        }
+    }
+
     func testHowAMissHappenedSaysWhatToDo() {
         let section = DemoSections.section(.math, .lower)
         let result = DemoSections.result(section, daysAgo: 0)
