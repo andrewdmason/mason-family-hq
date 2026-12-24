@@ -11,7 +11,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { allParts, partsFor, wordsFor } from "@/lib/words/content";
-import { addDays, applyAnswer, daysBetween, isTestDaySession, newWordsAllowed, owedFirstFor, owedToday, pickForm, pickNext, pickWrong, SESSION_QUESTIONS, testDateFor, TEST_DATE, WRONG_CHOICES } from "@/lib/words/schedule";
+import { addDays, answerCounts, applyAnswer, daysBetween, isTestDaySession, newWordsAllowed, owedFirstFor, owedToday, pickForm, pickNext, pickWrong, SESSION_QUESTIONS, testDateFor, TEST_DATE, WRONG_CHOICES } from "@/lib/words/schedule";
 import { statusOf, type Level, type Progress, type Result } from "@/lib/words/types";
 import { parity, PARITY_FILE } from "./words/parity";
 
@@ -22,6 +22,11 @@ function check(ok: boolean, what: string) {
     console.log(`  FAIL ${what}`);
   }
 }
+
+check(
+  !answerCounts({ result: "wrong", ms: 2_900 }) && !answerCounts({ result: "dontknow", ms: 2_900 }) && answerCounts({ result: "correct", ms: 2_900 }) && answerCounts({ result: "wrong", ms: 3_000 }) && !answerCounts({ result: "correct", ms: 900 }),
+  "a quick miss doesn't count toward the day, and a quick right answer does",
+);
 
 // A small seeded generator so a run can be repeated.
 function rng(seed: number) {

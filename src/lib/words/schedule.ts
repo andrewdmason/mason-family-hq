@@ -355,6 +355,13 @@ export const DAY_QUESTIONS: Record<Level, number> = { lower: 50, middle: 50, adu
 export const DAY_QUESTIONS_BETTER: Record<Level, number | null> = { lower: null, middle: 80, adult: null };
 /** An answer quicker than this is a tap, not an answer: it doesn't count toward the day. */
 export const ANSWER_MIN_MS = 1000;
+/**
+ * And a miss, or a "Don't know", quicker than this is tapping through: it
+ * doesn't count either. A right answer this quick is a word they know.
+ */
+export const MISS_MIN_MS = 3000;
+/** Whether an answer counts toward the day. */
+export const answerCounts = (a: { result: Result; ms: number }) => a.ms >= (a.result === "correct" ? ANSWER_MIN_MS : MISS_MIN_MS);
 /** The first day that's only done by questions. Days before it are done by the ten minutes too, as they were asked. */
 export const DAY_QUESTIONS_FROM = "2026-12-24";
 /** What a day was before: ten minutes of answering. */
@@ -434,6 +441,7 @@ export const RULES = {
   dayQuestionsBetter: DAY_QUESTIONS_BETTER.lower,
   dayQuestionsFrom: DAY_QUESTIONS_FROM,
   answerMinMs: ANSWER_MIN_MS,
+  missMinMs: MISS_MIN_MS,
 };
 export type Rules = typeof RULES;
 

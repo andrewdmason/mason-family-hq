@@ -128,6 +128,9 @@ struct FormulaQuizView: View {
     /// The choices tried and wrong on this question, in the order they were tried.
     @State private var missed: [Int] = []
     @State private var solved = false
+    /// When this question came up, and whether its first pick was a wrong one too quick to be a try.
+    @State private var shown = Date.now
+    @State private var rushed = false
     /// The formulas not right first try, this quiz.
     @State private var toReview: [String] = []
     @State private var right = 0
@@ -266,13 +269,14 @@ struct FormulaQuizView: View {
         Haptics.tap()
         formulas.touch()
         guard i == question.answer else {
+            if missed.isEmpty { rushed = Date.now.timeIntervalSince(shown) * 1000 < Double(FormulaRules.quickMs) }
             missed.append(i)
             if missed.count == 1, !toReview.contains(question.formula) { toReview.append(question.formula) }
             return
         }
         solved = true
         let firstTry = missed.isEmpty
-        formulas.record(question.formula, firstTry: firstTry)
+        formulas.record(question.formula, firstTry: firstTry, rushed: rushed)
         guard firstTry else {
             comeBack()
             return
@@ -286,7 +290,7 @@ struct FormulaQuizView: View {
         }
     }
 
-    /// A miss is asked again at the end, with new numbers, once.
+    /// A miss is asked again at the end, with new numbers: once, unless it's only tapped through.
     private func comeBack() {
         if firstTime == nil { firstTime = questions.count }
         guard let known = formulas.known[question.formula], known.owed, let formula = FormulaSheet.formula(question.formula) else { return }
@@ -299,6 +303,7 @@ struct FormulaQuizView: View {
         formulas.touch()
         missed = []
         solved = false
+        (shown, rushed) = (.now, false)
         index += 1
     }
 
@@ -344,6 +349,7 @@ struct FormulaQuizView: View {
         firstTime = nil
         toReview = []
         right = 0
+        (shown, rushed) = (.now, false)
         index = 0
         formulas.touch()
     }

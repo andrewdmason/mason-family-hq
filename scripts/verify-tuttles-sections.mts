@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import {
   SECTION_ORDER, mergeRetried, minutesFor, missesLeft, parseSectionResults, passageIds, readingId, readingSection, readingSections,
-  sectionPlan, sectionProblems, toReview, type SectionContent, type SectionKind, type SectionLevel, type StoredPassage, type StoredSection,
+  rushed, sectionPlan, sectionProblems, toReview, type SectionContent, type SectionKind, type SectionLevel, type StoredPassage, type StoredSection,
 } from "../src/lib/tuttles/sections";
 
 import lower from "../src/lib/tuttles/sections-content/lower.json";
@@ -83,6 +83,16 @@ assert.deepEqual(mergeRetried([-1, 2, -1], [1, 0, -1]), [1, 2, -1]);
 // What the kid has left to go over, and what's in the queue to go over with a parent.
 assert.equal(missesLeft({ total: 5, correct: 2, retried: [-1, 3, -1, 0, -1] }), 1);
 assert.equal(missesLeft({ total: 5, correct: 5, retried: [-1, -1, -1, -1, -1] }), 0);
+// Racing through: 25 questions worked at 48 seconds each, then 13 tapped at two, with most of a quarter of an hour left.
+const racedMs = Array.from({ length: 38 }, (_, i) => (i < 25 ? 48_000 : 2_000));
+const allA = (n: number, passage?: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ id: `${i}`, skill: "", stem: "", choices: [], answer: 0, why: "", ...(passage ? { passage: passage(i) } : {}) }));
+const quant = { kind: "quantitative" as const, minutes: 35, questions: allA(38) };
+const raced = (right: number, ms = racedMs) => rushed({ picked: ms.map((_, i) => (i < 25 + right ? 0 : 1)), questionMs: ms }, quant).length;
+assert.equal(raced(3), 13);
+assert.equal(raced(10), 0, "quick and mostly right is only quick");
+assert.equal(raced(3, racedMs.map((ms, i) => (i < 25 ? ms + 33_500 : ms))), 0, "guessing once the time's nearly gone");
+assert.equal(raced(3, racedMs.map((ms, i) => (i === 37 ? 14 * 60_000 : ms))), 12, "sitting out the clock on the last doesn't hide the rest");
+assert.equal(rushed({ picked: Array(10).fill(1), questionMs: Array.from({ length: 10 }, (_, i) => (i < 5 ? 40_000 : 9_000)) }, { kind: "reading", minutes: 25, questions: allA(10, (i) => Math.floor(i / 5)) }).length, 5, "a passage not read");
 assert.equal(toReview([{ total: 34, correct: 27, reviewed: [] }, { total: 38, correct: 18, reviewed: [1, 4] }]), 25);
 
 // What's refused before it's loaded.

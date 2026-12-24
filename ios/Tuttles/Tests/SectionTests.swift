@@ -120,6 +120,72 @@ final class SectionTests: XCTestCase {
         XCTAssertEqual(store.taken(on: today)?.section, section.id)
     }
 
+    /// Most of it worked, then the rest tapped through with a quarter of an hour left.
+    func testRacingThroughTheEndIsSentBackBeforeItCanFinish() {
+        let section = DemoSections.section(.quantitative, .middle), worked = 24
+        let attempt = SectionAttempt(section)
+        var now = start
+        attempt.run(at: now)
+        for (index, question) in section.questions.enumerated() {
+            attempt.go(to: index, at: now)
+            now += index < worked ? 48 : 2
+            attempt.pick(index < worked || index % 4 == 0 ? question.answer : (question.answer + 1) % 4, at: now)
+        }
+        let raced = Array(worked..<section.questions.count)
+        XCTAssertEqual(attempt.sendBack(at: now), raced)
+        // Next goes round those, and one opened and left again is still to do.
+        attempt.go(to: raced[0], at: now)
+        now += 5
+        XCTAssertEqual(attempt.following(at: now), raced[1])
+        attempt.go(to: raced[1], at: now)
+        now += 20
+        XCTAssertEqual(attempt.sendBack(at: now), raced.filter { $0 != raced[1] })
+        XCTAssertEqual(attempt.following(at: now), raced[2])
+        for index in raced where index != raced[1] {
+            attempt.go(to: index, at: now)
+            now += 20
+        }
+        XCTAssertEqual(attempt.sendBack(at: now), [])
+        XCTAssertEqual(attempt.finish(at: now).rushed(in: section), [])
+    }
+
+    func testQuickAndRightOrGuessingInTheLastMinuteIsntRushing() {
+        let section = DemoSections.section(.quantitative, .middle)
+        func taken(_ each: Double, last: Double, right: Bool) -> (SectionAttempt, Date) {
+            let attempt = SectionAttempt(section)
+            var now = start
+            attempt.run(at: now)
+            for (index, question) in section.questions.enumerated() {
+                attempt.go(to: index, at: now)
+                now += index < 30 ? each : last
+                attempt.pick(index < 30 || right ? question.answer : (question.answer + 1) % 4, at: now)
+            }
+            return (attempt, now)
+        }
+        let (quick, a) = taken(30, last: 5, right: true)
+        XCTAssertEqual(quick.sendBack(at: a), [])
+        // 30 questions of 69 seconds leaves half a minute for the last seven.
+        let (guessing, b) = taken(69, last: 2, right: false)
+        XCTAssertEqual(guessing.sendBack(at: b), [])
+        XCTAssertEqual(guessing.finish(at: b).rushed(in: section), [])
+        let (racing, c) = taken(30, last: 2, right: false)
+        XCTAssertEqual(racing.finish(at: c).rushed(in: section), Array(30..<37))
+    }
+
+    /// Questions a passage's worth of time never went on.
+    func testAPassageNotReadIsRushed() {
+        let section = DemoSections.section(.reading, .lower)
+        let attempt = SectionAttempt(section)
+        var now = start
+        attempt.run(at: now)
+        for (index, question) in section.questions.enumerated() {
+            attempt.go(to: index, at: now)
+            now += question.passage == 0 ? 40 : 9
+            attempt.pick(question.passage == 0 ? question.answer : (question.answer + 1) % 4, at: now)
+        }
+        XCTAssertEqual(attempt.finish(at: now).rushed(in: section), section.questions.indices.filter { section.questions[$0].passage == 1 })
+    }
+
     /// Every section's misses in one queue, the oldest first, each out of it once it's been gone over.
     func testTheReviewQueueGathersEverySectionsMisses() {
         let old = DemoSections.section(.math, .lower), new = DemoSections.section(.verbal, .lower)

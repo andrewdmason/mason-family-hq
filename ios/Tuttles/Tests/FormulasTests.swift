@@ -181,6 +181,10 @@ final class FormulasTests: XCTestCase {
         XCTAssertNil(store.day("2026-12-28").done)
         let again = FormulaRules.quiz(.middle, known: store.known, on: "2026-12-28", using: &dice)
         XCTAssertEqual(again.map(\.formula), [quiz[4].formula])
+        // Tapped through, it's still to do; given a try and missed, it isn't.
+        store.record(again[0].formula, firstTry: false, rushed: true, at: noon)
+        XCTAssertFalse(store.today(.middle, at: noon).isDone)
+        XCTAssertEqual(FormulaRules.quiz(.middle, known: store.known, on: "2026-12-28", using: &dice).map(\.formula), [quiz[4].formula])
         store.record(again[0].formula, firstTry: false, at: noon)
         XCTAssertTrue(store.today(.middle, at: noon).isDone)
         XCTAssertEqual(store.day("2026-12-28").done, true)

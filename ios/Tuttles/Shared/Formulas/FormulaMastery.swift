@@ -41,14 +41,16 @@ struct FormulaKnown: Codable, Hashable {
         seen > 0 && day == today && right <= FormulaRules.masteredDays && due == VocabDay.add(today, Self.wait[right])
     }
 
-    mutating func answered(firstTry: Bool, on today: String, at now: Date = .now) {
+    /// `rushed`: the first pick was wrong and too quick to have been worked out.
+    mutating func answered(firstTry: Bool, rushed: Bool = false, on today: String, at now: Date = .now) {
         let again = owed && day == today
         seen += 1
         if !firstTry { missed += 1 }
         at = Int(now.timeIntervalSince1970 * 1000)
         // Back again after a miss: they've just been shown how, so it only settles the day.
+        // Tapped through, it doesn't: it comes back until it's been given a try.
         if again {
-            owed = false
+            owed = rushed && !firstTry
             return
         }
         // Before it's due (extra practice): right says nothing new; a miss does.
@@ -105,6 +107,8 @@ enum FormulaRules {
     /// Of those, how many are kept for ones not met yet, so what they don't
     /// know comes to light early.
     static let roomForNew = 7
+    /// A wrong pick sooner than this was a tap, not a try.
+    static let quickMs = 4000
     /// Questions to an extra quiz.
     static let quizSize = 10
     /// The five minutes a day that was the goal before mastery, for the Parent Dashboard's days back then.

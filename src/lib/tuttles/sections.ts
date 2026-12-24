@@ -214,6 +214,35 @@ export const missesLeft = (r: Pick<SectionResult, "total" | "correct" | "retried
 export const toReview = (results: Pick<SectionResult, "total" | "correct" | "reviewed">[]) =>
   results.reduce((n, r) => n + Math.max(0, r.total - r.correct - r.reviewed.length), 0);
 
+/**
+ * Racing through to be done (Andrew, 2026-12-24). A question given less than this
+ * wasn't worked out, and a passage given less than a minute, questions and
+ * all, wasn't read. SectionRush in the app is the same: change one, change both.
+ */
+export const RUSHED_MS: Record<SectionKind, number> = { verbal: 3000, quantitative: 8000, reading: 4000, math: 8000 };
+const PASSAGE_RUSHED_MS = 60_000;
+/** Fewer than this many is only a few easy ones. */
+const RUSHED_FEWEST = 3;
+/** With less than this left on the clock, guessing the rest is the right thing to do. */
+const LAST_MINUTE_MS = 60_000;
+/** The most one question counts for in the time used, so sitting out the clock on one doesn't hide the rest. */
+const QUESTION_MOST_MS = 5 * 60_000;
+
+/** The questions rushed, by place. None when most of them were right (they're just quick), or when time had run out. */
+export function rushed(r: Pick<SectionResult, "picked" | "questionMs">, section: Pick<Section, "kind" | "minutes" | "questions">): number[] {
+  const used = r.questionMs.reduce((n, ms) => n + Math.min(ms, QUESTION_MOST_MS), 0);
+  if (section.minutes * 60_000 - used <= LAST_MINUTE_MS) return [];
+  const passageMs = new Map<number, number>();
+  section.questions.forEach((q, i) => {
+    if (q.passage != null) passageMs.set(q.passage, (passageMs.get(q.passage) ?? 0) + (r.questionMs[i] ?? 0));
+  });
+  const quick = section.questions.flatMap((q, i) =>
+    (r.questionMs[i] ?? 0) < RUSHED_MS[section.kind] || (q.passage != null && passageMs.get(q.passage)! < PASSAGE_RUSHED_MS) ? [i] : [],
+  );
+  const right = quick.filter((i) => r.picked[i] === section.questions[i].answer).length;
+  return quick.length < RUSHED_FEWEST || right * 2 > quick.length ? [] : quick;
+}
+
 export type PlanSlot = {
   kind: SectionKind;
   /** The section to be taken, or null while there are no questions for it yet. */

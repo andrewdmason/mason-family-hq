@@ -137,6 +137,14 @@ struct SectionResult: Codable, Hashable {
         section.questions.indices.filter { !picked.indices.contains($0) || picked[$0] != section.questions[$0].answer }
     }
 
+    /// The questions they raced through with time to spare.
+    func rushed(in section: PracticeSection) -> [Int] {
+        guard picked.count == section.questions.count, questionMs.count == picked.count else { return [] }
+        let used = questionMs.reduce(0) { $0 + min($1, SectionRush.questionMostMs) }
+        guard section.limitMs - used > SectionRush.lastMinuteMs else { return [] }
+        return SectionRush.places(in: section, picked: picked, questionMs: questionMs)
+    }
+
     /// The misses they haven't tried again yet.
     func toTryAgain(in section: PracticeSection) -> [Int] {
         misses(in: section).filter { !retried.indices.contains($0) || retried[$0] < 0 }
@@ -163,6 +171,49 @@ struct SectionSlot: Codable, Hashable {
     let section: String?
 }
 
+/// Racing through to be done (Andrew, 2026-12-24). The website works it out
+/// too, for the parents (rushed in src/lib/tuttles/sections.ts): change one, change both.
+enum SectionRush {
+    /// A question given less than this wasn't worked out.
+    static func quickMs(_ kind: SectionKind) -> Int {
+        switch kind {
+        case .verbal: 3000
+        case .reading: 4000
+        case .quantitative, .math: 8000
+        }
+    }
+
+    /// What one that was rushed gets on being sent back to it, at least.
+    static func lookMs(_ kind: SectionKind) -> Int { kind == .verbal ? 10_000 : 20_000 }
+
+    /// A passage given less than this, questions and all, wasn't read.
+    static let passageMs = 60_000
+    /// Fewer than this many is only a few easy ones.
+    static let fewest = 3
+    /// With less than this left, guessing the rest is the right thing to do.
+    static let lastMinuteMs = 60_000
+    /// The most one question counts for in the time used, so sitting out the clock on one doesn't hide the rest.
+    static let questionMostMs = 300_000
+
+    /// The questions rushed. None when most of them are right: they're just quick.
+    static func places(in section: PracticeSection, picked: [Int], questionMs: [Int]) -> [Int] {
+        var passages: [Int: Int] = [:]
+        for (index, question) in section.questions.enumerated() { if let at = question.passage { passages[at, default: 0] += questionMs[index] } }
+        let quick = section.questions.indices.filter { index in
+            questionMs[index] < quickMs(section.kind) || section.questions[index].passage.map { passages[$0, default: 0] < passageMs } ?? false
+        }
+        let right = quick.count { picked[$0] == section.questions[$0].answer }
+        return quick.count < fewest || right * 2 > quick.count ? [] : quick
+    }
+
+    /// How long to stay on why a miss was wrong before moving on: about as long as reading it takes.
+    static func readingSeconds(_ question: SectionQuestion, picks: [Int]) -> Double {
+        let whys = picks.compactMap { question.choices.indices.contains($0) ? question.choices[$0].why : nil }
+        let words = (whys + [question.why] + (question.steps ?? [])).reduce(0) { $0 + $1.split(whereSeparator: \.isWhitespace).count }
+        return min(20, max(5, Double(words) / 4))
+    }
+}
+
 // MARK: - Taking one
 
 /// A section being taken. It's kept as it goes (`saved`), so a call, a flat
@@ -180,6 +231,8 @@ final class SectionAttempt: Identifiable {
         var marks: [[Range<Int>]]
         var late: Set<Int> = []
         var questionMs: [Int]
+        /// The ones rushed and sent back to, with the time each had had by then.
+        var sentBack: [Int: Int]? = nil
     }
 
     let id = UUID()
@@ -236,6 +289,30 @@ final class SectionAttempt: Identifiable {
         guard section.questions.indices.contains(index), index != saved.current else { return }
         count(to: now)
         saved.current = index
+    }
+
+    /// Sent back to and not yet given a proper look.
+    func rushedLeft(at now: Date = .now) -> [Int] {
+        let look = SectionRush.lookMs(section.kind)
+        return (saved.sentBack ?? [:]).filter { index, before in
+            saved.questionMs[index] + (index == saved.current ? pending(now) : 0) - before < look
+        }.keys.sorted()
+    }
+
+    /// On finishing: with time left, whatever was raced through has to be gone back to first. Empty when it can finish.
+    func sendBack(at now: Date = .now) -> [Int] {
+        count(to: now)
+        guard leftMs(at: now) > SectionRush.lastMinuteMs else { return [] }
+        for index in SectionRush.places(in: section, picked: saved.picked, questionMs: saved.questionMs) where saved.sentBack?[index] == nil {
+            saved.sentBack = (saved.sentBack ?? [:]).merging([index: saved.questionMs[index]]) { old, _ in old }
+        }
+        return rushedLeft(at: now)
+    }
+
+    /// The question after this one: of those sent back to, while there are any.
+    func following(at now: Date = .now) -> Int? {
+        let left = isOver(at: now) ? [] : rushedLeft(at: now).filter { $0 != current }
+        return left.first { $0 > current } ?? left.first ?? (current + 1 < count ? current + 1 : nil)
     }
 
     /// Pick a choice for the open question, or put it down again.

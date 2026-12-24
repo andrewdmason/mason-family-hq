@@ -277,7 +277,7 @@ struct DashboardStudy: View {
                 Text(item.title)
                 if let score = item.score {
                     // (Taken but not checked off: why.)
-                    Text("\(score.correct) of \(score.total) right\(item.met ? "" : ", misses not gone over yet")")
+                    Text("\(score.correct) of \(score.total) right\(score.rushed.map { ", rushed \($0)" } ?? "")\(item.met ? "" : ", misses not gone over yet")")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }

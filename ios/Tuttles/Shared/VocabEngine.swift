@@ -79,12 +79,13 @@ struct VocabRuleSet: Codable, Hashable {
     let dayGoalFrom: String
     /// A day's questions, how many would be better (nil where no more is
     /// suggested), the first day that's only done by them, and how quick an
-    /// answer has to be to be a tap that doesn't count. Nil from a website
+    /// answer has to be to be a tap that doesn't count (a miss, less quick). Nil from a website
     /// from when a day was ten minutes.
     var dayQuestions: Int? = nil
     var dayQuestionsBetter: Int? = nil
     var dayQuestionsFrom: String? = nil
     var answerMinMs: Int? = nil
+    var missMinMs: Int? = nil
 
     /// The day's questions, for a website that doesn't say.
     static let dayQuestions = 50
@@ -611,7 +612,7 @@ enum VocabEngine {
 
         let position = session.answered + 1
         if result != "correct", !session.missed.contains(current.item) { session.missed.append(current.item) }
-        session.counted = session.countedAnswers + (spent >= rules.answerMinMs ?? 1000 ? 1 : 0)
+        session.counted = session.countedAnswers + (spent >= (result == "correct" ? nil : rules.missMinMs) ?? rules.answerMinMs ?? 1000 ? 1 : 0)
         session.answered = position
         session.correct += result == "correct" ? 1 : 0
         session.wrong += result == "wrong" ? 1 : 0

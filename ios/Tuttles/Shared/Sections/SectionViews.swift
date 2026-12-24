@@ -230,6 +230,9 @@ struct SectionSessionView: View {
     /// The time running out is said once.
     @State private var told = false
     @State private var finishing = false
+    /// The ones raced through, when finishing is turned down for them.
+    @State private var rushed: [Int] = []
+    @State private var sendingBack = false
     @State private var highlighting = true
     @Environment(\.scenePhase) private var phase
 
@@ -237,7 +240,7 @@ struct SectionSessionView: View {
         VStack(spacing: 0) {
             bar
             SectionStrip(items: (0..<attempt.count).map {
-                .init(id: $0, mark: attempt.saved.picked[$0] >= 0 ? .answered : .blank, flagged: attempt.saved.flagged.contains($0))
+                .init(id: $0, mark: attempt.saved.picked[$0] >= 0 ? .answered : .blank, flagged: attempt.saved.flagged.contains($0) || attempt.rushedLeft().contains($0))
             }, current: attempt.current) { attempt.go(to: $0) }
             .padding(.horizontal, 10)
             SectionPage(section: attempt.section, index: attempt.current, marks: attempt.marks, highlighting: highlighting, startsDown: true,
@@ -278,6 +281,7 @@ struct SectionSessionView: View {
                 if !told, attempt.isOver() {
                     told = true
                     finishing = false
+                    sendingBack = false
                     timeUp = true
                 }
             }
@@ -288,6 +292,11 @@ struct SectionSessionView: View {
         } message: {
             Text(attempt.blanks.isEmpty ? "Every question is answered."
                  : "\(attempt.blanks.count) still blank. On the real test you'd stop here. You can finish them for practice, and the score will show what you had in time.")
+        }
+        .alert("You rushed \(rushed.count) \(rushed.count == 1 ? "question" : "questions")", isPresented: $sendingBack, presenting: rushed.first) { first in
+            Button("Go to question \(first + 1)") { attempt.go(to: first) }
+        } message: { _ in
+            Text("There's \(VocabRules.clock(max(0, attempt.leftMs()))) left. Work \(rushed.count == 1 ? "it" : "them") out, then finish.")
         }
         .alert(attempt.blanks.isEmpty ? "Finish the section?" : "\(attempt.blanks.count) still blank", isPresented: $finishing) {
             if let first = attempt.blanks.first {
@@ -304,6 +313,12 @@ struct SectionSessionView: View {
     }
 
     private func mark() { finished(attempt.finish()) }
+
+    private func finish() {
+        rushed = attempt.sendBack()
+        if rushed.isEmpty { finishing = true } else { sendingBack = true }
+        SectionStore.shared.keep(attempt)
+    }
 
     private var bar: some View {
         HStack(spacing: 12) {
@@ -372,11 +387,11 @@ struct SectionSessionView: View {
             .accessibilityLabel("Previous question")
             // Finishing is there from the last question, or once they're all answered.
             if last || attempt.blanks.isEmpty {
-                Button { finishing = true } label: { Text("Finish").font(.headline).frame(maxWidth: .infinity).frame(height: 36) }
+                Button(action: finish) { Text("Finish").font(.headline).frame(maxWidth: .infinity).frame(height: 36) }
                     .buttonStyle(.glassProminent).tint(TuttlesLook.accent)
             }
-            if !last {
-                Button { attempt.go(to: attempt.current + 1) } label: { Text("Next").font(.headline).frame(maxWidth: .infinity).frame(height: 36) }
+            if let next = attempt.following() {
+                Button { attempt.go(to: attempt.following() ?? next) } label: { Text("Next").font(.headline).frame(maxWidth: .infinity).frame(height: 36) }
                     .buttonStyle(.glass)
                     .keyboardShortcut(.defaultAction)
             }
@@ -388,7 +403,7 @@ struct SectionSessionView: View {
 
     /// 1 to 4 pick a choice; the arrows move between questions.
     private func press(_ key: GameKey) -> Bool {
-        guard !timeUp, !finishing else { return false }
+        guard !timeUp, !finishing, !sendingBack else { return false }
         switch key {
         case .left: attempt.go(to: attempt.current - 1)
         case .right: attempt.go(to: attempt.current + 1)
@@ -426,6 +441,8 @@ struct SectionOutcomeView: View {
     let close: () -> Void
     /// The question being gone over; nil on the score.
     @State var open: Int?
+    /// Just missed again: there's why to be read before going on.
+    @State private var reading = false
 
     var body: some View {
         let misses = result.misses(in: section)
@@ -442,9 +459,9 @@ struct SectionOutcomeView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             if let open {
-                SectionStrip(items: misses.map { .init(id: $0, mark: result.retried[$0] >= 0 ? .done : .wrong) }, current: open) { self.open = $0 }
+                SectionStrip(items: misses.map { .init(id: $0, mark: result.retried[$0] >= 0 ? .done : .wrong) }, current: open) { if !reading { self.open = $0 } }
                     .padding(.horizontal, 10)
-                SectionMissView(section: section, result: result, index: open, retry: { retry(open, $0) },
+                SectionMissView(section: section, result: result, index: open, reading: $reading, retry: { retry(open, $0) },
                                 isLast: misses.last == open, next: { next(after: open, misses) })
                     .id(open)
             } else {
@@ -480,9 +497,13 @@ private struct SectionMissView: View {
     let section: PracticeSection
     let result: SectionResult
     let index: Int
+    @Binding var reading: Bool
     let retry: (Int) -> Void
     let isLast: Bool
     let next: () -> Void
+    @State private var shown = Date.now
+    /// Picked before it could have been read: not taken, and said so.
+    @State private var tooQuick = false
 
     private var question: SectionQuestion { section.questions[index] }
     private var first: Int { result.picked[index] }
@@ -500,7 +521,7 @@ private struct SectionMissView: View {
                         ForEach(Array(question.choices.enumerated()), id: \.offset) { at, choice in
                             SectionChoiceRow(index: at, choice: choice, math: section.kind.hasMath, look: look(at),
                                              note: at == first ? "First pick" : nil,
-                                             pick: tried || at == first ? nil : { withAnimation(.snappy) { retry(at) } })
+                                             pick: tried || at == first ? nil : { pick(at) })
                         }
                     }
                     if tried {
@@ -508,12 +529,28 @@ private struct SectionMissView: View {
                     }
                 }
             }
-            if tried { PracticeButton(isLast ? "Done" : "Next miss", action: next) }
+            if tried { PracticeButton(isLast ? "Done" : "Next miss", action: next).disabled(reading) }
         }
+        .task(id: reading) {
+            guard reading else { return }
+            try? await Task.sleep(for: .seconds(SectionRush.readingSeconds(question, picks: [first, second])))
+            reading = false
+        }
+        .onDisappear { reading = false }
+    }
+
+    private func pick(_ choice: Int) {
+        guard Date.now.timeIntervalSince(shown) * 1000 >= Double(SectionRush.quickMs(section.kind)) else {
+            tooQuick = true
+            return
+        }
+        reading = choice != question.answer
+        withAnimation(.snappy) { retry(choice) }
     }
 
     private var heading: String {
         if tried { return second == question.answer ? "Got it this time" : "Not that one either. Here's how it works." }
+        if tooQuick { return "Too quick. Read it through, then pick." }
         return first < 0 ? "You left this one blank. Have a go now, with no clock." : "\(SectionChoiceRow.letter(first)) wasn't it. Try again, with no clock."
     }
 
