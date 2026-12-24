@@ -84,7 +84,7 @@ assert.deepEqual(mergeRetried([-1, 2, -1], [1, 0, -1]), [1, 2, -1]);
 assert.equal(missesLeft({ total: 5, correct: 2, retried: [-1, 3, -1, 0, -1] }), 1);
 assert.equal(missesLeft({ total: 5, correct: 5, retried: [-1, -1, -1, -1, -1] }), 0);
 // Racing through: 25 questions worked at 48 seconds each, then 13 tapped at two, with most of a quarter of an hour left.
-const racedMs = Array.from({ length: 38 }, (_, i) => (i < 25 ? 48_000 : 2_000));
+const racedMs = Array.from({ length: 38 }, (_, i): number => (i < 25 ? 48_000 : 2_000));
 const allA = (n: number, passage?: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ id: `${i}`, skill: "", stem: "", choices: [], answer: 0, why: "", ...(passage ? { passage: passage(i) } : {}) }));
 const quant = { kind: "quantitative" as const, minutes: 35, questions: allA(38) };
 const raced = (right: number, ms = racedMs) => rushed({ picked: ms.map((_, i) => (i < 25 + right ? 0 : 1)), questionMs: ms }, quant).length;
