@@ -68,6 +68,8 @@ final class MathSession {
     var hud = MathGame.HUD()
     var game: MathGame
     var paused = false
+    var impacts = 0
+    var landings = 0
     var bubble: String?
     var banner: String?
     var question: MathQuestion?
@@ -100,6 +102,11 @@ final class MathSession {
         let store = MathStore.shared
         var setup = MathGame.Setup(look: store.look, teacher: MathCast.teacher)
         setup.teacherHeight = MathCast.teacherHeight
+        #if os(iOS)
+        setup.reduceMotion = UIAccessibility.isReduceMotionEnabled
+        #else
+        setup.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #endif
         MathZone.you = setup.look
         return MathGame(setup: setup, audio: MathAudio.shared)
     }
@@ -116,6 +123,11 @@ final class MathSession {
             case .close: self.say(MathTeacherLines.line(.close, teacher: teacher))
             case .zone(let index): if let door = MathTeacherLines.door(MathZone.all[index].key) { self.say(door) }
             case .freed: break
+            case .impact:
+                self.impacts += 1
+                self.bubble = nil
+                self.banner = nil
+            case .landed: self.landings += 1
             }
         }
     }
@@ -303,6 +315,8 @@ struct MathPlayView: View {
                 })
                     .ignoresSafeArea()
                     .gesture(swipes(session))
+                    .sensoryFeedback(.impact(weight: .heavy), trigger: session.impacts)
+                    .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.68), trigger: session.landings)
                 overlay(session)
             } else {
                 Color.black.ignoresSafeArea()
@@ -533,6 +547,7 @@ struct MathSceneView: PlatformViewRepresentable {
     }
 
     private func attach(_ view: SCNView) {
+        game.prepare(in: view)
         view.scene = game.scene
         view.pointOfView = game.cameraNode
         view.delegate = game
@@ -669,57 +684,64 @@ struct MathHUDView: View {
     var body: some View {
         let hud = session.hud
         ZStack {
-            VStack(spacing: 8) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        // The score: stars, the only one (Andrew, 2026-11-26).
-                        HStack(spacing: 6) {
-                            Image(systemName: "star.fill").foregroundStyle(.yellow)
-                            Text(hud.stars.formatted()).foregroundStyle(.white).contentTransition(.numericText())
-                        }
-                        .font(.system(size: 34, weight: .black, design: .rounded).monospacedDigit())
-                        .shadow(color: .black.opacity(0.55), radius: 0, x: 0, y: 2)
-                        .accessibilityElement(children: .combine)
+            // Keep the full width of the lane decisions clear. A dark falloff
+            // behind the type keeps it legible across the courtyard and gym.
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.black.opacity(0.78), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 174)
+                Spacer()
+                if session.bubble != nil {
+                    LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 156)
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            VStack(spacing: 10) {
+                HStack(spacing: 9) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(Color(red: 1, green: 0.81, blue: 0.39))
+                        .accessibilityHidden(true)
+                    Text(hud.stars.formatted())
+                        .font(.system(size: 28, weight: .bold).monospacedDigit())
+                        .contentTransition(.numericText())
                         .accessibilityLabel("\(hud.stars) stars")
+                    let times = min(MathPay.streakCap, 1 + 0.25 * Double(hud.level))
+                    Text("×\(times.formatted(.number.precision(.fractionLength(0...2))))")
+                        .font(.system(.footnote, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(Color(red: 1, green: 0.85, blue: 0.57))
+                    Spacer()
+                    Text("WAVE \(hud.level + 1)")
+                        .font(.system(.caption, design: .monospaced).weight(.bold))
+                        .tracking(1.4)
+                    Button { session.pause(true) } label: {
+                        Image(systemName: "pause.fill").font(.body.bold())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Pause")
+                }
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.7), radius: 3, y: 1)
+                danger(hud.danger)
+                HStack {
+                    ForEach(hud.powers, id: \.kind) { power in
                         HStack(spacing: 6) {
-                            // What the next right answer's stars are multiplied by: a quarter more for each in a row.
-                            let times = min(MathPay.streakCap, 1 + 0.25 * Double(hud.level))
-                            Text("×\(times.formatted(.number.precision(.fractionLength(0...2))))")
-                                .font(.system(.subheadline, design: .rounded).weight(.black))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 8).padding(.vertical, 2)
-                                .background(times > 1 ? Color.purple : Color.black.opacity(0.35), in: .capsule)
-                            Text("Wave \(hud.level + 1)")
-                                .font(.system(.caption, design: .rounded).weight(.bold))
-                                .foregroundStyle(.white.opacity(0.9))
-                                .shadow(color: .black.opacity(0.5), radius: 1, y: 1)
+                            Text(power.kind.symbol).font(.subheadline.weight(.heavy))
+                            Capsule().fill(.white.opacity(0.3)).frame(width: 44, height: 5)
+                                .overlay(alignment: .leading) {
+                                    Capsule().fill(Color(MathLookKit.color(power.kind.color)))
+                                        .frame(width: 44 * CGFloat(power.left), height: 5)
+                                }
                         }
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(.black.opacity(0.5), in: .capsule)
+                        .foregroundStyle(.white)
                     }
                     Spacer()
-                    VStack(alignment: .trailing, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Button { session.pause(true) } label: {
-                                Image(systemName: "pause.fill").font(.headline).foregroundStyle(.white)
-                                    .frame(width: 40, height: 40)
-                                    .background(.black.opacity(0.35), in: .circle)
-                            }
-                            .accessibilityLabel("Pause")
-                        }
-                        ForEach(hud.powers, id: \.kind) { power in
-                            HStack(spacing: 6) {
-                                Text(power.kind.symbol).font(.subheadline.weight(.heavy))
-                                Capsule().fill(.white.opacity(0.3)).frame(width: 64, height: 7)
-                                    .overlay(alignment: .leading) {
-                                        Capsule().fill(Color(MathLookKit.color(power.kind.color))).frame(width: 64 * CGFloat(power.left), height: 7)
-                                    }
-                            }
-                            .padding(.horizontal, 9).padding(.vertical, 5)
-                            .background(.black.opacity(0.35), in: .capsule)
-                            .foregroundStyle(.white)
-                        }
-                    }
                 }
-                danger(hud.danger)
                 if let banner = session.banner {
                     Text(banner.uppercased())
                         .font(.system(.title2, design: .rounded).weight(.black))
@@ -731,20 +753,14 @@ struct MathHUDView: View {
                 }
                 Spacer()
                 if let bubble = session.bubble {
-                    HStack {
-                        Text(bubble)
-                            .font(.system(.subheadline, design: .serif).italic())
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(.white.opacity(0.94), in: .rect(cornerRadius: 16))
-                            .overlay(alignment: .bottomLeading) {
-                                Image(systemName: "arrowtriangle.down.fill").font(.caption).foregroundStyle(.white.opacity(0.94)).offset(x: 22, y: 9)
-                            }
-                            .frame(maxWidth: 270, alignment: .leading)
-                        Spacer()
-                    }
-                    .padding(.bottom, 118)
-                    .transition(.scale(scale: 0.7, anchor: .bottomLeading).combined(with: .opacity))
+                    Text(bubble)
+                        .font(.system(.callout, design: .serif).italic().weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white)
+                        .shadow(color: .black, radius: 3, y: 1)
+                        .frame(maxWidth: 340)
+                        .padding(.bottom, 25)
+                        .transition(.opacity)
                 }
             }
             .padding(.horizontal, 14)
@@ -778,16 +794,22 @@ struct MathHUDView: View {
     private func danger(_ value: Float) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.black.opacity(0.3))
+                Capsule().fill(.white.opacity(0.27))
+                let sun = Color(red: 1, green: 0.83, blue: 0.52)
+                let alert = Color(red: 1, green: 0.24, blue: 0.11)
                 Capsule()
-                    .fill(LinearGradient(colors: [.green, .yellow, .red], startPoint: .leading, endPoint: .trailing))
-                    .mask(alignment: .leading) { Rectangle().frame(width: max(6, geo.size.width * CGFloat(value))) }
-                Text("🧑‍🏫").font(.caption)
-                    .offset(x: max(0, geo.size.width * CGFloat(value) - 16))
+                    .fill(LinearGradient(colors: [sun, .orange, alert], startPoint: .leading, endPoint: .trailing))
+                    .mask(alignment: .leading) { Rectangle().frame(width: geo.size.width * CGFloat(value)) }
+                Circle().fill(value < 0.7 ? sun : alert)
+                    .frame(width: 8, height: 8)
+                    .shadow(color: value < 0.7 ? sun : alert, radius: 4)
+                    .offset(x: (geo.size.width - 8) * CGFloat(value))
             }
+            .frame(height: 3)
         }
-        .frame(height: 9)
-        .padding(.top, 2)
+        .frame(height: 3)
+        .padding(.horizontal, 2)
+        .shadow(color: .black.opacity(0.7), radius: 3, y: 1)
         .accessibilityLabel("Teacher")
         .accessibilityValue("\(Int(value * 100)) percent")
     }
