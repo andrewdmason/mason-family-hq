@@ -129,6 +129,9 @@ struct SectionResult: Codable, Hashable {
     /// Gone over with a parent. Only the website says.
     var reviewed: [Int] = []
 
+    /// How many misses they haven't tried again: it counts for its day once there are none (missesLeft in sections.ts).
+    var missesLeft: Int { max(0, total - correct - retried.count { $0 >= 0 }) }
+
     /// The questions not got right, in order.
     func misses(in section: PracticeSection) -> [Int] {
         section.questions.indices.filter { !picked.indices.contains($0) || picked[$0] != section.questions[$0].answer }
@@ -333,6 +336,12 @@ final class SectionStore {
 
     /// Those finished on a day (the family's, "2026-12-24").
     func done(on day: String) -> [SectionResult] { results.filter { MathStore.day($0.at) == day } }
+
+    /// The one that stands for a day: the last with its misses gone over, or else the last.
+    func taken(on day: String) -> SectionResult? {
+        let all = done(on: day)
+        return all.first { $0.missesLeft == 0 } ?? all.first
+    }
 
     /// Passages kept back for the reading sections to come, or used by one: Reading's own practice leaves them alone.
     var passages: Set<String> {

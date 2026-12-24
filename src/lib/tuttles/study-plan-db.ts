@@ -3,7 +3,7 @@ import "server-only";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { parseKnown } from "@/lib/tuttles/formulas";
 import { dayIn } from "@/lib/tuttles/math";
-import { SECTION_FORMAT } from "@/lib/tuttles/sections";
+import { SECTION_FORMAT, missesLeft } from "@/lib/tuttles/sections";
 import { loadBank, loadPlan, sectionOf } from "@/lib/tuttles/sections-db";
 import { parseFacts } from "@/lib/tuttles/times";
 import { DAYS_BACK, checkKey, studyDays, type SectionsDone, type StudyDay, type StudyLevel } from "@/lib/tuttles/study-plan";
@@ -42,10 +42,16 @@ async function loadSections(admin: ReturnType<typeof createAdminClient>, userId:
     const section = id ? sectionOf(bank, id) : null;
     return section ? { kind, questions: section.questions.length, minutes: section.minutes } : { kind, ...SECTION_FORMAT[level][kind] };
   });
+  // The oldest first, so a day with two has the later one, unless only the earlier has been gone over.
+  const taken: SectionsDone["taken"] = new Map();
+  for (const r of results) {
+    const day = dayOf(r.at), left = missesLeft(r);
+    if (left > 0 && taken.get(day)?.left === 0) continue;
+    taken.set(day, { kind: r.kind, correct: r.correct, total: r.total, left });
+  }
   return {
     today,
-    // (The oldest first, so a day with two has the later one.)
-    taken: new Map(results.map((r) => [dayOf(r.at), { kind: r.kind, correct: r.correct, total: r.total }])),
+    taken,
     // Nothing to take, though there's more in the order.
     next: plan.length > 0 && !plan.some((s) => s.section) ? null : next,
   };

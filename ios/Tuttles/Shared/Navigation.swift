@@ -99,6 +99,8 @@ enum Route: Hashable {
     case sections
     case sectionReview
     case sectionResult(kid: String, section: String)
+    /// Every question a kid has missed on them that a parent hasn't gone over with them yet, from the parents' dashboard.
+    case reviewQueue(kid: String)
     /// ISEE math practice as an endless runner (Shared/Math), for a kid.
     /// iPhone only.
     case math

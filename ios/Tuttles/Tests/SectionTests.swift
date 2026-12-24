@@ -97,6 +97,44 @@ final class SectionTests: XCTestCase {
         XCTAssertEqual(store.result(section.id)?.retried[misses[1]], 0)
     }
 
+    /// Andrew, 2026-12-24: the review is the most important part, so the day's section isn't done without it.
+    func testASectionCountsOnceItsMissesAreGoneOver() {
+        let store = SectionStore()
+        store.open(DemoSections.payload(.lower))
+        let section = store.next!, today = MathStore.day()
+        store.record(DemoSections.result(section, daysAgo: 0, tried: false))
+        let misses = store.taken(on: today)!.misses(in: section)
+        let item = StudyItem(id: "section", kind: "section", title: "", detail: "", unit: "count", goal: 1, amount: 0, met: false, byHand: false)
+        var seen = item.taken(store.taken(on: today)!)
+        XCTAssertEqual([seen.met, seen.amount == 0], [false, true])
+        XCTAssertEqual(seen.score?.total, section.questions.count)
+        for (done, miss) in misses.enumerated() {
+            XCTAssertEqual(store.taken(on: today)?.missesLeft, misses.count - done)
+            XCTAssertEqual(store.taken(on: today)?.missesLeft, store.taken(on: today)?.toTryAgain(in: section).count)
+            store.retry(section.id, question: miss, choice: 0)
+        }
+        seen = item.taken(store.taken(on: today)!)
+        XCTAssertEqual([seen.met, seen.amount == 1], [true, true])
+        // Another taken after it and not gone over doesn't undo the day.
+        store.record(DemoSections.result(store.next!, daysAgo: 0, tried: false))
+        XCTAssertEqual(store.taken(on: today)?.section, section.id)
+    }
+
+    /// Every section's misses in one queue, the oldest first, each out of it once it's been gone over.
+    func testTheReviewQueueGathersEverySectionsMisses() {
+        let old = DemoSections.section(.math, .lower), new = DemoSections.section(.verbal, .lower)
+        var first = DemoSections.result(old, daysAgo: 2)
+        let second = DemoSections.result(new, daysAgo: 1)
+        func queue() -> [ReviewQuestion] {
+            ParentSectionsPayload.Kid(id: "k", name: "K", level: .lower, plan: [], results: [second, first], sections: [new, old]).queue
+        }
+        let misses = first.misses(in: old)
+        XCTAssertEqual(queue(), misses.map { .init(section: old.id, index: $0) } + second.misses(in: new).map { .init(section: new.id, index: $0) })
+        first.reviewed = [misses[0]]
+        XCTAssertEqual(queue().first, .init(section: old.id, index: misses[1]))
+        XCTAssertFalse(queue().contains(.init(section: old.id, index: misses[0])))
+    }
+
     func testTheWebsitesAnswerIsRead() throws {
         let json = """
         {"level":"lower","plan":[{"kind":"verbal","section":null},{"kind":"math","section":"m1"}],

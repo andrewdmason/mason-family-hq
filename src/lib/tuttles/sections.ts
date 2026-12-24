@@ -206,6 +206,14 @@ export type SectionResult = {
   reviewed: number[];
 };
 
+/** The misses the kid hasn't tried again yet: a section counts for its day once there are none (Andrew, 2026-12-24). */
+export const missesLeft = (r: Pick<SectionResult, "total" | "correct" | "retried">) =>
+  Math.max(0, r.total - r.correct - r.retried.filter((n) => n >= 0).length);
+
+/** The questions in a kid's review queue: every miss, of every section, that a parent hasn't gone over with them. */
+export const toReview = (results: Pick<SectionResult, "total" | "correct" | "reviewed">[]) =>
+  results.reduce((n, r) => n + Math.max(0, r.total - r.correct - r.reviewed.length), 0);
+
 export type PlanSlot = {
   kind: SectionKind;
   /** The section to be taken, or null while there are no questions for it yet. */

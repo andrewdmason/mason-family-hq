@@ -26,6 +26,8 @@ struct SectionsHomeView: View {
             } else if let opened, let section = sections.section(opened), let result = sections.result(opened) {
                 SectionOutcomeView(section: section, result: result, retry: { question, choice in
                     sections.retry(opened, question: question, choice: choice)
+                    // The last of them finishes the day's section, so the website hears now.
+                    if sections.result(opened)?.missesLeft == 0 { Task { await sections.sync(store, level: asked) } }
                 }, close: {
                     self.opened = nil
                     Task {
@@ -76,6 +78,7 @@ struct SectionsHomeView: View {
         let done = sections.done(on: today)
         let unfinished = sections.unfinished
         let next = unfinished?.section ?? sections.next
+        let last = sections.taken(on: today)
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 #if os(macOS)
@@ -91,7 +94,7 @@ struct SectionsHomeView: View {
                     .frame(maxWidth: 320)
                     .onChange(of: level) { Task { await sections.sync(store, level: level) } }
                 }
-                todayCard(done: done, next: next, unfinished: unfinished)
+                todayCard(last: last, next: next, unfinished: unfinished)
                 coming(doneToday: !done.isEmpty, next: next)
                 taken
             }
@@ -103,24 +106,24 @@ struct SectionsHomeView: View {
         .scrollContentBackground(.hidden)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             // Once the day's is done another is only there if they want it, up in the card.
-            if let next, done.isEmpty || unfinished != nil {
+            if let last, unfinished == nil, last.missesLeft > 0, sections.section(last.section) != nil {
+                PracticeButton("Go over \(last.missesLeft) \(last.missesLeft == 1 ? "miss" : "misses")") { opened = last.section }
+            } else if let next, done.isEmpty || unfinished != nil {
                 PracticeButton(unfinished != nil ? "Keep going" : "Start the clock") { attempt = unfinished ?? SectionAttempt(next) }
             }
         }
     }
 
-    private func todayCard(done: [SectionResult], next: PracticeSection?, unfinished: SectionAttempt?) -> some View {
+    private func todayCard(last: SectionResult?, next: PracticeSection?, unfinished: SectionAttempt?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let last = done.first, unfinished == nil {
+            if let last, unfinished == nil, last.missesLeft > 0 {
+                Text("Today's section").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Label(last.kind.name, systemImage: last.kind.icon).font(.title2.weight(.bold))
+                Text("\(last.correct) of \(last.total) right. Go over the misses to finish it.")
+            } else if let last, unfinished == nil {
                 Label("Today's section is done", systemImage: "checkmark.circle.fill").font(.title3.weight(.bold)).foregroundStyle(VocabLook.rightText)
                 Text("\(last.kind.name): \(last.correct) of \(last.total) right.").foregroundStyle(.secondary)
-                HStack(spacing: 10) {
-                    if let section = sections.section(last.section), case let left = last.toTryAgain(in: section).count, left > 0 {
-                        Button("Go over \(left) \(left == 1 ? "miss" : "misses")") { opened = last.section }
-                    }
-                    if let next { Button("Take another") { attempt = SectionAttempt(next) } }
-                }
-                .buttonStyle(.glass)
+                if let next { Button("Take another") { attempt = SectionAttempt(next) }.buttonStyle(.glass) }
             } else if let next {
                 Text(unfinished == nil ? "Today's section" : "Part way through").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 Label(next.kind.name, systemImage: next.kind.icon).font(.title2.weight(.bold))

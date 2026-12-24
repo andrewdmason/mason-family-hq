@@ -55,6 +55,8 @@ export type StudyItem = {
   met: boolean;
   /** Done somewhere the app can't see, so the kid checks it off. */
   byHand: boolean;
+  /** How the day's practice section went, once it's been taken. */
+  score?: { correct: number; total: number };
 };
 
 export type StudyDay = { day: string; off: boolean; items: StudyItem[] };
@@ -72,14 +74,14 @@ export type StudyDone = {
 };
 
 /**
- * Practice test sections: the last one finished each day, and those still to
- * come, the next one first (sectionPlan in sections.ts, the same order
+ * Practice test sections: the one taken each day, with how many of its misses
+ * the kid still has to go over (`left`, missesLeft in sections.ts), and those still to come, the next one first (sectionPlan in sections.ts, the same order
  * Practice Tests goes by). `next` is null where the app has none at all: then
  * the day's is done on Test Innovators and checked off by hand.
  */
 export type SectionsDone = {
   today: string;
-  taken: Map<string, { kind: SectionKind; correct: number; total: number }>;
+  taken: Map<string, { kind: SectionKind; correct: number; total: number; left: number }>;
   next: { kind: SectionKind; questions: number; minutes: number }[] | null;
 };
 
@@ -159,8 +161,9 @@ function timesItem(level: StudyLevel, day: string, { facts, days }: StudyDone["t
 const sectionTitle = (kind: SectionKind) => `Practice test: ${SECTION_NAMES[kind]}`;
 
 /**
- * The day's practice section: taken in the app, which counts it by itself. A
- * day it was done says which and how it went; today and the days ahead go down
+ * The day's practice section: taken in the app, which counts it by itself once
+ * its misses have been gone over too, whichever day that is. A day it was
+ * taken says which and how it went; today and the days ahead go down
  * the order, a day off moving the rest along. Null once every section is done.
  */
 function sectionItem(level: StudyLevel, day: string, done: StudyDone, off: typeof DAYS_OFF): StudyItem | null {
@@ -169,7 +172,10 @@ function sectionItem(level: StudyLevel, day: string, done: StudyDone, off: typeo
     id: "section", kind: "section", title, detail, unit: "count", goal: 1, amount: met ? 1 : 0, met, byHand,
   });
   const did = taken.get(day);
-  if (did) return item(sectionTitle(did.kind), `${did.correct} of ${did.total} right.`, true);
+  if (did) {
+    const detail = did.left > 0 ? `${did.left} ${did.left === 1 ? "miss" : "misses"} to go over` : `${did.correct} of ${did.total} right.`;
+    return { ...item(sectionTitle(did.kind), detail, did.left === 0), score: { correct: did.correct, total: did.total } };
+  }
   const checked = done.checks.has(checkKey(day, "section"));
   if (checked || next === null) {
     const which = sectionFor(level, day, off);

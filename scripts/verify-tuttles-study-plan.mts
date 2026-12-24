@@ -84,9 +84,13 @@ let items = withSections({});
 assert.deepEqual([items[DAYS_BACK]?.byHand, items[DAYS_BACK]?.met, items[DAYS_BACK]?.detail], [false, false, "20 minutes"]);
 assert.deepEqual([0, 1, 2, 3].map((i) => title(i, items)), ["Practice test: Reading Comprehension", "Practice test: Mathematics Achievement", "Practice test: Verbal Reasoning", undefined], "none asked once they run out");
 assert.deepEqual([title(-1, items), items[DAYS_BACK - 1]?.met], ["Practice test", false], "a day missed");
-items = withSections({ taken: new Map([[day(3), { kind: "quantitative", correct: 30, total: 38 }], [day(2), { kind: "verbal", correct: 20, total: 34 }]]) });
+items = withSections({ taken: new Map([[day(3), { kind: "quantitative", correct: 30, total: 38, left: 0 }], [day(2), { kind: "verbal", correct: 20, total: 34, left: 0 }]]) });
 assert.deepEqual([title(0, items), items[DAYS_BACK]?.detail, items[DAYS_BACK]?.met], ["Practice test: Quantitative Reasoning", "30 of 38 right.", true]);
 assert.deepEqual([title(-1, items), title(1, items)], ["Practice test: Verbal Reasoning", "Practice test: Reading Comprehension"], "today's done, so tomorrow is the next one");
+// Taken, but it doesn't count until its misses have been gone over. How it went is there either way, and it isn't asked for again.
+items = withSections({ taken: new Map([[day(3), { kind: "quantitative", correct: 30, total: 38, left: 1 }]]) });
+assert.deepEqual([title(0, items), items[DAYS_BACK]?.detail, items[DAYS_BACK]?.met, items[DAYS_BACK]?.amount], ["Practice test: Quantitative Reasoning", "1 miss to go over", false, 0]);
+assert.deepEqual([items[DAYS_BACK]?.score, title(1, items)], [{ correct: 30, total: 38 }, "Practice test: Reading Comprehension"]);
 items = withSections({}, { both: [day(4)], lower: [], middle: [] });
 assert.deepEqual([title(1, items), title(2, items)], [undefined, "Practice test: Mathematics Achievement"], "a day off moves the rest along");
 

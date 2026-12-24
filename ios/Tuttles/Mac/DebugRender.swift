@@ -153,6 +153,7 @@ enum DebugRender {
             ("parent-score", AnyView(NavigationStack { ParentSectionView(kid: kid.id, id: kid.results[0].section) })),
             ("parent-question", AnyView(NavigationStack { ParentSectionView(kid: kid.id, id: kid.results[0].section, open: miss) })),
         ]
+        screens.append(("parent-queue", AnyView(NavigationStack { ReviewQueueView(kid: kid.id) })))
         if let picture = DemoSections.section(.math, .middle).questions[0].image.flatMap({ Data(base64Encoded: $0) }).flatMap(NSImage.init(data:)) {
             screens.append(("picture", AnyView(SectionPictureViewer(image: picture, close: {}))))
         }
