@@ -432,6 +432,16 @@ heart, a few minutes a day until they do. On the iPhone and the Mac.
   (`tuttles_formula_days`), a row for each device, which the Parent Dashboard
   adds up. How well each formula is known goes along with it
   (`tuttles_formula_known`), so their phone and the Mac agree. No coins.
+- **Beat Einstein** (`EinsteinGame.swift` the rules, `EinsteinView.swift` the
+  screen) is the game: a problem comes down towards Einstein; they pick which
+  formula it needs, then build it from loose pieces, before it reaches him. He
+  solves whatever does, and three ends it. A wrong pick or build drops the
+  problem closer. Every five beaten is a level, and faster. The ones they know
+  least come up more, but nothing in it counts toward the day or mastery, and
+  it pays no coins. The best score is kept on the device. `FormulaBuilds.swift`
+  has the pieces; formulas that aren't really made of pieces (median, metric
+  units) are only in the quiz. `--formulas-einstein` opens on it, and
+  `--einstein-auto` has it play itself.
 - `--demo --formulas` opens on it (`--formulas-lower` for the Lower Level's),
   `--formulas-start` straight into a quiz (with `--formulas-new`, before
   any have been met, or `--formulas-mastered`, once they all are), and `--formulas-sheet` on the sheet.

@@ -31,6 +31,8 @@ final class FormulasStore: DailyPractice {
         /// Days not sent since they last changed.
         var unsent: Set<String> = []
         var level: VocabLevel?
+        /// The most points against Einstein, on this device. Nil before the first game.
+        var einsteinBest: Int?
     }
 
     private var saved = Saved()
@@ -101,6 +103,17 @@ final class FormulasStore: DailyPractice {
     }
 
     func day(_ day: String) -> FormulaDay { saved.days[day] ?? FormulaDay() }
+
+    // MARK: Beat Einstein
+
+    var einsteinBest: Int { saved.einsteinBest ?? 0 }
+
+    /// A game over. The game doesn't change how well a formula is known, or the day's count.
+    func finishEinstein(points: Int) {
+        guard points > einsteinBest else { return }
+        saved.einsteinBest = points
+        save()
+    }
 
     private func change(_ day: String, _ edit: (inout FormulaDay) -> Void) {
         edit(&saved.days[day, default: FormulaDay()])

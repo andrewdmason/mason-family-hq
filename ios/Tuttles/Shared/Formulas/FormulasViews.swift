@@ -4,7 +4,7 @@ import SwiftUI
 // sheet, and how many are mastered; the quiz, with every miss explained and put
 // right before moving on, and asked again at the end; and the sheet, every formula for their level, to look
 // anything up. Plain on purpose (Andrew: "it doesn't need to be super fancy
-// or gamified").
+// or gamified"); the game he asked for later, Beat Einstein, is beside it (EinsteinView.swift).
 
 /// Formulas, from the menu.
 struct FormulasHomeView: View {
@@ -12,6 +12,7 @@ struct FormulasHomeView: View {
     @State private var level: VocabLevel?
     @State private var quiz: Quiz?
     @State private var showingSheet = false
+    @State private var playing = false
     private let formulas = FormulasStore.shared
 
     private struct Quiz: Identifiable {
@@ -35,6 +36,9 @@ struct FormulasHomeView: View {
             if let quiz, let level {
                 FormulaQuizView(level: level, questions: quiz.questions) { self.quiz = nil }
             }
+        }
+        .cover(isPresented: $playing, onDismiss: send) {
+            if let level { EinsteinView(level: level) { playing = false } }
         }
         .cover(isPresented: $showingSheet, onDismiss: send) {
             if let level { FormulaSheetView(level: level) { showingSheet = false } }
@@ -67,7 +71,8 @@ struct FormulasHomeView: View {
         let level: VocabLevel = level == .adult ? .lower : level
         self.level = level
         formulas.use(level)
-        // For trying it out: straight into a quiz, or the sheet.
+        // For trying it out: straight into a quiz, the game or the sheet.
+        if CommandLine.arguments.contains("--formulas-einstein") { playing = true }
         if CommandLine.arguments.contains("--formulas-start") { start(level) }
         if CommandLine.arguments.contains("--formulas-sheet") { showingSheet = true }
     }
@@ -79,6 +84,21 @@ struct FormulasHomeView: View {
     }
 
     private func send() { Task { await formulas.upload(store, level: level) } }
+
+    private func row(_ title: String, open: @escaping () -> Void, @ViewBuilder icon: () -> some View) -> some View {
+        Button(action: open) {
+            HStack(spacing: 14) {
+                icon()
+                Text(title).font(.headline)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(18)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .vocabGlass(radius: 22)
+    }
 
     private func page(_ level: VocabLevel) -> some View {
         let today = formulas.today(level)
@@ -94,18 +114,10 @@ struct FormulasHomeView: View {
                 }
                 if today.total > 0 { FormulaTodayCard(today: today) }
                 FormulaMasteryCard(level: level, known: formulas.known)
-                Button { showingSheet = true } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: "list.bullet.rectangle").font(.title2).foregroundStyle(TuttlesLook.accent)
-                        Text("Formula sheet").font(.headline)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                    .padding(18)
-                    .contentShape(.rect)
+                row("Beat Einstein") { playing = true } icon: { EinsteinFace(mood: .thinking).frame(width: 40, height: 44) }
+                row("Formula sheet") { showingSheet = true } icon: {
+                    Image(systemName: "list.bullet.rectangle").font(.title2).foregroundStyle(TuttlesLook.accent).frame(width: 40)
                 }
-                .buttonStyle(.plain)
-                .vocabGlass(radius: 22)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -397,7 +409,7 @@ struct FormulaSheetView: View {
     }
 }
 
-private struct FormulaRow: View {
+struct FormulaRow: View {
     let formula: Formula
 
     var body: some View {
