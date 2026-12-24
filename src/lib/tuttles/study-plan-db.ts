@@ -3,7 +3,7 @@ import "server-only";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { parseKnown } from "@/lib/tuttles/formulas";
 import { dayIn } from "@/lib/tuttles/math";
-import { SECTION_FORMAT, missesLeft } from "@/lib/tuttles/sections";
+import { SECTION_FORMAT, missesLeft, rushed } from "@/lib/tuttles/sections";
 import { loadBank, loadPlan, sectionOf } from "@/lib/tuttles/sections-db";
 import { parseFacts } from "@/lib/tuttles/times";
 import { DAYS_BACK, checkKey, studyDays, type SectionsDone, type StudyDay, type StudyLevel } from "@/lib/tuttles/study-plan";
@@ -47,7 +47,8 @@ async function loadSections(admin: ReturnType<typeof createAdminClient>, userId:
   for (const r of results) {
     const day = dayOf(r.at), left = missesLeft(r);
     if (left > 0 && taken.get(day)?.left === 0) continue;
-    taken.set(day, { kind: r.kind, correct: r.correct, total: r.total, left });
+    const section = sectionOf(bank, r.section);
+    taken.set(day, { kind: r.kind, correct: r.correct, total: r.total, left, rushed: section ? rushed(r, section).length : 0 });
   }
   return {
     today,

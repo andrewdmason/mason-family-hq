@@ -5,7 +5,7 @@ import { findItem, partsFor, titleOf, wordsFor } from "@/lib/words/content";
 import { wordsToday } from "@/lib/words/day";
 import { estimateKnown, type Known, type KnownAnswer } from "@/lib/words/known";
 import { buildOverview, unsortedWords, type Overview } from "@/lib/words/overview";
-import { ANSWER_MIN_MS, applyAnswer, dayGoal, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, SESSION_QUESTIONS, sessionLimitMs, testDateFor, totalsByDay, troubleScore, type DayGoal } from "@/lib/words/schedule";
+import { answerCounts, applyAnswer, dayGoal, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, SESSION_QUESTIONS, sessionLimitMs, testDateFor, totalsByDay, troubleScore, type DayGoal } from "@/lib/words/schedule";
 import {
   statusOf,
   type ClientQuestion,
@@ -56,7 +56,7 @@ export type SessionRow = {
   wrong: number;
   dontknow: number;
   elapsed_ms: number;
-  /** Answers that count toward the day (ANSWER_MIN_MS); null from before they were told apart, when they all do. */
+  /** Answers that count toward the day (answerCounts); null from before they were told apart, when they all do. */
   counted?: number | null;
   limit_ms: number;
   no_dont_know: boolean;
@@ -422,7 +422,7 @@ export async function answerQuestion(
 
   const mastered = nowMastered(before, after);
 
-  session.counted = (session.counted ?? session.answered) + (spent >= ANSWER_MIN_MS ? 1 : 0);
+  session.counted = (session.counted ?? session.answered) + (answerCounts({ result, ms: spent }) ? 1 : 0);
   session.answered = position;
   session.correct += result === "correct" ? 1 : 0;
   session.wrong += result === "wrong" ? 1 : 0;

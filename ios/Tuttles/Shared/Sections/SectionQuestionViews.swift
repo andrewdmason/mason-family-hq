@@ -386,6 +386,8 @@ struct SectionScore: View {
                 Text(time)
                 let blank = result.picked.count { $0 < 0 }
                 if blank > 0 { Text("\(blank) left blank.") }
+                let rushed = result.rushed(in: section).count
+                if rushed > 0 { Text("\(rushed) rushed.") }
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)

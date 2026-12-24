@@ -38,7 +38,7 @@ export type OverviewSession = {
   day: string;
   total: number;
   answered: number;
-  /** Answers that count toward the day (ANSWER_MIN_MS); null from before they were told apart. */
+  /** Answers that count toward the day (answerCounts); null from before they were told apart. */
   counted?: number | null;
   correct: number;
   elapsed_ms: number;

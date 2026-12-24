@@ -167,7 +167,8 @@ are in `src/lib/tuttles/prompt.ts`.
 - **Vocab** (in the menu beside Classes and Study) is the website's ISEE
   Verbal Reasoning practice (`src/lib/words`, /words), native: a day is
   fifty questions (a ring on the home card), over as many 12-question
-  sessions as that takes, each with reviews and new words mixed.
+  sessions as that takes, each with reviews and new words mixed. A miss in
+  under three seconds doesn't count toward them (`answerCounts`).
   The words, the schedule and the grading stay on the website; the phone goes
   through `/tuttles/api/vocab` (`src/lib/tuttles/vocab.ts`) and never holds a
   question's answer before it's given. It follows the account picker: a kid,
@@ -334,7 +335,13 @@ at the top counting up from nothing.
 - The clock stops when the app's left, and a section can be picked up where it
   was (`SectionAttempt.Saved`). When time's up it can be marked, or finished
   for practice: the score then says how many were right in the time.
-- Afterwards each miss is tried again with no clock before it's explained.
+- Racing through doesn't finish it (`SectionRush`): with time left, three or
+  more questions too quick to have been worked out, and mostly wrong, have to be
+  gone back to first. Whatever's still rushed at the end is on the parents'
+  score line (`rushed` in `src/lib/tuttles/sections.ts`, the same rule).
+- Afterwards each miss is tried again with no clock before it's explained. A
+  pick too quick to have been read isn't taken, and after a second miss Next
+  waits about as long as the explanation takes to read.
 - A parent's Practice Tests (`SectionParentViews.swift`) goes through the same
   misses with the kid: how each was missed, something to ask, the answer only
   when it's asked for, and a tick once they've gone over it.
@@ -402,7 +409,8 @@ heart, a few minutes a day until they do. On the iPhone and the Mac.
   prep lists disagree about them.
 - A formula is mastered once it's right on the first try on three different
   days, with longer between them each time; a miss starts the count over
-  (`FormulaMastery.swift`). Each day asks for the ones that are up again and
+  (`FormulaMastery.swift`) and is asked again that day, until it's been given a
+  real try rather than tapped through. Each day asks for the ones that are up again and
   some not met yet, 15 at most. A mastered one is never asked for again, so
   the days get shorter and once they're all mastered Formulas isn't on Today
   at all; practice is still there for whoever wants it, and a miss there puts

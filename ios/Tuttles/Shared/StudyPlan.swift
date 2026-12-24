@@ -26,6 +26,8 @@ struct StudyItem: Codable, Hashable, Identifiable {
     struct Score: Codable, Hashable {
         let correct: Int
         let total: Int
+        /// How many were raced through, if any (rushed in sections.ts).
+        var rushed: Int? = nil
     }
 
     /// The screen it's done on; nil when it isn't one of the app's.

@@ -88,9 +88,9 @@ final class FormulasStore: DailyPractice {
     // MARK: Answers
 
     /// A question got right in the end; `firstTry` is what counts.
-    func record(_ formula: String, firstTry: Bool, at now: Date = .now) {
+    func record(_ formula: String, firstTry: Bool, rushed: Bool = false, at now: Date = .now) {
         let day = MathStore.day(now)
-        saved.known[formula, default: FormulaKnown()].answered(firstTry: firstTry, on: day, at: now)
+        saved.known[formula, default: FormulaKnown()].answered(firstTry: firstTry, rushed: rushed, on: day, at: now)
         let isDone = saved.level.map { today($0, at: now).isDone } ?? false
         change(day) {
             $0.answered += 1

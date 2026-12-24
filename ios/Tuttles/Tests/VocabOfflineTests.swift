@@ -233,6 +233,18 @@ final class VocabLocalTests: XCTestCase {
         XCTAssertNotEqual(again.begin(now: noon).sessionId, state.sessionId)
     }
 
+    /// Tapping through on "Don't know" or a wrong one gets nowhere; a quick right one is a word they know.
+    func testAQuickMissDoesntCountTowardTheDay() throws {
+        let local = try XCTUnwrap(VocabLocal.start(in: folder, with: pack()))
+        var state = local.begin(now: noon)
+        for (position, ms) in [(1, 2_900), (2, 2_900), (3, 2_900), (4, 3_000)] {
+            let key = try XCTUnwrap(state.question?.key)
+            let choice = position == 1 ? nil : position == 3 ? key.correctIndex : (key.correctIndex + 1) % 4
+            state = try XCTUnwrap(local.answer(session: state.sessionId, position: position, choice: choice, ms: ms, now: noon))
+        }
+        XCTAssertEqual(local.home(now: noon).overview?.day?.answered, 2)
+    }
+
     /// Fifty questions are the day, whatever they took; ten minutes only was, up to the change.
     func testADayIsItsQuestions() throws {
         let rules = try Parity.load().rules

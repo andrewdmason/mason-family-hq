@@ -56,7 +56,7 @@ export type StudyItem = {
   /** Done somewhere the app can't see, so the kid checks it off. */
   byHand: boolean;
   /** How the day's practice section went, once it's been taken. */
-  score?: { correct: number; total: number };
+  score?: { correct: number; total: number; rushed?: number };
 };
 
 export type StudyDay = { day: string; off: boolean; items: StudyItem[] };
@@ -75,13 +75,14 @@ export type StudyDone = {
 
 /**
  * Practice test sections: the one taken each day, with how many of its misses
- * the kid still has to go over (`left`, missesLeft in sections.ts), and those still to come, the next one first (sectionPlan in sections.ts, the same order
+ * the kid still has to go over (`left`, missesLeft in sections.ts) and how many
+ * questions they raced through (`rushed`), and those still to come, the next one first (sectionPlan in sections.ts, the same order
  * Practice Tests goes by). `next` is null where the app has none at all: then
  * the day's is done on Test Innovators and checked off by hand.
  */
 export type SectionsDone = {
   today: string;
-  taken: Map<string, { kind: SectionKind; correct: number; total: number; left: number }>;
+  taken: Map<string, { kind: SectionKind; correct: number; total: number; left: number; rushed?: number }>;
   next: { kind: SectionKind; questions: number; minutes: number }[] | null;
 };
 
@@ -174,7 +175,7 @@ function sectionItem(level: StudyLevel, day: string, done: StudyDone, off: typeo
   const did = taken.get(day);
   if (did) {
     const detail = did.left > 0 ? `${did.left} ${did.left === 1 ? "miss" : "misses"} to go over` : `${did.correct} of ${did.total} right.`;
-    return { ...item(sectionTitle(did.kind), detail, did.left === 0), score: { correct: did.correct, total: did.total } };
+    return { ...item(sectionTitle(did.kind), detail, did.left === 0), score: { correct: did.correct, total: did.total, ...(did.rushed ? { rushed: did.rushed } : {}) } };
   }
   const checked = done.checks.has(checkKey(day, "section"));
   if (checked || next === null) {
