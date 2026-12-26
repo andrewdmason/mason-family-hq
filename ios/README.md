@@ -1366,9 +1366,9 @@ is whoever signs in.
 
 ## Journal (Mac)
 
-The family journal at a desk (scheme `JournalMac`, `Journal/Mac`), "Family
-Journal" on disk because Apple has a Journal of its own. Andrew asked for it to
-feel like Tumblr: the kinds of post side by side across the top of the feed,
+The journal at a desk (scheme `JournalMac`, `Journal/Mac`). It has the name of
+Apple's Journal, which lives in `/System/Applications`; ours has a brown
+notebook for an icon. Andrew asked for it to feel like Tumblr: the kinds of post side by side across the top of the feed,
 with a question as one of them and none of them the default.
 
 - **One window.** Journal and Family are the two feeds (⌘1, ⌘2). Text (⌘N) and

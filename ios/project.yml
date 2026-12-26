@@ -582,7 +582,7 @@ targets:
     info:
       path: Journal/Mac/Info.plist
       properties:
-        CFBundleDisplayName: Family Journal
+        CFBundleDisplayName: Journal
         CFBundleURLTypes:
           - CFBundleURLName: io.mason.journal
             CFBundleURLSchemes: [io.mason.journal]
@@ -592,9 +592,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.mason.journal
-        # Apple has a Journal of its own.
-        PRODUCT_NAME: Family Journal
-        PRODUCT_MODULE_NAME: FamilyJournal
+        # Apple's Journal has the same name and lives in /System/Applications,
+        # so the two sit side by side.
+        PRODUCT_NAME: Journal
+        PRODUCT_MODULE_NAME: JournalMac
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Signed as the Mac Calendar is; see CalendarMac.
         CODE_SIGN_STYLE: Manual
