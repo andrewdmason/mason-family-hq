@@ -102,7 +102,7 @@ enum JournalText {
         return url
     }
 
-    /// "Jenny and Oscar", "Jenny, Oscar, and Mae".
+    /// "Rosa and Theo", "Rosa, Theo, and Sam".
     static func names(_ names: [String]) -> String {
         names.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
     }
