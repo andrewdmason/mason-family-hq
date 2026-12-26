@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { withCaller } from "@/lib/supabase/caller";
 import { createClient } from "@/lib/supabase/server";
 import { anthropic, JOURNAL_MODEL } from "@/lib/journal/anthropic";
 import {
@@ -17,7 +17,7 @@ import type { JournalMessage } from "@/lib/types";
 
 export const runtime = "nodejs";
 
-export async function POST(req: NextRequest) {
+export const POST = withCaller(async (req) => {
   const body = (await req.json()) as { entryId: string; userMessage?: string };
   const { entryId, userMessage } = body;
   if (!entryId) {
@@ -142,4 +142,4 @@ export async function POST(req: NextRequest) {
       "X-Accel-Buffering": "no",
     },
   });
-}
+});

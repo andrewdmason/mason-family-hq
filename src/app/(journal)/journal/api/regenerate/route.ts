@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { withCaller } from "@/lib/supabase/caller";
 import { createClient } from "@/lib/supabase/server";
 import { anthropic, JOURNAL_MODEL } from "@/lib/journal/anthropic";
 import {
@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 
 // Regenerate the latest question: the user didn't connect with the question
 // the interviewer just asked and wants a different one in its place.
-export async function POST(req: NextRequest) {
+export const POST = withCaller(async (req) => {
   const body = (await req.json()) as { entryId?: string };
   const entryId = body.entryId;
   if (!entryId) {
@@ -169,4 +169,4 @@ export async function POST(req: NextRequest) {
       "X-Accel-Buffering": "no",
     },
   });
-}
+});

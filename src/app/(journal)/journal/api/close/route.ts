@@ -1,10 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { withCaller } from "@/lib/supabase/caller";
+import { NextResponse } from "next/server";
 import { runWrap } from "@/lib/journal/wrap";
 import { maybeAutoGenerateEntryPhoto } from "@/lib/journal/generated-photo";
 
 export const runtime = "nodejs";
 
-export async function POST(req: NextRequest) {
+export const POST = withCaller(async (req) => {
   const body = (await req.json()) as { entryId: string };
   const { entryId } = body;
   if (!entryId) {
@@ -25,4 +26,4 @@ export async function POST(req: NextRequest) {
     summary: result.summary,
     suggestionCreated: result.suggestionCreated,
   });
-}
+});

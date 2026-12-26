@@ -103,9 +103,13 @@ export function isValidTimeZone(tz: string | undefined | null): tz is string {
  * client sends explicitly with the request (see resolveTimezone) over this.
  */
 export async function getUserTimezone(): Promise<string> {
-  const { cookies } = await import("next/headers");
+  const { cookies, headers } = await import("next/headers");
   const jar = await cookies();
-  return jar.get("tz")?.value ?? "UTC";
+  const saved = jar.get("tz")?.value;
+  if (saved) return saved;
+  // The native apps have no cookies, so they say it with each request.
+  const sent = (await headers()).get("x-timezone");
+  return isValidTimeZone(sent) ? sent : "UTC";
 }
 
 /**

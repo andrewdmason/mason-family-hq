@@ -112,6 +112,12 @@ export async function updateSession(request: NextRequest) {
     !(
       request.nextUrl.pathname.startsWith("/calendar/api/") &&
       request.headers.get("authorization")?.startsWith("Bearer ")
+    ) &&
+    // And the Journal app, whose routes check the token in withCaller — see
+    // src/lib/supabase/caller.ts.
+    !(
+      request.nextUrl.pathname.startsWith("/journal/api/") &&
+      request.headers.get("authorization")?.startsWith("Bearer ")
     )
   ) {
     const url = request.nextUrl.clone();

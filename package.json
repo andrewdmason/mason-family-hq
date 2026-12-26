@@ -24,6 +24,7 @@
     "verify:todos-connector": "tsx --tsconfig scripts/tsconfig.json scripts/verify-todos-connector-e2e.mts",
     "verify:journal": "tsx --tsconfig scripts/tsconfig.json scripts/verify-journal-link.mts",
     "verify:journal-connector": "tsx --tsconfig scripts/tsconfig.json scripts/verify-journal-connector-e2e.mts",
+    "verify:journal-app": "tsx --tsconfig scripts/tsconfig.json scripts/verify-journal-app-e2e.mts",
     "verify:workouts": "tsx --tsconfig scripts/tsconfig.json scripts/verify-workout-sets.mts",
     "verify:words": "tsx --tsconfig scripts/tsconfig.json scripts/verify-words.mts",
     "verify:words-known": "tsx --tsconfig scripts/tsconfig.json scripts/verify-words-known.mts",
