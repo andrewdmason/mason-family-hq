@@ -2,13 +2,15 @@
  * The native Journal app's API, end to end: a running dev server and the LOCAL
  * Supabase (never production), asked the way the app asks, with a bearer and no
  * cookies. Posts throwaway entries and deletes them at the end. `--questions`
- * also has the interviewer write some, which calls the model.
+ * also has the interviewer write some, which calls the model. `--fixtures` keeps
+ * the answers for the app's own tests to read (ios/Journal/Tests/Fixtures).
  *
  *   npm run dev:agent            # prints its address
- *   npm run verify:journal-app -- http://localhost:<port> [--questions]
+ *   npm run verify:journal-app -- http://localhost:<port> [--questions] [--fixtures]
  */
 
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { config } from "dotenv";
 
@@ -67,6 +69,16 @@ async function refused(action: string, body: object, token = me) {
   return ((await res.json()) as Json).error as string;
 }
 
+const keep = (name: string, answer: Json) => {
+  if (!process.argv.includes("--fixtures")) return;
+  // Whose it was and where its photos are stay out of the repository.
+  const json = JSON.stringify(answer, null, 2)
+    .replace(/"author": "[^"]*"/g, '"author": "Rosa"')
+    .replace(/("commenters": \[\s*)"[^"]*"/g, '$1"Theo"')
+    .replace(/"(url|videoUrl)": "http:\/\/(127\.0\.0\.1|localhost)[^"]*"/g, '"$1": "https://example.com/photo.jpg"');
+  writeFileSync(`ios/Journal/Tests/Fixtures/${name}.json`, json + "\n");
+};
+
 const made: string[] = [];
 const start = async (action: string, body: object = {}) => {
   const { id } = await app(action, body);
@@ -86,6 +98,7 @@ try {
   await app("draft", { id: text, text: "half a sent" });
   let entry = await app("entry", { id: text });
   assert.equal(entry.draft, "half a sent");
+  keep("draft", entry);
   assert.equal(entry.post.date, "2020-02-03");
   assert.equal(entry.post.isOpen, true);
   await app("append", { id: text, text: "One.\n\nTwo." });
@@ -113,6 +126,7 @@ try {
   assert.equal(entry.post.isUnread, false);
   assert.equal(entry.canManagePhotos, false);
   assert.ok(entry.comments[0].isMine && entry.comments[0].author);
+  keep("shared", entry);
   assert.match(await refused("delete", { id: text }, other), /your own/);
   await app("comment-edit", { commentId: entry.comments[0].id, text: "Lovely!" }, other);
   await app("comment-delete", { commentId: entry.comments[0].id }, other);
@@ -129,6 +143,7 @@ try {
   entry = await app("entry", { id: link });
   assert.equal(entry.post.link.host, "unreachable.invalid");
   assert.equal(entry.post.kind, "link");
+  keep("link", entry);
 
   // A photo, uploaded the way the app does it.
   const photoId = crypto.randomUUID();
@@ -146,11 +161,14 @@ try {
   const photo = await app("photo-attach", { id: quote, ...upload, isVideo: false });
   entry = await app("entry", { id: quote });
   assert.equal(entry.post.photos[0].id, photo.id);
+  keep("photo", entry);
   assert.equal((await fetch(entry.post.photos[0].url)).status, 200);
   await app("photo-delete", { photoId: photo.id });
 
   // Questions work on a blank entry, which stays out of the feed.
-  assert.ok((await app("templates")).kinds.length > 0);
+  const templates = await app("templates");
+  assert.ok(templates.kinds.length > 0);
+  keep("templates", { kinds: templates.kinds.slice(0, 2) });
   const blank = await start("start-question");
   assert.equal((await app("start-question")).id, blank, "The blank entry is used again");
   assert.ok(!(await app("feed")).posts.some((p: Json) => p.id === blank));

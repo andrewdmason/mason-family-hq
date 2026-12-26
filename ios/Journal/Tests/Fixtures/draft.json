@@ -1,0 +1,33 @@
+{
+  "post": {
+    "id": "0936c3d4-96e2-459d-a0d2-15efc4946ad7",
+    "date": "2020-02-03",
+    "kind": "standard",
+    "isOpen": true,
+    "visibility": "private",
+    "title": "[verify] Text",
+    "summary": null,
+    "category": null,
+    "quote": null,
+    "attribution": null,
+    "link": null,
+    "photos": [],
+    "isMakingPhoto": false,
+    "author": null,
+    "commenters": [],
+    "isMine": true,
+    "isUnread": false,
+    "closedAt": null
+  },
+  "recap": null,
+  "messages": [],
+  "blocks": [],
+  "comments": [],
+  "canComment": false,
+  "canManagePhotos": true,
+  "canModerate": true,
+  "questionMode": false,
+  "timerFlippedOff": false,
+  "timerStartedAt": "2026-12-26T19:42:30.954Z",
+  "draft": "half a sent"
+}

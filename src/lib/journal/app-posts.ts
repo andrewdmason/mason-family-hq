@@ -12,6 +12,11 @@ import type { JournalEntry, JournalMessage } from "@/lib/types";
 
 export type AppFeed = "journal" | "family";
 
+/** Postgres's timestamps carry microseconds, which Swift's parser won't take. */
+function iso(at: string | null | undefined): string | null {
+  return at ? new Date(at).toISOString() : null;
+}
+
 function appPost(entry: FeedEntry, userId: string) {
   return {
     id: entry.id,
@@ -46,7 +51,7 @@ function appPost(entry: FeedEntry, userId: string) {
     commenters: entry.commenterNames,
     isMine: entry.user_id === userId,
     isUnread: entry.unread,
-    closedAt: entry.closed_at,
+    closedAt: iso(entry.closed_at),
   };
 }
 
@@ -142,14 +147,15 @@ export async function appEntry(id: string) {
       content: c.content as string,
       author: names.get(c.user_id as string) ?? "Family member",
       isMine: c.user_id === userId,
-      createdAt: c.created_at as string,
+      createdAt: iso(c.created_at as string),
     })),
     canComment: comments,
     // The owner looks after everyone's photos and comments.
     canManagePhotos: row.user_id === userId || isOwner,
+    canModerate: isOwner,
     questionMode: row.question_mode,
     timerFlippedOff: row.timer_flipped_off,
-    timerStartedAt: row.freeform_started_at ?? messages[0]?.created_at ?? null,
+    timerStartedAt: iso(row.freeform_started_at ?? messages[0]?.created_at),
     draft: row.draft_reply ?? "",
   };
 }
