@@ -33,6 +33,13 @@ extension Template {
     }
 }
 
+extension QuestionKind {
+    /// A recurring post's own colour, none of the templates'.
+    var color: Color {
+        symbol == "calendar" ? Color(light: 0xB34D78, dark: 0xCB6E95) : Color(light: 0x2E8C8A, dark: 0x4FA8A5)
+    }
+}
+
 extension Color {
     init(light: UInt32, dark: UInt32) {
         self.init(nsColor: NSColor(name: nil) { appearance in
@@ -81,17 +88,24 @@ struct Page<Content: View>: View {
     }
 }
 
-/// A round template's symbol, as big as asked.
+/// A kind of post's symbol on its colour, as big as asked.
 struct TemplateDot: View {
-    let template: Template
+    let symbol: String
+    let color: Color
     var size: CGFloat = 54
 
     var body: some View {
-        Image(systemName: template.symbol)
+        Image(systemName: symbol)
             .font(.system(size: size * 0.4, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(template.color.gradient, in: .circle)
+            .background(color.gradient, in: .circle)
+    }
+}
+
+extension TemplateDot {
+    init(template: Template, size: CGFloat = 54) {
+        self.init(symbol: template.symbol, color: template.color, size: size)
     }
 }
 

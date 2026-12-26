@@ -34,55 +34,85 @@ struct HomePage: View {
     }
 }
 
-/// The kinds of post, side by side and all the same size.
+/// Every kind of post, one's own recurring ones among them, all the same size.
 struct TemplateBar: View {
     @Environment(AppModel.self) private var model
 
+    private enum Choice: Hashable {
+        case template(Template), recurring(QuestionKind)
+    }
+
+    /// The recurring posts come after the question, being questions too, which
+    /// also keeps one's own recaps away from the chatbot's.
+    private var choices: [Choice] {
+        Template.allCases.flatMap { template in
+            [.template(template)] + (template == .question ? model.store.recurring.map(Choice.recurring) : [])
+        }
+    }
+
+    /// One row, until there are too many to fit in it.
+    private var rows: [[Choice]] {
+        let choices = choices
+        let rowCount = (choices.count + 7) / 8
+        let width = (choices.count + rowCount - 1) / rowCount
+        return stride(from: 0, to: choices.count, by: width).map { Array(choices[$0..<min($0 + width, choices.count)]) }
+    }
+
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 0) {
-                ForEach(Template.allCases) { template in
-                    TemplateButton(template: template) { model.start(template) }
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 18)
-            .cardSurface(22)
-            // The recurring posts are templates too, of one's own.
-            if !model.store.recurring.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(model.store.recurring) { kind in
-                        Button { model.slip = .question(kind) } label: {
-                            HStack(spacing: 7) {
-                                Image(systemName: "arrow.trianglehead.2.clockwise")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Template.question.color)
-                                Text(kind.label)
-                                if kind.isDue { Circle().fill(Template.photo.color).frame(width: 6, height: 6) }
+        let rows = rows
+        VStack(spacing: 16) {
+            ForEach(rows, id: \.self) { row in
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(row, id: \.self) { choice in
+                        switch choice {
+                        case .template(let template):
+                            TemplateButton(label: template.label, symbol: template.symbol, color: template.color) {
+                                model.start(template)
+                            }
+                        case .recurring(let kind):
+                            TemplateButton(label: kind.label, symbol: kind.symbol, color: kind.color, isDue: kind.isDue) {
+                                model.slip = .question(kind)
                             }
                         }
-                        .buttonStyle(ChipStyle())
-                        .accessibilityLabel(kind.isDue ? "\(kind.label), due" : kind.label)
                     }
+                    // A shorter last row keeps to the columns above it.
+                    ForEach(row.count..<rows[0].count, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                 }
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 18)
+        .cardSurface(22)
     }
 }
 
 private struct TemplateButton: View {
-    let template: Template
+    let label: String
+    let symbol: String
+    let color: Color
+    var isDue = false
     let action: () -> Void
     @State private var isOver = false
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 9) {
-                TemplateDot(template: template)
-                    .shadow(color: template.color.opacity(isOver ? 0.45 : 0), radius: 10, y: 5)
+                TemplateDot(symbol: symbol, color: color, size: 50)
+                    .overlay(alignment: .topTrailing) {
+                        if isDue {
+                            Circle().fill(.red)
+                                .strokeBorder(Style.card, lineWidth: 2)
+                                .frame(width: 15, height: 15)
+                                .offset(x: 1, y: -1)
+                        }
+                    }
+                    .shadow(color: color.opacity(isOver ? 0.45 : 0), radius: 10, y: 5)
                     .offset(y: isOver ? -4 : 0)
-                Text(template.label)
-                    .font(Style.serif(14, .medium))
+                Text(label)
+                    .font(Style.serif(13.5, .medium))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(isOver ? Style.ink : Style.ink.opacity(0.75))
             }
             .frame(maxWidth: .infinity)
@@ -91,20 +121,8 @@ private struct TemplateButton: View {
         .buttonStyle(.plain)
         .onHover { isOver = $0 }
         .animation(.spring(duration: 0.28, bounce: 0.45), value: isOver)
-        .accessibilityLabel("New \(template.menuTitle)")
-    }
-}
-
-struct ChipStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Style.serif(13, .medium))
-            .foregroundStyle(Style.ink.opacity(0.85))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(Style.card.opacity(configuration.isPressed ? 0.5 : 1), in: .capsule)
-            .overlay { Capsule().strokeBorder(Style.rule, lineWidth: 0.5) }
-            .contentShape(.capsule)
+        .help(isDue ? "Due" : "")
+        .accessibilityLabel(isDue ? "New \(label), due" : "New \(label)")
     }
 }
 

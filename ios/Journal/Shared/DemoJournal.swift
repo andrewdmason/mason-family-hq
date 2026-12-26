@@ -257,7 +257,8 @@ final class DemoJournal: JournalBackend {
         .init(name: "reminiscence", label: "Reminiscence", isRecurring: false, isDue: false),
         .init(name: "currently-reading", label: "Currently reading", isRecurring: false, isDue: false),
         .init(name: "gratitude", label: "Gratitude", isRecurring: false, isDue: false),
-        .init(name: "month-in-review", label: "Month in review", isRecurring: true, isDue: true),
+        .init(name: "monthly-recap", label: "Monthly recap", isRecurring: true, isDue: true),
+        .init(name: "weekly-recap", label: "Weekly recap", isRecurring: true, isDue: false),
     ]
 
     static let questions: [[Question]] = [

@@ -77,6 +77,12 @@ struct JournalCommands: Commands {
                         at == 0 ? "n" : KeyEquivalent(Character("\(at + 1)")), modifiers: at == 0 ? .command : [.command, .option])
                     .disabled(!canPost)
             }
+            if !model.store.recurring.isEmpty {
+                Divider()
+                ForEach(model.store.recurring) { kind in
+                    Button("New \(kind.label.capitalized)") { model.slip = .question(kind) }.disabled(!canPost)
+                }
+            }
         }
         CommandGroup(before: .toolbar) {
             ForEach(Array(Feed.allCases.enumerated()), id: \.element) { at, feed in
