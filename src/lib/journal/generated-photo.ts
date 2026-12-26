@@ -1,7 +1,7 @@
 import OpenAI, { toFile } from "openai";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { matchTemplateId } from "@/lib/journal/seeds/interviewer-templates";
-import type { JournalEntryType } from "@/lib/types";
+import type { JournalEntryType, JournalLinkPreview } from "@/lib/types";
 
 const PHOTOS_BUCKET = "journal-photos";
 const MEMBER_PHOTOS_BUCKET = "member-photos";
@@ -93,6 +93,8 @@ type EntryRow = {
   title: string | null;
   pull_quote: string | null;
   quote_attribution: string | null;
+  link_note: string | null;
+  link_preview: JournalLinkPreview | null;
   recap_body: string | null;
 };
 
@@ -180,7 +182,7 @@ export async function runEntryPhotoGeneration(
   const { data: entry, error: entryErr } = await admin
     .from("journal_entries")
     .select(
-      "id, user_id, status, entry_type, opening_question, summary, title, pull_quote, quote_attribution, recap_body"
+      "id, user_id, status, entry_type, opening_question, summary, title, pull_quote, quote_attribution, recap_body, link_note, link_preview"
     )
     .eq("id", entryId)
     .maybeSingle();
@@ -349,6 +351,13 @@ async function buildPostText(entry: EntryRow): Promise<string> {
     return [entry.pull_quote, entry.quote_attribution && `- ${entry.quote_attribution}`]
       .filter(Boolean)
       .join("\n")
+      .slice(0, PROMPT_TEXT_LIMIT);
+  }
+
+  if (entry.entry_type === "link") {
+    return [entry.link_note, entry.title, entry.link_preview?.description]
+      .filter(Boolean)
+      .join("\n\n")
       .slice(0, PROMPT_TEXT_LIMIT);
   }
 

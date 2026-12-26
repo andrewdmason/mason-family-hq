@@ -568,10 +568,19 @@ export type JournalEntryStatus = "open" | "closed";
  * question or freeform writing, with AI follow-ups and a wrap-generated
  * title). "quote" is a frictionless capture of a quote + attribution with no
  * AI engagement. "recap" is a pasted-in monthly chatbot recap (a markdown
- * document with a user-supplied title), also with no AI engagement. Distinct
- * from JournalQuestionType (categories of opening questions).
+ * document with a user-supplied title), also with no AI engagement. "link" is
+ * a posted link shown as an embed, with an optional note. Distinct from
+ * JournalQuestionType (categories of opening questions).
  */
-export type JournalEntryType = "standard" | "quote" | "recap";
+export type JournalEntryType = "standard" | "quote" | "recap" | "link";
+
+/** What was read from a link entry's page when it was posted. Its title is the
+ * entry's own `title`. */
+export type JournalLinkPreview = {
+  description: string | null;
+  image_url: string | null;
+  site_name: string | null;
+};
 
 export type JournalEntry = {
   id: string;
@@ -601,6 +610,10 @@ export type JournalEntry = {
   pull_quote: string | null;
   quote_attribution: string | null;
   recap_body: string | null;
+  /** Link entries only; null for every other type. */
+  link_url: string | null;
+  link_note: string | null;
+  link_preview: JournalLinkPreview | null;
   summary_stale: boolean;
   /** The book this entry is about, when answered from a currently-reading question. */
   reading_book_id: string | null;

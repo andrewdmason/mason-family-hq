@@ -5,6 +5,7 @@ import { CommentableEntry } from "@/components/journal/commentable-entry";
 import { EntryByline } from "@/components/journal/entry-byline";
 import { EntryOwnerMenuItems } from "@/components/journal/entry-owner-menu-items";
 import { EntryTitle } from "@/components/journal/entry-title";
+import { LinkEntryView } from "@/components/journal/link-entry-view";
 import { QuoteEntryView } from "@/components/journal/quote-entry-view";
 import { RecapEntryView } from "@/components/journal/recap-entry-view";
 import { JournalPhotoGallery } from "@/components/journal/journal-photo-gallery";
@@ -41,7 +42,7 @@ export default async function EntryPage({
   const { data: entryRow } = await supabase
     .from("journal_entries")
     .select(
-      "id, entry_date, user_id, status, entry_type, visibility, opening_question, freeform_started_at, question_mode, timer_flipped_off, draft_reply, summary, title, pull_quote, quote_attribution, recap_body, summary_stale, closed_at, created_at, updated_at"
+      "id, entry_date, user_id, status, entry_type, visibility, opening_question, freeform_started_at, question_mode, timer_flipped_off, draft_reply, summary, title, pull_quote, quote_attribution, recap_body, link_url, link_note, link_preview, summary_stale, closed_at, created_at, updated_at"
     )
     .eq("id", id)
     .maybeSingle();
@@ -138,6 +139,7 @@ export default async function EntryPage({
   const photoGenerationStatus = imageGenerationByEntry[entry.id] ?? null;
   const isQuote = entry.entry_type === "quote";
   const isRecap = entry.entry_type === "recap";
+  const isLink = entry.entry_type === "link";
   const menuActions = canManagePhotos ? (
     <EntryOwnerMenuItems
       entryId={entry.id}
@@ -192,6 +194,17 @@ export default async function EntryPage({
             afterTitle={mediaViewer}
             menuActions={menuActions}
           />
+        ) : isLink ? (
+          <LinkEntryView
+            entryId={entry.id}
+            url={entry.link_url ?? ""}
+            title={entry.title}
+            note={entry.link_note}
+            preview={entry.link_preview}
+            readOnly={!isAuthor}
+            afterTitle={mediaViewer}
+            menuActions={menuActions}
+          />
         ) : (
           <EntryTitle
             entryId={entry.id}
@@ -201,9 +214,9 @@ export default async function EntryPage({
             menuActions={menuActions}
           />
         )}
-        {/* Quote and recap bodies render above; the comment layer hangs beneath
+        {/* Quote, recap and link bodies render above; the comment layer hangs beneath
             them, anchored to the single block. */}
-        {commentsEnabled && (isQuote || isRecap) && (
+        {commentsEnabled && (isQuote || isRecap || isLink) && (
           <div className="mt-6">
             <CommentableEntry
               entryId={entry.id}
@@ -217,7 +230,7 @@ export default async function EntryPage({
         )}
       </div>
       {/* Only standard entries have a conversation — no transcript or reply
-          box for quote and recap entries. A finished, shared standard entry
+          box for quote, recap and link entries. A finished, shared standard entry
           renders through the comment-aware view; otherwise it's the plain
           transcript (and, while open, the writing surface). */}
       {entry.entry_type === "standard" &&
