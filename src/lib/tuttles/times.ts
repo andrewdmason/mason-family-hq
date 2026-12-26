@@ -59,20 +59,21 @@ export const TIMES_START = "2026-12-23";
 
 /**
  * The right answers a day asks for with nothing known yet: two or three
- * minutes for Oscar (lower), who's learning them, and less for Sebastian
- * (Andrew, 2026-12-23). It goes down with the facts left to know, to TIMES_FEWEST.
+ * minutes for Oscar (lower), who's learning them. It goes down with the facts
+ * left to know, to TIMES_FEWEST. Sebastian (middle) isn't asked for any
+ * (Andrew, 2026-12-26); the game's still there for him.
  */
-export const TIMES_MOST = { lower: 40, middle: 25 };
+export const TIMES_MOST = { lower: 40, middle: 0 };
 export const TIMES_FEWEST = 10;
 /** This many short of every fact is still all of them, so a slip or two doesn't bring it back. */
 export const TIMES_SPARE = 3;
 
 export const timesKnown = (facts: TimesFacts) => Object.values(facts).filter((f) => f.stage >= TIMES_KNOWN_STAGE).length;
 
-/** Right answers to ask for in a day, in fives; 0 once they have the lot. */
+/** Right answers to ask for in a day, in fives; 0 once they have the lot, or for a level that isn't asked. */
 export function timesGoal(level: "lower" | "middle", facts: TimesFacts): number {
   const left = TIMES_TOTAL - timesKnown(facts);
-  if (left <= TIMES_SPARE) return 0;
+  if (TIMES_MOST[level] === 0 || left <= TIMES_SPARE) return 0;
   return Math.max(TIMES_FEWEST, Math.round((TIMES_MOST[level] * left) / TIMES_TOTAL / 5) * 5);
 }
 
