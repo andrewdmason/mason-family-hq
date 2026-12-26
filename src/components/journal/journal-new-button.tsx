@@ -7,6 +7,7 @@ import {
   Camera,
   ChevronDown,
   FileText,
+  Link2,
   Loader2,
   MessageSquareQuote,
   PencilLine,
@@ -33,8 +34,8 @@ import {
 /**
  * Split "New" button for an app header. The main segment opens today's entry
  * (the question picker) like the old "+". The dropdown jumps straight into one
- * of the four other ways to start: write freely, start with a photo, save a
- * quote, or paste a recap. Freeform/quote/recap deep-link into the picker via
+ * of the other ways to start: write freely, start with a photo, post a link,
+ * save a quote, or paste a recap. All but the photo deep-link into the picker via
  * `?start=`; the photo option is handled here because opening a file dialog
  * needs the click's user gesture, which a fresh page load lacks.
  *
@@ -113,6 +114,12 @@ export function JournalNewButton({
           <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
             {busy ? <Loader2 className="animate-spin" /> : <Camera />}
             Start with a photo
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => router.push(`/journal/new?${q}&start=link`)}
+          >
+            <Link2 />
+            Post a link
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() => router.push(`/journal/new?${q}&start=quote`)}

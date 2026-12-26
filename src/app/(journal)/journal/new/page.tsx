@@ -28,7 +28,10 @@ export default async function NewEntryPage({
   const { entry: entryParam, start, type, audience } = await searchParams;
   // Deep-link from the header's "New ▾" menu into a specific way to start.
   const initialMode =
-    start === "freeform" || start === "quote" || start === "recap"
+    start === "freeform" ||
+    start === "quote" ||
+    start === "recap" ||
+    start === "link"
       ? start
       : undefined;
   // Which app launched this compose: the Family app's "New" sets the picker to

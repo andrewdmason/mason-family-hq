@@ -10,6 +10,8 @@ import type {
   JournalPhotoSource,
 } from "@/lib/types";
 import { AiPhotoFrame } from "@/components/journal/ai-photo-frame";
+import { LinkEmbed } from "@/components/journal/link-embed";
+import { PostBody } from "@/components/journal/post-body";
 import { buildByline } from "@/lib/journal/byline";
 import { typeLabel } from "@/lib/journal/candidates";
 
@@ -73,34 +75,112 @@ export function HistoryList({
         // the same small uppercase label as the opening-question picker. Only
         // picked-question entries carry a type; freeform/quote/recap show none.
         const categoryLabel = typeLabel(e.question_type ?? null);
+        const header = (
+          <div className="flex items-baseline gap-3">
+            {e.unread && (
+              <span
+                aria-label="Unread"
+                title="New since you last viewed this post"
+                className="size-2 shrink-0 self-center rounded-full bg-primary"
+              />
+            )}
+            <span className="font-serif text-xs text-muted-foreground tabular-nums">
+              {formatDate(e.entry_date)}
+            </span>
+            {e.authorName && (
+              <span className="font-serif text-xs text-muted-foreground">
+                {buildByline(e.authorName, e.commenterNames ?? [])}
+              </span>
+            )}
+            {e.status === "open" && (
+              <span
+                title="This post has not been finished or shared."
+                className="rounded-full border border-yellow-300 bg-yellow-100 px-2 py-0.5 font-serif text-[10px] uppercase tracking-wider text-yellow-900"
+              >
+                draft
+              </span>
+            )}
+          </div>
+        );
+        const photoStrip = (e.photos.length > 0 || e.photoGenerationStatus) && (
+            <div className="mt-4 flex gap-2">
+              {e.photoGenerationStatus && (
+                <div className="flex h-52 min-w-0 flex-1 flex-col items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-border bg-muted/40 font-serif text-sm italic text-muted-foreground">
+                  <span className="relative flex size-10 items-center justify-center">
+                    <ImagePlus className="size-7 opacity-35" />
+                    <Loader2 className="absolute size-10 animate-spin opacity-45" />
+                  </span>
+                  <span>making a photo…</span>
+                </div>
+              )}
+              {e.photos.slice(0, 3).map((photo) => {
+                const media = (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={photo.displayUrl}
+                      alt=""
+                      className="h-full w-full object-cover object-[center_30%] transition-transform duration-300 group-hover:scale-[1.02]"
+                    />
+                    {photo.mediaType === "video" && (
+                      <span className="absolute inset-0 flex items-center justify-center">
+                        <span className="rounded-full bg-black/55 p-3">
+                          <Play className="size-5 fill-white text-white" />
+                        </span>
+                      </span>
+                    )}
+                  </>
+                );
+                return photo.source === "ai_generated" ? (
+                  <AiPhotoFrame key={photo.id} className="h-52 min-w-0 flex-1">
+                    {media}
+                  </AiPhotoFrame>
+                ) : (
+                  <div
+                    key={photo.id}
+                    className="relative h-52 min-w-0 flex-1 overflow-hidden rounded-lg bg-muted"
+                  >
+                    {media}
+                  </div>
+                );
+              })}
+            </div>
+          );
+
+        // A link post's embed is interactive and leads somewhere else, so it sits
+        // outside the link to the post itself.
+        if (e.entry_type === "link" && e.link_url) {
+          return (
+            <li key={e.id}>
+              <Link href={`/journal/${e.id}`} className="group block">
+                {header}
+                {e.link_note && (
+                  <PostBody
+                    content={e.link_note}
+                    className="mt-2 font-serif text-lg leading-relaxed text-foreground"
+                  />
+                )}
+              </Link>
+              <div className="mt-3">
+                <LinkEmbed
+                  url={e.link_url}
+                  title={e.title}
+                  preview={e.link_preview}
+                />
+              </div>
+              {photoStrip && (
+                <Link href={`/journal/${e.id}`} className="group block">
+                  {photoStrip}
+                </Link>
+              )}
+            </li>
+          );
+        }
+
         return (
           <li key={e.id}>
             <Link href={`/journal/${e.id}`} className="group block">
-              <div className="flex items-baseline gap-3">
-                {e.unread && (
-                  <span
-                    aria-label="Unread"
-                    title="New since you last viewed this post"
-                    className="size-2 shrink-0 self-center rounded-full bg-primary"
-                  />
-                )}
-                <span className="font-serif text-xs text-muted-foreground tabular-nums">
-                  {formatDate(e.entry_date)}
-                </span>
-                {e.authorName && (
-                  <span className="font-serif text-xs text-muted-foreground">
-                    {buildByline(e.authorName, e.commenterNames ?? [])}
-                  </span>
-                )}
-                {e.status === "open" && (
-                  <span
-                    title="This post has not been finished or shared."
-                    className="rounded-full border border-yellow-300 bg-yellow-100 px-2 py-0.5 font-serif text-[10px] uppercase tracking-wider text-yellow-900"
-                  >
-                    draft
-                  </span>
-                )}
-              </div>
+              {header}
               {categoryLabel && (
                 <span className="mt-2 block font-serif text-[0.7rem] uppercase tracking-[0.15em] text-muted-foreground">
                   {categoryLabel}
@@ -156,50 +236,7 @@ export function HistoryList({
                   ) : null}
                 </>
               )}
-              {(e.photos.length > 0 || e.photoGenerationStatus) && (
-                <div className="mt-4 flex gap-2">
-                  {e.photoGenerationStatus && (
-                    <div className="flex h-52 min-w-0 flex-1 flex-col items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-border bg-muted/40 font-serif text-sm italic text-muted-foreground">
-                      <span className="relative flex size-10 items-center justify-center">
-                        <ImagePlus className="size-7 opacity-35" />
-                        <Loader2 className="absolute size-10 animate-spin opacity-45" />
-                      </span>
-                      <span>making a photo…</span>
-                    </div>
-                  )}
-                  {e.photos.slice(0, 3).map((photo) => {
-                    const media = (
-                      <>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={photo.displayUrl}
-                          alt=""
-                          className="h-full w-full object-cover object-[center_30%] transition-transform duration-300 group-hover:scale-[1.02]"
-                        />
-                        {photo.mediaType === "video" && (
-                          <span className="absolute inset-0 flex items-center justify-center">
-                            <span className="rounded-full bg-black/55 p-3">
-                              <Play className="size-5 fill-white text-white" />
-                            </span>
-                          </span>
-                        )}
-                      </>
-                    );
-                    return photo.source === "ai_generated" ? (
-                      <AiPhotoFrame key={photo.id} className="h-52 min-w-0 flex-1">
-                        {media}
-                      </AiPhotoFrame>
-                    ) : (
-                      <div
-                        key={photo.id}
-                        className="relative h-52 min-w-0 flex-1 overflow-hidden rounded-lg bg-muted"
-                      >
-                        {media}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              {photoStrip}
             </Link>
           </li>
         );

@@ -11,13 +11,15 @@ import type { JournalEntryType, JournalMessageRole } from "@/lib/types";
  *   - "freeform"  — a paragraph of a freeform blog post
  *   - "quote"     — the whole pulled quote (rendered by QuoteEntryView itself)
  *   - "recap"     — the whole recap body (rendered by RecapEntryView itself)
+ *   - "link"      — the note and embed (rendered by LinkEntryView itself)
  */
 export type EntryBlockKind =
   | "user"
   | "assistant"
   | "freeform"
   | "quote"
-  | "recap";
+  | "recap"
+  | "link";
 
 export type EntryBlock = {
   index: number;
@@ -48,6 +50,7 @@ function splitParagraphs(text: string): string[] {
  *   - Recap: a single block (the whole markdown body). Recaps are imported
  *     documents; we keep them as one unit rather than splitting markdown, so
  *     comments stack beneath the recap.
+ *   - Link: a single block, so comments stack beneath the embed.
  */
 export function getEntryBlocks(args: {
   entryType: JournalEntryType;
@@ -63,6 +66,10 @@ export function getEntryBlocks(args: {
 
   if (entryType === "recap") {
     return [{ index: 0, kind: "recap", content: recapBody ?? "" }];
+  }
+
+  if (entryType === "link") {
+    return [{ index: 0, kind: "link", content: "" }];
   }
 
   // standard

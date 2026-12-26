@@ -8,6 +8,8 @@ import { getIsOwner, requireUserId } from "@/lib/members/auth";
 import { resolveSettingsScope } from "@/lib/journal/scope";
 import { todayLocal } from "@/lib/journal/today";
 import { runWrap } from "@/lib/journal/wrap";
+import { fetchLinkPreview } from "@/lib/journal/link-preview";
+import { parseLinkUrl } from "@/lib/journal/link-url";
 import { summarizeRecap } from "@/lib/journal/recap-summary";
 import { candidateByText, candidateTexts, normalizeCandidates } from "@/lib/journal/candidates";
 import { applyProfileDocChange } from "@/lib/journal/profile-suggestions";
@@ -589,6 +591,94 @@ export async function updateQuoteEntry(
     })
     .eq("id", entryId)
     .eq("entry_type", "quote");
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/journal");
+  revalidatePath(`/journal/${entryId}`);
+}
+
+/**
+ * Post a link. Like saveQuoteEntry, it reuses the fresh open entry the picker is
+ * operating on and closes it immediately. The page's title and preview are read
+ * once, now, so the feed never has to fetch them.
+ */
+export async function saveLinkEntry(
+  entryId: string,
+  rawUrl: string,
+  note: string,
+  visibility?: JournalVisibility
+) {
+  const url = parseLinkUrl(rawUrl);
+  if (!url) throw new Error("That doesn't look like a link.");
+
+  const supabase = await createClient();
+  await requireUserId(supabase);
+
+  const { data: entry, error: entryErr } = await supabase
+    .from("journal_entries")
+    .select("id, status")
+    .eq("id", entryId)
+    .single();
+  if (entryErr || !entry) throw new Error("entry not found");
+  if (entry.status !== "open") throw new Error("entry is closed");
+
+  const { count, error: countErr } = await supabase
+    .from("journal_messages")
+    .select("id", { count: "exact", head: true })
+    .eq("entry_id", entryId);
+  if (countErr) throw new Error(countErr.message);
+  if ((count ?? 0) > 0) throw new Error("entry already started");
+
+  const { title, preview } = await fetchLinkPreview(url);
+  const { error: updateErr } = await supabase
+    .from("journal_entries")
+    .update({
+      entry_type: "link",
+      title,
+      link_url: url,
+      link_note: note.trim() || null,
+      link_preview: preview,
+      opening_candidates: null,
+      status: "closed",
+      closed_at: new Date().toISOString(),
+      ...(visibility ? { visibility } : {}),
+    })
+    .eq("id", entryId);
+  if (updateErr) throw new Error(updateErr.message);
+
+  revalidatePath("/journal");
+  revalidatePath(`/journal/${entryId}`);
+}
+
+/** Edit a link entry. The page is only read again when the link changed. */
+export async function updateLinkEntry(
+  entryId: string,
+  rawUrl: string,
+  note: string
+) {
+  const url = parseLinkUrl(rawUrl);
+  if (!url) throw new Error("That doesn't look like a link.");
+
+  const supabase = await createClient();
+  const userId = await requireUserId(supabase);
+  const { data: entry } = await supabase
+    .from("journal_entries")
+    .select("link_url")
+    .eq("id", entryId)
+    .eq("user_id", userId)
+    .eq("entry_type", "link")
+    .maybeSingle();
+  if (!entry) throw new Error("entry not found");
+
+  const update: Record<string, unknown> = { link_note: note.trim() || null };
+  if (url !== entry.link_url) {
+    const { title, preview } = await fetchLinkPreview(url);
+    Object.assign(update, { link_url: url, title, link_preview: preview });
+  }
+  const { error } = await supabase
+    .from("journal_entries")
+    .update(update)
+    .eq("id", entryId);
   if (error) throw new Error(error.message);
 
   revalidatePath("/journal");

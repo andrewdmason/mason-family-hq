@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Camera,
   FileText,
+  Link2,
   Loader2,
   Lock,
   MessageSquareQuote,
@@ -13,9 +14,11 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { LinkForm } from "@/components/journal/link-form";
 import { TypingIndicator } from "@/components/journal/typing-indicator";
 import {
   pickOpeningQuestion,
+  saveLinkEntry,
   saveQuoteEntry,
   saveRecapEntry,
   startFreeformEntry,
@@ -75,9 +78,9 @@ export function OpeningPicker({
    * a recurring post can be started here on demand (not only when it's due). */
   recurringTypeNames?: string[];
   /** Deep-link the picker straight into one way to start (from the header's
-   * "New ▾" menu). "freeform" auto-starts a blog entry on mount; "quote" and
-   * "recap" open their compose form directly. */
-  initialMode?: "freeform" | "quote" | "recap";
+   * "New ▾" menu). "freeform" auto-starts a blog entry on mount; "quote",
+   * "recap" and "link" open their compose form directly. */
+  initialMode?: "freeform" | "quote" | "recap" | "link";
   /** Which app launched this compose. "family" (from the Family app) seeds the
    * audience control to family and force-sets new entries to family visibility;
    * "private" (from the Journal app) seeds private. "any" is the default mixed
@@ -101,8 +104,8 @@ export function OpeningPicker({
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
-  const [mode, setMode] = useState<"pick" | "quote" | "recap">(
-    initialMode === "quote" || initialMode === "recap" ? initialMode : "pick"
+  const [mode, setMode] = useState<"pick" | "quote" | "recap" | "link">(
+    initialMode && initialMode !== "freeform" ? initialMode : "pick"
   );
   // True while a deep-linked "write freely" start is in flight, so we show a
   // loader instead of flashing the question picker before the composer loads.
@@ -120,7 +123,7 @@ export function OpeningPicker({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // On mount, either honor a deep-linked start mode or fetch the opening
-  // questions. Freeform auto-starts; quote/recap open straight into their
+  // questions. Freeform auto-starts; quote/recap/link open straight into their
   // compose form (no questions needed); otherwise fetch candidates if absent.
   useEffect(() => {
     if (initialLoadRef.current) return;
@@ -129,7 +132,7 @@ export function OpeningPicker({
       handleWriteFreely();
       return;
     }
-    if (initialMode === "quote" || initialMode === "recap") return;
+    if (initialMode) return;
     // A recurring post's notification forces the whole opening set into one type.
     if (forcedType) {
       void fetchCandidates("/journal/api/regenerate-opening", {
@@ -193,6 +196,16 @@ export function OpeningPicker({
     } finally {
       setLoading(false);
     }
+  }
+
+  // Cancelling a deep-linked quote/recap/link lands on a picker that hasn't
+  // asked for its questions yet.
+  function backToPicker() {
+    setMode("pick");
+    setError(null);
+    if (candidates.length > 0) return;
+    if (audience === "any") void fetchCandidates("/journal/api/opening-candidates");
+    else void fetchCandidates("/journal/api/regenerate-opening", { audience });
   }
 
   function handleReroll() {
@@ -315,6 +328,25 @@ export function OpeningPicker({
     );
   }
 
+  // Link-compose mode: a link and an optional note.
+  if (mode === "link") {
+    return (
+      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-6 pb-24 pt-12">
+        <p className="mb-8 font-serif text-sm uppercase tracking-[0.2em] text-muted-foreground">
+          post a link
+        </p>
+        <LinkForm
+          submitLabel="post"
+          onSubmit={async (url, note) => {
+            await saveLinkEntry(entryId, url, note, startVisibility);
+            router.push(`/journal/${entryId}`);
+          }}
+          onCancel={backToPicker}
+        />
+      </div>
+    );
+  }
+
   // Recap-compose mode: paste a monthly chatbot recap (markdown) with an
   // editable title. No question, no follow-ups, no wrap pass.
   if (mode === "recap") {
@@ -363,8 +395,7 @@ export function OpeningPicker({
             type="button"
             onClick={() => {
               if (savingRecap) return;
-              setMode("pick");
-              setError(null);
+              backToPicker();
             }}
             disabled={savingRecap}
             className="font-serif text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-40"
@@ -423,8 +454,7 @@ export function OpeningPicker({
             type="button"
             onClick={() => {
               if (savingQuote) return;
-              setMode("pick");
-              setError(null);
+              backToPicker();
             }}
             disabled={savingQuote}
             className="font-serif text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-40"
@@ -613,6 +643,19 @@ export function OpeningPicker({
               <Camera className="size-4 shrink-0" aria-hidden />
             )}
             <span className="text-lg leading-snug">Start with a photo</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (picked) return;
+              setError(null);
+              setMode("link");
+            }}
+            disabled={!!picked}
+            className="flex min-h-16 items-center gap-3 rounded-lg border border-dashed border-muted px-4 py-3 text-left font-serif text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground disabled:opacity-50"
+          >
+            <Link2 className="size-4 shrink-0" aria-hidden />
+            <span className="text-lg leading-snug">Post a link</span>
           </button>
           <button
             type="button"

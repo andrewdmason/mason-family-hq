@@ -9,7 +9,7 @@ import type { JournalEntry } from "@/lib/types";
 
 // The columns every feed (personal Journal and shared Family) selects.
 export const FEED_COLUMNS =
-  "id, entry_date, user_id, status, entry_type, visibility, opening_question, question_type, freeform_started_at, summary, title, pull_quote, quote_attribution, summary_stale, closed_at, created_at, updated_at";
+  "id, entry_date, user_id, status, entry_type, visibility, opening_question, question_type, freeform_started_at, summary, title, pull_quote, quote_attribution, link_url, link_note, link_preview, summary_stale, closed_at, created_at, updated_at";
 
 // An entry ready to render in a feed, with the author byline, photos, comment
 // bylines, and unread state folded in.

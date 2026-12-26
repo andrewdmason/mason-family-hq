@@ -1,6 +1,6 @@
-// MCP tool definitions for the agent API: the calendar, and adding to-dos. Each
-// tool is a thin adapter over the matching HTTP route handler in ../calendar/*
-// or ../todos/* — it builds a request,
+// MCP tool definitions for the agent API: the calendar, adding to-dos, and
+// posting to the journal. Each tool is a thin adapter over the matching HTTP
+// route handler in ../calendar/*, ../todos/* or ../journal/* — it builds a request,
 // calls the handler in-process, and returns the handler's JSON as the tool
 // result. Validation, error messages, Google writes and drive-block
 // reconciliation therefore stay in one place and behave identically whether
@@ -29,6 +29,7 @@ import { POST as setRsvp } from "@/app/api/agent/calendar/events/[id]/rsvp/route
 import { GET as getAvailability } from "@/app/api/agent/calendar/events/[id]/availability/route";
 import { GET as getReview } from "@/app/api/agent/calendar/review/route";
 import { POST as syncCalendar } from "@/app/api/agent/calendar/sync/route";
+import { POST as createJournalEntry } from "@/app/api/agent/journal/entries/route";
 import { POST as createTodo } from "@/app/api/agent/todos/tasks/route";
 
 type RouteHandler = (
@@ -38,7 +39,7 @@ type RouteHandler = (
 
 interface CallOptions {
   /** Which part of /api/agent the path is under. Default calendar. */
-  api?: "calendar" | "todos";
+  api?: "calendar" | "todos" | "journal";
   id?: string;
   query?: Record<string, string | number | undefined>;
   body?: Record<string, unknown>;
@@ -56,7 +57,9 @@ To put an event on more than one person's calendar, create it once and pass the 
 
 Call get_family_context once per conversation to map names to emails. Parents are the members with role "owner" or "parent".
 
-Family HQ also holds everyone's to-dos, in its Todos app. add_todo puts one in a family member's inbox. It is the only to-do tool here: to-dos can't be read, changed, completed or deleted through this connector.`;
+Family HQ also holds everyone's to-dos, in its Todos app. add_todo puts one in a family member's inbox. It is the only to-do tool here: to-dos can't be read, changed, completed or deleted through this connector.
+
+Each person also has a private journal in Family HQ. post_to_journal adds a written post and post_link_to_journal adds a link, shown as an embed. Post only when the person asks for it, and only to their own journal. Journals can't be read, changed or deleted through this connector.`;
 
 const eventId = z.string().describe("The event's id, from list_events or get_review.");
 
@@ -491,6 +494,71 @@ export function buildCalendarMcpServer(opts: {
         ],
       };
     },
+  );
+
+  // ── Journal ────────────────────────────────────────────────────────────
+
+  const journalOwner = z
+    .string()
+    .describe("Whose journal: the email of the person you're working for.");
+  const journalAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+  };
+
+  server.registerTool(
+    "post_to_journal",
+    {
+      title: "Post to the journal",
+      description:
+        "Add a finished, private post to a person's journal, dated today. It can't be read back, changed or deleted from here, so have the text right first. For a link, use post_link_to_journal. Returns the post's address in the app.",
+      inputSchema: {
+        member_email: journalOwner,
+        title: z.string(),
+        body: z
+          .string()
+          .describe(
+            "The post. Blank lines separate paragraphs; lines starting with #, ## or ### are headings and lines starting with - are bullets. No other Markdown is rendered.",
+          ),
+        summary: z
+          .string()
+          .describe(
+            'The line under the title in the journal\'s list: up to four topics from the post, separated by semicolons, such as "Saying \'retired\' out loud; Fading anxiety about slow days".',
+          ),
+      },
+      annotations: journalAnnotations,
+    },
+    (args) =>
+      call(createJournalEntry as RouteHandler, "POST", "/entries", {
+        api: "journal",
+        body: args,
+      }),
+  );
+
+  server.registerTool(
+    "post_link_to_journal",
+    {
+      title: "Post a link to the journal",
+      description:
+        "Add a private post to a person's journal that is a link, dated today. Posts on X and YouTube videos are embedded; any other page shows as a card with its title and image, which Family HQ reads from the page itself. Returns the post's address in the app.",
+      inputSchema: {
+        member_email: journalOwner,
+        url: z.string().describe("The full http or https address."),
+        note: z
+          .string()
+          .optional()
+          .describe(
+            "What the person said about the link, shown above it. Leave it out if they said nothing; don't write one for them.",
+          ),
+      },
+      annotations: { ...journalAnnotations, openWorldHint: true },
+    },
+    (args) =>
+      call(createJournalEntry as RouteHandler, "POST", "/entries", {
+        api: "journal",
+        body: args,
+      }),
   );
 
   return server;

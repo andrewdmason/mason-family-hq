@@ -129,6 +129,8 @@ export async function loadHistory(
       "id, entry_date, status, opening_question, opening_candidates, candidates_reroll_count, summary, title, pull_quote, summary_stale, closed_at, created_at, updated_at"
     )
     .eq("user_id", userId)
+    // A posted link isn't the user's writing, and would use up a recent slot.
+    .neq("entry_type", "link")
     .order("entry_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(60);
