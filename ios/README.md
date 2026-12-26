@@ -471,9 +471,9 @@ time (made for Oscar, 2026-12-23). 7 × 8 and 8 × 7 are one fact: 66 in all.
   is a third of it). "Average times" lists them, the slowest first, on Times
   Tables and on the Parent Dashboard (`TimesSpeeds.swift`).
 - **The day's amount** is right answers, not minutes (`timesGoal` in
-  `src/lib/tuttles/times.ts`): with nothing known, 40 for Oscar and 25 for
-  Sebastian, two or three minutes at most; fewer as facts are known,
-  10 at least, and none once all but three are. It's settled the first time the
+  `src/lib/tuttles/times.ts`): with nothing known, 40 for Oscar, two or
+  three minutes at most; fewer as facts are known, 10 at least, and none once
+  all but three are. Sebastian isn't asked for any (Andrew, 2026-12-26). It's settled the first time the
   website hears of a day (`tuttles_times_days.goal`), so a day that's done stays
   done. It's on Today from 2026-12-23.
 - `/tuttles/api/times` keeps the days and the facts, merging a
