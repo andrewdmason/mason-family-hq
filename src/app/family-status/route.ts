@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getFamilyReadingStatus } from "@/lib/reading/family-status";
+import { requestOrigin } from "@/lib/http/origin";
 
 // Public, unauthenticated (see the matcher exception in src/lib/supabase/middleware.ts).
 // A snapshot of every kid's current book, reading goal, and next check-in quiz,
@@ -8,6 +9,6 @@ import { getFamilyReadingStatus } from "@/lib/reading/family-status";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const status = await getFamilyReadingStatus(new URL(request.url).origin);
+  const status = await getFamilyReadingStatus(requestOrigin(request));
   return NextResponse.json(status);
 }

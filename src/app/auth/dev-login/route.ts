@@ -5,6 +5,7 @@ import { supabaseUrl, supabaseAnonKey } from "@/lib/supabase/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ensureProvisioned } from "@/lib/journal/provisioning";
 import { backfillOwnerContext } from "@/lib/journal/seeds/dev-owner-context";
+import { requestOrigin } from "@/lib/http/origin";
 
 export async function GET(request: Request) {
   if (process.env.NODE_ENV !== "development") {
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
 
   // Extract the token hash and use it to verify OTP
   const tokenHash = linkData.properties.hashed_token;
-  const { origin } = new URL(request.url);
+  const origin = requestOrigin(request);
 
   // Create a server client and verify the OTP to establish the session
   const cookieStore = await cookies();

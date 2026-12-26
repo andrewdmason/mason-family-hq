@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { supabaseUrl, supabaseAnonKey } from "@/lib/supabase/config";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requestOrigin } from "@/lib/http/origin";
 
 // Signs a native family app's web view in to the website. The Reader iOS app
 // shows the website's own reading screen in a web view; it posts its signed-in
@@ -18,7 +19,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 //
 // Under /auth, so the middleware lets it through without a cookie session.
 export async function POST(request: Request) {
-  const { origin } = new URL(request.url);
+  const origin = requestOrigin(request);
   const form = await request.formData();
   const accessToken = String(form.get("access_token") ?? "");
   const next = safeNext(String(form.get("next") ?? "/reader"));

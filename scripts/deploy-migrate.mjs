@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Apply pending Supabase migrations as the first step of a PRODUCTION Vercel build,
+ * Apply pending Supabase migrations before a production deploy,
  * so the app can never ship ahead of the schema it needs.
  *
  * Why this lives in the build and not in CI: the migration workflow and Vercel used to
@@ -18,8 +18,16 @@
  * applied, then `next build` failed) — that's the safe direction, since an unused
  * column harms nothing. The code can no longer be ahead of the schema.
  *
- * Runs ONLY on Vercel production builds: preview deployments and local `npm run build`
- * skip it entirely, so nothing here can touch production from a branch or a laptop.
+ * Two hosts can run it:
+ *   - Vercel runs it at the start of `npm run build`, for production builds only.
+ *   - Railway runs it as the service's pre-deploy command (`npm run migrate:deploy`),
+ *     after the build and before the new version takes traffic. A failure there stops
+ *     the deploy just the same. During Railway's build it does nothing.
+ * Preview deployments and local `npm run build` skip it entirely, so nothing here can
+ * touch production from a branch or a laptop.
+ *
+ * On Railway, MIGRATE_ON_DEPLOY must say "on" or "off". Only one host may apply
+ * migrations: while Vercel still serves the site, Railway's says "off".
  */
 
 import { spawnSync } from "node:child_process";
@@ -30,9 +38,29 @@ const SUPABASE_CLI = "supabase@2.111.0";
 
 const log = (msg) => console.log(`[deploy-migrate] ${msg}`);
 
-/** Vercel sets VERCEL_ENV to production | preview | development. */
-if (process.env.VERCEL_ENV !== "production") {
-  log(`VERCEL_ENV=${process.env.VERCEL_ENV ?? "(unset)"} — not a production build, skipping migrations.`);
+if (process.argv.includes("--railway-pre-deploy")) {
+  // A pull request's environment copies production's variables, so the environment's
+  // name decides first, and the switch only counts in production.
+  const environment = process.env.RAILWAY_ENVIRONMENT_NAME;
+  if (environment !== "production") {
+    log(`Railway environment ${environment ?? "(unset)"} is not production, skipping migrations.`);
+    process.exit(0);
+  }
+  const migrate = process.env.MIGRATE_ON_DEPLOY;
+  if (migrate === "off") {
+    log("MIGRATE_ON_DEPLOY=off, skipping migrations.");
+    process.exit(0);
+  }
+  if (migrate !== "on") {
+    console.error(
+      `[deploy-migrate] MIGRATE_ON_DEPLOY must be "on" or "off" in production, got ${migrate ?? "(unset)"}. ` +
+        `Refusing to deploy without knowing whether the schema is someone else's job.`
+    );
+    process.exit(1);
+  }
+} else if (process.env.VERCEL_ENV !== "production") {
+  // Vercel sets VERCEL_ENV to production | preview | development.
+  log(`VERCEL_ENV=${process.env.VERCEL_ENV ?? "(unset)"} — not a Vercel production build, skipping migrations.`);
   process.exit(0);
 }
 
@@ -49,8 +77,8 @@ if (!token || !projectRef) {
   ].filter(Boolean);
   console.error(
     `[deploy-migrate] Missing required production env: ${missing.join(", ")}.\n` +
-      `[deploy-migrate] Add them to the Vercel project's Production environment. ` +
-      `Refusing to build: an unmigrated deploy is how the app ends up serving a schema that isn't there.`
+      `[deploy-migrate] Add them to the host's production environment. ` +
+      `Refusing to deploy: an unmigrated deploy is how the app ends up serving a schema that isn't there.`
   );
   process.exit(1);
 }
@@ -82,11 +110,11 @@ const ok =
 
 if (!ok) {
   console.error(
-    `[deploy-migrate] Migrations did not apply — failing the build on purpose so this ` +
+    `[deploy-migrate] Migrations did not apply — failing the deploy on purpose so this ` +
       `commit is not published. The previous deployment keeps serving; fix the migration ` +
       `(or the CLI pin) and redeploy.`
   );
   process.exit(1);
 }
 
-log("Schema is current — continuing to next build.");
+log("Schema is current — continuing the deploy.");

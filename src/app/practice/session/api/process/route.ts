@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { requestOrigin } from "@/lib/http/origin";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
 
     const workerUrl = process.env.PRACTICE_WORKER_URL;
     if (!workerUrl) throw new Error("PRACTICE_WORKER_URL not configured");
-    const callbackUrl = `${new URL(request.url).origin}/practice/session/api/callback`;
+    const callbackUrl = `${requestOrigin(request)}/practice/session/api/callback`;
 
     const res = await fetch(workerUrl, {
       method: "POST",

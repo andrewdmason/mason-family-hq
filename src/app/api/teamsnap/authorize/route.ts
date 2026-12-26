@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { TEAMSNAP_AUTH_URL } from "@/lib/calendar/teamsnap";
+import { requestOrigin } from "@/lib/http/origin";
 
 export async function GET(request: NextRequest) {
-  const origin = request.nextUrl.origin;
+  const origin = requestOrigin(request);
   const supabase = await createClient();
   const {
     data: { user },

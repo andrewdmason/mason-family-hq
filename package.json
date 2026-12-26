@@ -2,11 +2,15 @@
   "name": "mason-family-hq",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "predev": "bash scripts/db-heal-local.sh",
     "dev": "next dev",
     "dev:agent": "node scripts/dev-agent.js",
     "build": "node scripts/deploy-migrate.mjs && next build",
+    "migrate:deploy": "node scripts/deploy-migrate.mjs --railway-pre-deploy",
     "start": "next start",
     "lint": "eslint",
     "seed:media": "node supabase/seed-journal-photos.mjs",
