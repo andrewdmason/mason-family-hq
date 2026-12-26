@@ -11,6 +11,7 @@ import { type NextRequest } from "next/server";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { agentAuthorized, agentUnauthorized } from "@/lib/agent/auth";
 import { buildCalendarMcpServer } from "./tools";
+import { requestOrigin } from "@/lib/http/origin";
 
 export const dynamic = "force-dynamic";
 // sync_calendar runs the sync in-process, which can take most of a minute.
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
   if (!agentAuthorized(req)) return agentUnauthorized();
 
   const server = buildCalendarMcpServer({
-    origin: new URL(req.url).origin,
+    origin: requestOrigin(req),
     authorization: req.headers.get("authorization") ?? "",
   });
   const transport = new WebStandardStreamableHTTPServerTransport({

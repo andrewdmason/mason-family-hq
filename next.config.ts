@@ -2,6 +2,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  // Names the build, so a page left open across a deploy finds out it's from an
+  // older one and reloads (see FreshnessGuard). Vercel names its own builds, and
+  // this is undefined there. The commit, not RAILWAY_DEPLOYMENT_ID: it has to be
+  // the same while building and while running, and Railway can run one build
+  // under several deployment ids.
+  deploymentId: process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 12),
   // pdfjs-dist ships an ESM build that must not be bundled/mangled by the
   // server compiler; keep it external so it loads as a real Node module.
   // @napi-rs/canvas supplies the DOMMatrix/ImageData/Path2D globals pdfjs needs

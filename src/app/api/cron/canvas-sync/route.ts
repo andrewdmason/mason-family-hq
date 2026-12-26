@@ -7,6 +7,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { syncAllCanvas } from "@/lib/canvas/sync";
 import { remindExpiringCanvasKeys } from "@/lib/canvas/reminders";
+import { requestOrigin } from "@/lib/http/origin";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -26,7 +27,7 @@ async function handle(req: Request): Promise<Response> {
     if (!r.ok) console.error("[canvas-sync] failed", student, r.error);
   }
   // A key about to run out (or just refused) gets the parents one email.
-  const reminders = await remindExpiringCanvasKeys(db, new URL(req.url).origin).catch((err) => {
+  const reminders = await remindExpiringCanvasKeys(db, requestOrigin(req)).catch((err) => {
     console.error("[canvas-sync] reminder failed", err);
     return 0;
   });

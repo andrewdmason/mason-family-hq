@@ -12,8 +12,9 @@ import { appleStartupImages } from "@/lib/pwa/apps";
 import "./globals.css";
 
 /**
- * Which build rendered this document. Vercel names every deployment; locally
- * there's one build at a time. Stamped on <body> so a page replayed from the
+ * Which build rendered this document. Vercel names every deployment, on Railway
+ * it's the commit (deploymentId in next.config.ts), and locally there's one
+ * build at a time. Stamped on <body> so a page replayed from the
  * app-shell cache can tell when the server has moved on to a newer build (and
  * reload before its server actions start failing) — see FreshnessGuard.
  */

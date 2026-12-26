@@ -5,6 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import { supabaseUrl, supabaseAnonKey } from "@/lib/supabase/config";
 import { ensureProvisioned } from "@/lib/journal/provisioning";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requestOrigin } from "@/lib/http/origin";
 
 // Google access tokens last ~1h; we don't get the exact expiry in the session, so
 // assume the standard hour. getValidGoogleToken refreshes within 5 min of this.
@@ -42,7 +43,8 @@ async function storeGoogleConnection(
 }
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
+  const origin = requestOrigin(request);
   const code = searchParams.get("code");
 
   if (code) {
