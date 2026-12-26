@@ -27,7 +27,7 @@ export function ReflectOnEventButton({
     start(async () => {
       try {
         const entryId = await startTimelineReflection(timelineEntryId);
-        router.push(`/journal/new?entry=${entryId}`);
+        router.push(`/journal/new?entry=${entryId}&start=question`);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Couldn't start a journal entry."

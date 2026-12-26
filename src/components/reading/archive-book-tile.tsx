@@ -86,7 +86,7 @@ export function ArchiveBookTile({
     startReflect(async () => {
       try {
         const entryId = await startBookReflection(book.id);
-        router.push(`/journal/new?entry=${entryId}`);
+        router.push(`/journal/new?entry=${entryId}&start=question`);
       } catch (err) {
         setReflectError(
           err instanceof Error ? err.message : "Couldn't start a journal entry."

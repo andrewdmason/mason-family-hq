@@ -138,7 +138,7 @@ type RecurringType = {
  * at least `recurrence_days` old (a rolling interval). Computed on render like
  * the rest of the badge — it clears the moment a post of that type is made, and
  * needs no background job. Clicking takes the user straight into the new-post
- * flow for that type (`/journal/new?type=<name>`).
+ * flow for that type (`/journal/new?start=question&type=<name>`).
  */
 export async function getRecurringDueNotifications(
   supabase: SupabaseClient,
@@ -192,7 +192,7 @@ export async function getRecurringDueNotifications(
         id: `recurring:${type.name}`,
         title: typeLabel(type.name) ?? type.name,
         reason,
-        href: `/journal/new?type=${encodeURIComponent(type.name)}`,
+        href: `/journal/new?start=question&type=${encodeURIComponent(type.name)}`,
       },
       overdueBy: daysSince === null ? Infinity : daysSince - type.recurrence_days,
     });
