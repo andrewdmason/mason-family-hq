@@ -1,5 +1,5 @@
 import { ChatSurface } from "@/components/journal/chat-surface";
-import { OpeningPicker } from "@/components/journal/opening-picker";
+import { NewPost } from "@/components/journal/new-post";
 import { JournalPhotoGallery } from "@/components/journal/journal-photo-gallery";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -20,23 +20,14 @@ export default async function NewEntryPage({
 }: {
   searchParams: Promise<{
     entry?: string;
-    start?: string;
-    type?: string;
     audience?: string;
   }>;
 }) {
-  const { entry: entryParam, start, type, audience } = await searchParams;
-  // Deep-link from the header's "New ▾" menu into a specific way to start.
-  const initialMode =
-    start === "freeform" ||
-    start === "quote" ||
-    start === "recap" ||
-    start === "link"
-      ? start
-      : undefined;
-  // Which app launched this compose: the Family app's "New" sets the picker to
-  // the family audience (share-friendly questions, visibility pre-set to
-  // family); the Journal app's sets it to private. The user can still change it.
+  // `start` and `type` (which template to open) are read by NewPost.
+  const { entry: entryParam, audience } = await searchParams;
+  // Which app launched this compose: the Family app's "New" pre-sets the post to
+  // family (and its questions to share-friendly ones); the Journal app's sets it
+  // to private. The user can still change it.
   const initialAudience =
     audience === "family" ? "family" : audience === "private" ? "private" : "any";
   const entry = entryParam
@@ -50,8 +41,8 @@ export default async function NewEntryPage({
     .eq("entry_id", entry.id)
     .order("created_at", { ascending: true });
 
-  // All question types (incl. disabled) power the "ask about something
-  // specific" menu in the picker; recurring ones also get their own trigger.
+  // All question types (incl. disabled) power the "ask about something else"
+  // menu; recurring ones are also offered as templates of their own.
   const { data: typeRows } = await supabase
     .from("journal_question_types")
     .select("name, recurrence_days")
@@ -60,12 +51,6 @@ export default async function NewEntryPage({
   const recurringTypeNames = (typeRows ?? [])
     .filter((t) => t.recurrence_days != null)
     .map((t) => t.name as string);
-
-  // Deep-link from a recurring post's "due" notification (/journal/new?type=…):
-  // force the picker straight into that type. Ignore an unknown type so a stale
-  // link just falls back to the normal picker.
-  const forcedType =
-    type && questionTypeNames.includes(type) ? type : undefined;
 
   const messageRows = (msgs ?? []) as JournalMessage[];
   const messages = messageRows.map((m) => ({
@@ -82,16 +67,15 @@ export default async function NewEntryPage({
 
   const photos = await getEntryPhotos(entry.id);
 
-  // A fresh open entry with no messages starts in the three-question picker;
-  // picking one inserts the opening message and hands off to the chat. A blank
-  // ("write freely") start skips the picker straight into an empty chat surface
-  // with question mode off — the writer can turn it on whenever they like.
-  const showPicker = messages.length === 0 && !entry.freeform_started_at;
+  // A fresh entry starts at the post templates. Once one is under way — an
+  // opening question picked, or a blank page started — it's the chat surface;
+  // a blank start has question mode off until the writer turns it on.
+  const unstarted = messages.length === 0 && !entry.freeform_started_at;
 
-  // The picker shows the page-level gallery above it (photos only, no attach
-  // action). The chat flow renders its own gallery inside ChatSurface so the
-  // attach action and chat toggle share one hover-revealed row above the title.
-  if (showPicker) {
+  // The gallery sits above the templates (photos only, no attach action). The
+  // chat flow renders its own inside ChatSurface so the attach action and chat
+  // toggle share one hover-revealed row above the title.
+  if (unstarted) {
     return (
       <>
         <JournalPhotoGallery
@@ -100,15 +84,13 @@ export default async function NewEntryPage({
           editable
           showAttachAction={false}
         />
-        <OpeningPicker
+        <NewPost
           entryId={entry.id}
           initialCandidates={entry.opening_candidates}
           initialRerollCount={entry.candidates_reroll_count}
           questionTypeNames={questionTypeNames}
           recurringTypeNames={recurringTypeNames}
-          initialMode={initialMode}
           initialAudience={initialAudience}
-          forcedType={forcedType}
         />
       </>
     );

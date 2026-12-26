@@ -3,22 +3,11 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  Camera,
-  ChevronDown,
-  FileText,
-  Link2,
-  Loader2,
-  MessageSquareQuote,
-  PencilLine,
-  Plus,
-  Sparkles,
-} from "lucide-react";
+import { ChevronDown, Loader2, Plus } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -30,19 +19,19 @@ import {
   detectMediaType,
   uploadJournalMedia,
 } from "@/lib/journal/photo-upload";
+import { POST_TEMPLATES } from "@/lib/journal/post-templates";
 
 /**
- * Split "New" button for an app header. The main segment opens today's entry
- * (the question picker) like the old "+". The dropdown jumps straight into one
- * of the other ways to start: write freely, start with a photo, post a link,
- * save a quote, or paste a recap. All but the photo deep-link into the picker via
- * `?start=`; the photo option is handled here because opening a file dialog
- * needs the click's user gesture, which a fresh page load lacks.
+ * Split "New" button for an app header. The main segment opens the post
+ * templates; the dropdown lists the same templates and jumps straight into one.
+ * All but the photo deep-link via `?start=`; the photo is handled here because
+ * opening a file dialog needs the click's user gesture, which a fresh page load
+ * lacks.
  *
  * `audience` pre-sets where the new entry goes: "family" (from the Family app)
  * or "personal" (from the Journal app). It's threaded into the editor via
  * `?audience=` and force-set as the new entry's visibility for the non-question
- * starts; the picker's audience control can still change it before you commit.
+ * starts; the audience control there can still change it before you commit.
  */
 export function JournalNewButton({
   audience,
@@ -92,47 +81,31 @@ export function JournalNewButton({
           render={
             <button
               type="button"
-              aria-label="More ways to start an entry"
+              aria-label="Choose a kind of post"
               className="inline-flex h-8 items-center rounded-r-md border-l px-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             />
           }
         >
           <ChevronDown className="size-4" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-60 font-serif">
-          <DropdownMenuItem onClick={() => router.push(`/journal/new?${q}`)}>
-            <Sparkles />
-            Start with a question
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={() => router.push(`/journal/new?${q}&start=freeform`)}
-          >
-            <PencilLine />
-            Start with your own words
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
-            {busy ? <Loader2 className="animate-spin" /> : <Camera />}
-            Start with a photo
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => router.push(`/journal/new?${q}&start=link`)}
-          >
-            <Link2 />
-            Post a link
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => router.push(`/journal/new?${q}&start=quote`)}
-          >
-            <MessageSquareQuote />
-            Save a quote
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => router.push(`/journal/new?${q}&start=recap`)}
-          >
-            <FileText />
-            Paste a chatbot recap
-          </DropdownMenuItem>
+        <DropdownMenuContent align="start" className="w-44 font-serif">
+          {POST_TEMPLATES.map(({ id, label, icon: Icon }) => (
+            <DropdownMenuItem
+              key={id}
+              onClick={() =>
+                id === "photo"
+                  ? fileInputRef.current?.click()
+                  : router.push(`/journal/new?${q}&start=${id}`)
+              }
+            >
+              {id === "photo" && busy ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <Icon />
+              )}
+              {label}
+            </DropdownMenuItem>
+          ))}
         </DropdownMenuContent>
       </DropdownMenu>
       <input
