@@ -1,0 +1,16 @@
+{
+  "kinds": [
+    {
+      "name": "recent-calendar",
+      "label": "Recent calendar",
+      "isRecurring": false,
+      "isDue": false
+    },
+    {
+      "name": "historical-followup",
+      "label": "Historical followup",
+      "isRecurring": false,
+      "isDue": false
+    }
+  ]
+}

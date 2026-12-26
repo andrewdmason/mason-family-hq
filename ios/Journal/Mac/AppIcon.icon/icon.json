@@ -1,0 +1,17 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "srgb:0.627,0.447,0.345,1.0",
+      "srgb:0.439,0.286,0.184,1.0"
+    ],
+    "orientation" : { "start" : { "x" : 0.5, "y" : 0 }, "stop" : { "x" : 0.5, "y" : 1 } }
+  },
+  "groups" : [
+    {
+      "layers" : [ { "image-name" : "notebook.svg", "name" : "notebook", "glass" : true } ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : { "squares" : "shared" }
+}

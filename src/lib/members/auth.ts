@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { bearerCaller } from "@/lib/supabase/caller";
 
 // Both lookups below are request-cached with React's cache(): a single page
 // render asks "who is this?" from several spots (the global header, the page,
@@ -19,6 +20,9 @@ import { createClient } from "@/lib/supabase/server";
 // verifies it locally, so the gate and the page always agree — and there's no
 // per-render network call.
 const getAuthUser = cache(async (): Promise<{ id: string; email?: string } | null> => {
+  const caller = bearerCaller();
+  if (caller) return { id: caller.userId };
+
   const client = await createClient();
   const { data } = await client.auth.getClaims();
   const sub = data?.claims?.sub;

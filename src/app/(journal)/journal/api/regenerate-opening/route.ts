@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { withCaller } from "@/lib/supabase/caller";
 import { createClient } from "@/lib/supabase/server";
 import { requireUserId } from "@/lib/members/auth";
 import { generateCandidates } from "@/lib/journal/opening-candidates";
@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 // just rejected. An optional `categoryName` forces the whole new set into a
 // single question type (the user asked for a specific kind). The reroll count
 // is still tracked (it keys the picker's re-animation) but isn't capped.
-export async function POST(req: NextRequest) {
+export const POST = withCaller(async (req) => {
   const body = (await req.json()) as {
     entryId?: string;
     categoryName?: string;
@@ -103,4 +103,4 @@ export async function POST(req: NextRequest) {
   }
 
   return Response.json({ candidates, rerollCount });
-}
+});

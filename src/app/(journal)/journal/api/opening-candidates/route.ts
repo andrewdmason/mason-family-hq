@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { withCaller } from "@/lib/supabase/caller";
 import { createClient } from "@/lib/supabase/server";
 import { generateCandidates } from "@/lib/journal/opening-candidates";
 import { normalizeCandidates } from "@/lib/journal/candidates";
@@ -7,7 +7,7 @@ import type { JournalOpeningCandidate } from "@/lib/types";
 
 export const runtime = "nodejs";
 
-export async function POST(req: NextRequest) {
+export const POST = withCaller(async (req) => {
   const body = (await req.json()) as { entryId?: string; tz?: string };
   const entryId = body.entryId;
   if (!entryId) {
@@ -80,4 +80,4 @@ export async function POST(req: NextRequest) {
     candidates,
     rerollCount: entry.candidates_reroll_count,
   });
-}
+});

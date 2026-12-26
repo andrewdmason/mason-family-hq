@@ -1,0 +1,45 @@
+{
+  "post": {
+    "id": "95ccd091-1ed5-46c8-8dc4-48ba705f4ae7",
+    "date": "2026-12-26",
+    "kind": "quote",
+    "isOpen": false,
+    "visibility": "private",
+    "title": null,
+    "summary": null,
+    "category": null,
+    "quote": "[verify] Quote",
+    "attribution": "Me",
+    "link": null,
+    "photos": [
+      {
+        "id": "af6b3d6f-c2d4-4a5e-ba89-708e6676a96b",
+        "url": "https://example.com/photo.jpg",
+        "videoUrl": null
+      }
+    ],
+    "isMakingPhoto": false,
+    "author": null,
+    "commenters": [],
+    "isMine": true,
+    "isUnread": false,
+    "closedAt": "2026-12-26T19:42:31.458Z"
+  },
+  "recap": null,
+  "messages": [],
+  "blocks": [
+    {
+      "index": 0,
+      "isQuestion": false,
+      "content": "[verify] Quote"
+    }
+  ],
+  "comments": [],
+  "canComment": false,
+  "canManagePhotos": true,
+  "canModerate": true,
+  "questionMode": false,
+  "timerFlippedOff": false,
+  "timerStartedAt": null,
+  "draft": ""
+}

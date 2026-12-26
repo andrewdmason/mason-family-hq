@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getIsOwner, requireUserId } from "@/lib/members/auth";
 import { resolveSettingsScope } from "@/lib/journal/scope";
 import { todayLocal } from "@/lib/journal/today";
+import { pruneAbandonedEntries } from "@/lib/journal/unstarted-entries";
 import { runWrap } from "@/lib/journal/wrap";
 import { fetchLinkPreview } from "@/lib/journal/link-preview";
 import { parseLinkUrl } from "@/lib/journal/link-url";
@@ -54,39 +55,6 @@ async function entrySessionDone(
   }
   if (!anchor) return false;
   return Date.now() - new Date(anchor).getTime() >= TIMER_DURATION_MS;
-}
-
-/**
- * Delete abandoned entries: open entries from a past day that were never
- * started (no opening question picked, no freeform writing) and have no photos.
- * These are rows left behind by visiting /journal/new without writing — an
- * entry row is inserted on page load, so navigating away leaves an empty one.
- * Today's empty entry is kept so it can be resumed by getOrCreateTodayEntry.
- */
-async function pruneAbandonedEntries(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  today: string
-): Promise<void> {
-  const { data: stale } = await supabase
-    .from("journal_entries")
-    .select("id")
-    .eq("status", "open")
-    .is("opening_question", null)
-    .is("freeform_started_at", null)
-    .neq("entry_date", today);
-  if (!stale || stale.length === 0) return;
-
-  const ids = stale.map((r) => r.id as string);
-  const { data: photoRows } = await supabase
-    .from("journal_entry_photos")
-    .select("entry_id")
-    .in("entry_id", ids);
-  const withPhotos = new Set((photoRows ?? []).map((r) => r.entry_id as string));
-
-  const toDelete = ids.filter((id) => !withPhotos.has(id));
-  if (toDelete.length > 0) {
-    await supabase.from("journal_entries").delete().in("id", toDelete);
-  }
 }
 
 type EditorEntry = {
@@ -209,9 +177,11 @@ export async function getEntryById(entryId: string): Promise<EditorEntry> {
 /**
  * Create a fresh entry that starts straight in freeform mode, skipping the
  * opening-question picker. Used when a new entry is initiated by dropping
- * photos onto the journal list. Returns the new entry id.
+ * photos onto the journal list, or by the native app. Returns the new entry id.
  */
-export async function createFreeformEntry(): Promise<string> {
+export async function createFreeformEntry(
+  visibility?: JournalVisibility
+): Promise<string> {
   const supabase = await createClient();
   const userId = await requireUserId(supabase);
   const date = await todayLocal();
@@ -225,6 +195,7 @@ export async function createFreeformEntry(): Promise<string> {
       // want the interviewer to respond.
       question_mode: false,
       user_id: userId,
+      ...(visibility ? { visibility } : {}),
     })
     .select("id")
     .single();

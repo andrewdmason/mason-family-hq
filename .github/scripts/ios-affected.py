@@ -22,6 +22,7 @@ APPS = {
     "Tuttles": {"test": ["Tuttles"], "mac": ["TuttlesMac"]},
     "Workouts": {"test": ["Workouts"]},
     "Calendar": {"test": ["Calendar"], "mac": ["CalendarMac"]},
+    "Journal": {"mac": ["JournalMac"]},
     "Reader": {"test": ["Reader"]},
 }
 

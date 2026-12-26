@@ -1364,6 +1364,36 @@ is whoever signs in.
   Mac): `--now`, `--day 1` for tomorrow, `--plain` for the plain list,
   `--earlier` with what's been unfolded.
 
+## Journal (Mac)
+
+The journal at a desk (scheme `JournalMac`, `Journal/Mac`). It has the name of
+Apple's Journal, which lives in `/System/Applications`; ours has a brown
+notebook for an icon. Andrew asked for it to feel like Tumblr: the kinds of post side by side across the top of the feed,
+with a question as one of them and none of them the default.
+
+- **One window.** Journal and Family are the two feeds (⌘1, ⌘2). Text (⌘N) and
+  Photo open a page to write on that looks like the post will; Quote, Link,
+  Recap and Question are a sheet over the feed. Dropping photos on the window
+  starts a photo post. Recurring questions sit under the templates.
+- **Everything goes through the website**: `/journal/api/app/<action>`
+  (`src/lib/journal/app-posts.ts`), with the app's sign-in as a bearer token
+  (`src/lib/supabase/caller.ts`), plus the web journal's own streaming routes
+  for the interviewer. The rules for who sees what stay on the server.
+  `npm run verify:journal-app -- http://localhost:<port>` tries all of it
+  against a local server; add `--fixtures` when an answer's shape changes, which
+  refreshes what the app's tests decode.
+- **Writing saves itself** (`Shared/Writing.swift`): a post is made on the
+  website at the first word, saved at each pause and on quitting, and deleted
+  again if it's left empty.
+- `Journal/Shared` is meant for the iPhone app too: no window code in it.
+- `scripts/install-journal-mac.sh` builds it and puts it in Applications, signed
+  for this Mac only. It isn't published for other Macs yet.
+- Tests (`Journal/Tests`) have no host app, so running them never opens a
+  window. CI builds the app without running them.
+- `--demo` runs on a made-up journal with no sign-in; `--website=<url>` uses
+  another server. In a debug build `--demo --render=<folder>` writes a picture
+  of every page and quits without opening a window (`Mac/DebugRender.swift`).
+
 ## Reader
 
 The website's Reader as an iPhone and iPad app (bundle id `io.mason.reader`),

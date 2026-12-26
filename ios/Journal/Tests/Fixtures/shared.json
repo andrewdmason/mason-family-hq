@@ -1,0 +1,56 @@
+{
+  "post": {
+    "id": "0936c3d4-96e2-459d-a0d2-15efc4946ad7",
+    "date": "2020-02-03",
+    "kind": "standard",
+    "isOpen": false,
+    "visibility": "family",
+    "title": "[verify] Edited",
+    "summary": null,
+    "category": null,
+    "quote": null,
+    "attribution": null,
+    "link": null,
+    "photos": [],
+    "isMakingPhoto": false,
+    "author": "Rosa",
+    "commenters": [
+      "Theo"
+    ],
+    "isMine": false,
+    "isUnread": false,
+    "closedAt": "2026-12-26T19:42:31.108Z"
+  },
+  "recap": null,
+  "messages": [
+    {
+      "id": "c9e6d564-e86c-478a-b544-52a5c3c235ca",
+      "role": "user",
+      "content": "Three."
+    }
+  ],
+  "blocks": [
+    {
+      "index": 0,
+      "isQuestion": false,
+      "content": "Three."
+    }
+  ],
+  "comments": [
+    {
+      "id": "b345331e-5b97-4214-9ff2-1e952efac7f9",
+      "block": 0,
+      "content": "Lovely",
+      "author": "Rosa",
+      "isMine": true,
+      "createdAt": "2026-12-26T19:42:31.316Z"
+    }
+  ],
+  "canComment": true,
+  "canManagePhotos": false,
+  "canModerate": false,
+  "questionMode": false,
+  "timerFlippedOff": false,
+  "timerStartedAt": "2026-12-26T19:42:30.954Z",
+  "draft": ""
+}

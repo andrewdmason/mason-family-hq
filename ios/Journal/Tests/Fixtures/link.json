@@ -1,0 +1,48 @@
+{
+  "post": {
+    "id": "701d6c22-f618-415a-8bc3-57f2de7a2171",
+    "date": "2026-12-26",
+    "kind": "link",
+    "isOpen": false,
+    "visibility": "private",
+    "title": "unreachable.invalid/verify",
+    "summary": null,
+    "category": null,
+    "quote": null,
+    "attribution": null,
+    "link": {
+      "url": "https://unreachable.invalid/verify",
+      "host": "unreachable.invalid",
+      "label": "unreachable.invalid/verify",
+      "embed": "card",
+      "note": "A note",
+      "description": null,
+      "imageUrl": null,
+      "siteName": null
+    },
+    "photos": [],
+    "isMakingPhoto": false,
+    "author": null,
+    "commenters": [],
+    "isMine": true,
+    "isUnread": false,
+    "closedAt": "2026-12-26T19:42:31.523Z"
+  },
+  "recap": null,
+  "messages": [],
+  "blocks": [
+    {
+      "index": 0,
+      "isQuestion": false,
+      "content": ""
+    }
+  ],
+  "comments": [],
+  "canComment": false,
+  "canManagePhotos": true,
+  "canModerate": true,
+  "questionMode": false,
+  "timerFlippedOff": false,
+  "timerStartedAt": null,
+  "draft": ""
+}
