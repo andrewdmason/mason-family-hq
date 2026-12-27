@@ -251,8 +251,8 @@ starts there too.
   minutes of Vocab and Formulas for each level, and days off. The app draws what `/tuttles/api/today` sends, so
   changing any of it is a deploy, not a new app. `npm run
   verify:tuttles-study-plan` checks it.
-- One practice section a day until the day before the test: the next in
-  Practice Tests' own order (`src/lib/tuttles/sections.ts`), done when one is
+- One practice section a day until the day before the test: the one
+  Practice Tests has next (`src/lib/tuttles/sections.ts`), done when one is
   finished that day. If the app has none to give, the day's is on Test
   Innovators and checked off by the kid (`tuttles_study_checks`).
 - The last week and the next are kept on the device, so it opens with no
@@ -320,11 +320,13 @@ at the top counting up from nothing.
 `Tuttles/Shared/Sections`: one ISEE section a day for each kid up to the test
 (2027-01-11), taken against its real clock and then gone over.
 
-- The website keeps the order, the questions and the results
-  (`/tuttles/api/sections`, `src/lib/tuttles/sections.ts`): Verbal,
-  Quantitative, Reading, Mathematics, over and over for 18 days. The order is
-  worked out from what's been taken, so a missed day moves everything along
-  rather than skipping one.
+- The website keeps the questions and the results, and chooses what's next
+  (`/tuttles/api/sections`, `sectionPlan` in `src/lib/tuttles/sections.ts`):
+  the kind each kid needs the most help with, by the real estimate of their
+  stanine (not the one shown, which only goes up), leaving out questions raced
+  through. At most two days running and three in a week of one kind, and none
+  goes a week without. Today's is settled by how things stood when the day
+  began. `ASKED_FOR` there sets a day's by hand.
 - Reading sections are whole tests of the passages already loaded for Reading,
   the last ones first; Reading's own practice leaves those alone
   (`SectionStore.passages`). The other three come from `tuttles_sections`
@@ -358,7 +360,7 @@ at the top counting up from nothing.
   applicants to 6th grade (Lower) and 8th (Middle), 2018–2019. ERB doesn't
   publish where each stanine starts, so that's read off a normal curve through
   the quartiles. Only what was right in the time counts.
-- `npm run verify:tuttles-sections` checks the order and every question.
+- `npm run verify:tuttles-sections` checks how they're chosen and every question.
 
 ### Likely stanines
 

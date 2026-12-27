@@ -11,7 +11,7 @@
 // Pure functions, checked by scripts/verify-tuttles-stanine-steps.mts; the
 // reading and writing is in readiness-db.ts.
 
-import type { Evidence, Range } from "@/lib/tuttles/readiness";
+import { rangeOn, type Evidence, type Range } from "@/lib/tuttles/readiness";
 import type { SectionKind, SectionLevel } from "@/lib/tuttles/sections";
 
 /**
@@ -37,12 +37,28 @@ const NORMS: Record<SectionLevel, Record<SectionKind, [none: number, all: number
 /** Stanines to a quartile's distance from the middle. */
 const PER_QUARTILE = 2 * 0.6745;
 
-/** The stanine a share of a section right comes to, as the app rounds it. */
-export function stanineOf(level: SectionLevel, kind: SectionKind, share: number): number {
+/** The stanine a share of a section right comes to, before it's rounded. */
+function stanineAt(level: SectionLevel, kind: SectionKind, share: number): number {
   const [none, all, quarter, half, threeQuarters] = NORMS[level][kind];
   const scaled = none + (all - none) * share;
   const side = scaled >= half ? threeQuarters - half : half - quarter;
-  return Math.round(Math.min(9, Math.max(1, 5 + (PER_QUARTILE * (scaled - half)) / side)));
+  return Math.min(9, Math.max(1, 5 + (PER_QUARTILE * (scaled - half)) / side));
+}
+
+/** The same, as the app rounds it. */
+export const stanineOf = (level: SectionLevel, kind: SectionKind, share: number) => Math.round(stanineAt(level, kind, share));
+
+/**
+ * Where a kid stands in each section at the end of `day`, in stanines so the
+ * four can be compared: the middle of the real estimate, not the one that's
+ * shown. The usual applicant's, 5, where there's too little to say.
+ */
+export function sectionLevels(level: SectionLevel, day: string, evidence: Evidence): Record<SectionKind, number> {
+  const at = (kind: SectionKind) => {
+    const range = rangeOn(level, kind, day, evidence);
+    return range ? stanineAt(level, kind, (range.low + range.high) / 2) : 5;
+  };
+  return { verbal: at("verbal"), quantitative: at("quantitative"), reading: at("reading"), math: at("math") };
 }
 
 /** The share of a section right in the middle of a stanine: how a shown one is sent, since the app makes its own stanine of a share. */

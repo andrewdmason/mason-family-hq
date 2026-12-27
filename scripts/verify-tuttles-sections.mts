@@ -1,49 +1,57 @@
 /**
- * Practice test sections (src/lib/tuttles/sections.ts): the order they come
- * in, how reading ones are made up, and what a device may send.
+ * Practice test sections (src/lib/tuttles/sections.ts): which comes
+ * next, how reading ones are made up, and what a device may send.
  *
  *   npm run verify:tuttles-sections
  */
 
 import assert from "node:assert/strict";
 import {
-  SECTION_ORDER, mergeRetried, minutesFor, missesLeft, parseSectionResults, passageIds, readingId, readingSection, readingSections,
+  mergeRetried, minutesFor, missesLeft, parseSectionResults, passageIds, readingId, readingSection, readingSections,
   rushed, sectionPlan, sectionProblems, toReview, type SectionContent, type SectionKind, type SectionLevel, type StoredPassage, type StoredSection,
 } from "../src/lib/tuttles/sections";
+import { addDays } from "../src/lib/words/schedule";
 
 import lower from "../src/lib/tuttles/sections-content/lower.json";
 import middle from "../src/lib/tuttles/sections-content/middle.json";
 
 const none: Record<SectionKind, string[]> = { verbal: [], quantitative: [], reading: [], math: [] };
 
-// The order: 18 days, December 24 to January 10.
-const count = (k: SectionKind) => SECTION_ORDER.filter((s) => s === k).length;
-assert.equal(SECTION_ORDER.length, 18);
-assert.deepEqual([count("verbal"), count("quantitative"), count("reading"), count("math")], [5, 5, 4, 4]);
-
-// With only reading there, reading comes to the front, and there's one each day until it runs out.
-const reading = { ...none, reading: ["r1", "r2", "r3", "r4", "r5"] };
-let plan = sectionPlan([], reading);
-assert.deepEqual(plan[0], { kind: "reading", section: "r1" });
-assert.deepEqual(plan[1], { kind: "verbal", section: null });
-assert.equal(plan.length, 18);
-plan = sectionPlan([{ section: "r1", kind: "reading" }], reading);
-assert.equal(plan[0].section, "r2");
-assert.equal(plan.length, 17);
-// Once there are questions for the one that waited, it's next.
-plan = sectionPlan([{ section: "r1", kind: "reading" }], { ...reading, verbal: ["v1"] });
-assert.deepEqual(plan[0], { kind: "verbal", section: "v1" });
-// Out of everything but reading, and of reading's places in the order: another reading one stands in.
-plan = sectionPlan(["r1", "r2", "r3", "r4"].map((section) => ({ section, kind: "reading" as const })), reading);
-assert.deepEqual(plan[0], { kind: "reading", section: "r5" });
+// Which comes next: the one they need the most help with, within limits.
+const KINDS = ["verbal", "quantitative", "reading", "math"] as const;
+const stock = (n: number) => Object.fromEntries(KINDS.map((k) => [k, Array.from({ length: n }, (_, i) => `${k}${i + 1}`)])) as typeof none;
+const span = (from: string, n: number) => Array.from({ length: n }, (_, i) => addDays(from, i));
+const took = (kind: SectionKind, day: string) => ({ section: `${kind}1`, kind, day });
+const kinds = (p: { kind: SectionKind }[]) => p.map((s) => s.kind);
+const level = { verbal: 6, quantitative: 4, reading: 7, math: 3 };
+const round = [took("verbal", "2026-03-01"), took("quantitative", "2026-03-02"), took("reading", "2026-03-04"), took("math", "2026-03-05")];
+const days = span("2026-03-06", 14);
+let plan = sectionPlan(round, stock(9), level, days);
+// The lowest again the day after, but not a third day running; and Verbal once it's been a week.
+assert.deepEqual(kinds(plan.slice(0, 3)), ["math", "quantitative", "verbal"]);
+assert.equal(plan[0].section, "math2");
 assert.equal(plan.length, 14);
-assert.equal(sectionPlan(["r1", "r2", "r3", "r4", "r5"].map((section) => ({ section, kind: "reading" as const })), reading).length, 13);
-// None is handed out twice, and with everything there it's the plain order.
-const all = Object.fromEntries((["verbal", "quantitative", "reading", "math"] as const).map((k) => [k, [1, 2, 3, 4, 5].map((n) => k + n)])) as typeof none;
-plan = sectionPlan([], all);
-assert.deepEqual(plan.map((s) => s.kind), SECTION_ORDER);
-assert.equal(new Set(plan.map((s) => s.section)).size, 18);
-assert.deepEqual(sectionPlan([], none).filter((s) => s.section), []);
+assert.equal(new Set(plan.map((s) => s.section)).size, 14);
+const whole = [...round, ...plan.map((s, i) => ({ kind: s.kind, day: days[i] }))];
+for (const day of days) {
+  const week = whole.filter((t) => t.day > addDays(day, -7) && t.day <= day).map((t) => t.kind);
+  for (const k of KINDS) assert.ok(week.filter((w) => w === k).length <= 3, `${k} in the week to ${day}`);
+}
+for (let i = 2; i < whole.length; i++) assert.ok(new Set(whole.slice(i - 2, i + 1).map((t) => t.kind)).size > 1);
+// As another falls behind it takes over.
+assert.equal(sectionPlan(round, stock(9), { ...level, quantitative: 2 }, days)[0].kind, "quantitative");
+// One asked for goes first, unless there are none.
+assert.equal(sectionPlan(round, stock(9), level, days, { "2026-03-06": "reading" })[0].kind, "reading");
+assert.equal(sectionPlan(round, { ...stock(9), reading: [] }, level, days, { "2026-03-06": "reading" })[0].kind, "math");
+// With none taken, each has a turn, the lowest first.
+assert.deepEqual(kinds(sectionPlan([], stock(9), level, days).slice(0, 4)), ["math", "quantitative", "verbal", "reading"]);
+// One that runs out leaves its days to the rest, even past the limits; and none is given twice.
+plan = sectionPlan(round, { ...stock(9), math: ["math1", "math2"] }, level, days);
+assert.equal(plan.filter((s) => s.kind === "math").length, 1);
+assert.ok(plan.every((s) => s.section));
+plan = sectionPlan([], { ...none, reading: ["r1", "r2", "r3", "r4"] }, level, span("2027-01-05", 6));
+assert.deepEqual(plan.map((s) => s.section), ["r1", "r2", "r3", "r4", null, null]);
+assert.deepEqual(sectionPlan(round, stock(9), level, []), []);
 
 // Reading sections: whole tests from the end of the book, leaving out any part read, then the leftovers.
 const book = [1, 2, 3].flatMap((t) => [1, 2, 3, 4, 5].map((n) => `lb-0${t}-${n}`)).concat("lb-9-5");
