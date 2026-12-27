@@ -190,7 +190,8 @@ are in `src/lib/tuttles/prompt.ts`.
   last miss, a week or more from the first to the last, one of them a synonym
   question; a miss after that takes it back off (`MASTERY` in
   `src/lib/words/schedule.ts`). A day asks for 50 to 100 questions by how far
-  along they are, settled when the day begins (`words_goal_days`). A refresher,
+  along they are, settled when the day begins (`words_goal_days`). More than
+  fifty is two parts, each its own line on Today and the Parent Dashboard. A refresher,
   ten mastered words on top of the day's questions, comes every third day.
   Every ten more words mastered pays a gem and 50 coins. `npm run
   verify:words-goal` checks it, and `npm run words:parity` writes what the

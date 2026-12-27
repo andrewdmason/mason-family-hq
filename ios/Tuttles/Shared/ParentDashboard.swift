@@ -952,7 +952,7 @@ enum DemoDashboard {
         let day = MathStore.day(), answered = DemoVocab.answered(kid.id)
         let formulas = FormulasStore.shared.day(day), times = TimesStore.shared.day(day), read = ReadingStore.shared.done(on: day)
         return .init(day: day, vocabMs: answered * 12_000, vocabAnswered: answered, vocabCorrect: answered * 4 / 5,
-                     vocabDone: answered >= VocabRuleSet.dayQuestions,
+                     vocabDone: DemoVocab.goal(kid.level, answered).done,
                      mathAnswered: 0, mathCorrect: 0, mastered: mastered,
                      readingDone: read.count, readingAnswered: read.map(\.total).reduce(0, +), readingCorrect: read.map(\.correct).reduce(0, +),
                      readingMs: read.map(\.ms).reduce(0, +), formulasMs: formulas.ms, formulasAnswered: formulas.answered,

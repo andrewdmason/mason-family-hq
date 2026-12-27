@@ -9,7 +9,7 @@ import Foundation
 /// One thing to do on a day.
 struct StudyItem: Codable, Hashable, Identifiable {
     let id: String
-    /// Where it's done: "vocab", "refresher" (of mastered words, in Vocab too), "formulas", "times", "reading", or "section" for a practice test section.
+    /// Where it's done: "vocab", "vocab2" (the second half of a big day of it), "refresher" (of mastered words, in Vocab too), "formulas", "times", "reading", or "section" for a practice test section.
     let kind: String
     var title: String
     var detail: String
@@ -20,6 +20,8 @@ struct StudyItem: Codable, Hashable, Identifiable {
     var met: Bool
     /// Done where the app can't see, so they check it off.
     let byHand: Bool
+    /// For a half of the day's Vocab: how many of its questions come before this one.
+    var after: Int? = nil
     /// How the day's practice section went, once it's been taken. Nil too from an older website.
     var score: Score? = nil
 
@@ -33,7 +35,7 @@ struct StudyItem: Codable, Hashable, Identifiable {
     /// The screen it's done on; nil when it isn't one of the app's.
     var route: Route? {
         switch kind {
-        case "vocab", "refresher": .vocab
+        case "vocab", "vocab2", "refresher": .vocab
         case "formulas": .formulas
         case "times": .times
         case "reading": .reading
@@ -119,7 +121,7 @@ extension ChatStore {
             if item.kind == "section" { return item.byHand ? item : sectionHere(item, on: today) }
             let unit = switch item.kind {
             case "reading", "times", "refresher": "count"
-            case "formulas", "vocab": item.unit
+            case "formulas", "vocab", "vocab2": item.unit
             default: "ms"
             }
             return item.with(atLeast: studiedHere(item, on: today), in: unit)
@@ -151,9 +153,10 @@ extension ChatStore {
         }
         guard !isDemo, let ownerID else { return nil }
         switch item.kind {
-        case "vocab":
+        case "vocab", "vocab2":
             // (Minutes from a website from before Vocab was counted in questions.)
             guard !item.isTimed, let overview = vocab?.overview, overview.today == day, let goal = overview.day else { return nil }
+            if let after = item.after { return goal.done ? item.goal : min(item.goal, max(0, goal.answered - after)) }
             return goal.done ? max(item.goal, goal.answered) : min(goal.answered, item.goal - 1)
         case "refresher":
             guard let overview = vocab?.overview, overview.today == day else { return nil }
@@ -247,8 +250,8 @@ enum DemoStudyPlan {
             if back == 0 ? args.contains("--today-off") : back == -3 { return StudyDay(day: day, off: true, items: []) }
             if back == 0, !args.contains("--today-done") { return StudyDay(day: day, off: false, items: now(kid, today)) }
             let missed = back == -5
-            return StudyDay(day: day, off: false, items: [
-                vocab(kid, 54), formulas(done: missed ? 5 : 12, of: 12), tables(done: 20, of: 20),
+            return StudyDay(day: day, off: false, items: vocab(kid, 95) + [
+                formulas(done: missed ? 5 : 12, of: 12), tables(done: 20, of: 20),
                 section(SectionKind.quantitative.testTitle, missed ? "" : "30 of 37 right.", done: !missed, score: missed ? nil : .init(correct: 30, total: 37)),
             ])
         }
@@ -257,17 +260,22 @@ enum DemoStudyPlan {
     private static func now(_ kid: DemoFamily.Kid, _ today: String) -> [StudyItem] {
         let set = FormulasStore.shared.today
         let times = TimesStore.shared
-        let known = [vocab(kid, DemoVocab.answered(kid.id)), formulas(done: set.done, of: set.total),
-                     tables(done: times.right(on: today), of: DemoTimes.goal(kid.level, times.known))].filter { $0.goal > 0 }
+        let known = (vocab(kid, DemoVocab.answered(kid.id)) + [formulas(done: set.done, of: set.total),
+                     tables(done: times.right(on: today), of: DemoTimes.goal(kid.level, times.known))]).filter { $0.goal > 0 }
         if let last = SectionStore.shared.taken(on: today) { return known + [section("", "", done: false).taken(last)] }
         guard let next = SectionStore.shared.next else { return known }
         return known + [section(next.kind.testTitle, "\(next.minutes) minute\(next.minutes == 1 ? "" : "s")", done: false)]
     }
 
-    private static func vocab(_ kid: DemoFamily.Kid, _ answered: Int) -> StudyItem {
-        let goal = DemoVocab.goal(kid.level, answered)
-        return .init(id: "vocab", kind: "vocab", title: "Vocab", detail: goal.suggestion ?? "", unit: "count", goal: goal.goal, amount: answered,
-                     met: goal.done, byHand: false)
+    private static func vocab(_ kid: DemoFamily.Kid, _ answered: Int) -> [StudyItem] {
+        let day = DemoVocab.goal(kid.level, answered)
+        guard let parts = day.parts else {
+            return [.init(id: "vocab", kind: "vocab", title: "Vocab", detail: day.suggestion ?? "", unit: "count", goal: day.goal, amount: answered, met: day.done, byHand: false)]
+        }
+        return parts.enumerated().map { n, part in
+            .init(id: n == 0 ? "vocab" : "vocab2", kind: n == 0 ? "vocab" : "vocab2", title: "Vocab, part \(n + 1)", detail: "", unit: "count",
+                  goal: part.goal, amount: part.answered, met: part.done, byHand: false, after: n == 0 ? 0 : parts[0].goal)
+        }
     }
 
     private static func formulas(done: Int, of total: Int) -> StudyItem {
