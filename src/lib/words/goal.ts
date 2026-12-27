@@ -26,7 +26,7 @@ export const goalWords = (level: Level): string[] | null => WORDS[level];
 /** The last day of it: the day before the test. */
 export const GOAL_BY = addDays(TEST_DATE, -1);
 /** The first day of it, which is the first that can ask for more than fifty. */
-export const GOAL_FROM = "2026-12-28";
+export const GOAL_FROM = "2026-12-27";
 
 /** A day's questions, at least and at most. */
 export const ASK_LEAST = 50;
