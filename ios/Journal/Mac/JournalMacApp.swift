@@ -170,6 +170,9 @@ struct JournalWindow: View {
         } isTargeted: { over in
             if case .write = model.path.last { isTargeted = over } else { isTargeted = over && model.path.isEmpty }
         }
+        .background {
+            WindowPaste(canPaste: { model.isOnFeed && Pasted.isOn(.general) }, paste: { model.start(Pasted(.general)) })
+        }
         .fileImporter(
             isPresented: $model.isPickingPhotos, allowedContentTypes: MediaFile.types, allowsMultipleSelection: true
         ) { result in

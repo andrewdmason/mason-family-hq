@@ -612,6 +612,7 @@ targets:
       - path: Journal/Tests
       - path: Journal/Mac/Style.swift
       - path: Journal/Mac/WritingText.swift
+      - path: Journal/Mac/Pasting.swift
       - path: Journal/Shared
     dependencies:
       - package: MasonKit

@@ -1374,7 +1374,11 @@ with a question as one of them and none of them the default.
 - **One window.** Journal and Family are the two feeds (⌘1, ⌘2). Text (⌘N) and
   Photo open a page to write on that looks like the post will; Quote, Link,
   Recap and Question are a sheet over the feed. Dropping photos on the window
-  starts a photo post. Recurring questions sit under the templates.
+  starts a photo post, and pasting on the feed starts whichever kind the
+  clipboard holds, filled in: photos, a link, a quote (words in quotation
+  marks, with who said it after a dash) or text (`Shared/Pasted.swift`). Recap
+  asks which: the recurring questions with "recap" in their name, or a
+  chatbot's. Other recurring questions sit beside Question.
 - **Everything goes through the website**: `/journal/api/app/<action>`
   (`src/lib/journal/app-posts.ts`), with the app's sign-in as a bearer token
   (`src/lib/supabase/caller.ts`), plus the web journal's own streaming routes

@@ -135,6 +135,63 @@ final class WritingTests: XCTestCase {
 
 @MainActor
 final class PageTextViewTests: XCTestCase {
+    /// The clipboard, holding these and nothing else.
+    private func clipboard(_ fill: (NSPasteboard) -> Void) -> NSPasteboard {
+        let board = NSPasteboard.withUniqueName()
+        board.clearContents()
+        fill(board)
+        return board
+    }
+
+    private var tiff: Data {
+        NSImage(size: .init(width: 4, height: 4), flipped: false) { $0.fill(); return true }.tiffRepresentation!
+    }
+
+    func testPastedWords() {
+        XCTAssertEqual(Pasted(words: " https://example.com/a?b=c\n"), .link("https://example.com/a?b=c"))
+        XCTAssertEqual(Pasted(words: "www.example.com"), .link("www.example.com"))
+        XCTAssertEqual(Pasted(words: "Done."), .text("Done."))
+        XCTAssertEqual(Pasted(words: "See https://example.com"), .text("See https://example.com"))
+        XCTAssertEqual(Pasted(words: "“Stay a while.”"), .quote("Stay a while.", attribution: ""))
+        XCTAssertEqual(Pasted(words: "\"Stay a while.\"\n— Rosa, at the door"), .quote("Stay a while.", attribution: "Rosa, at the door"))
+        XCTAssertEqual(Pasted(words: "“Stay,” she said. “Please.”"), .text("“Stay,” she said. “Please.”"))
+        XCTAssertNil(Pasted(words: " \n"))
+    }
+
+    func testPastedPictures() throws {
+        func isPicture(_ board: NSPasteboard) -> Bool {
+            guard case .media(let files) = Pasted(board) else { return false }
+            return files.count == 1 && files.allSatisfy { MediaFile.canTake($0) && NSImage(contentsOf: $0) != nil }
+        }
+        let screenshot = clipboard { $0.setData(tiff, forType: .tiff) }
+        XCTAssertTrue(Pasted.isOn(screenshot))
+        XCTAssertTrue(isPicture(screenshot))
+        // A browser's copied picture brings its address along.
+        XCTAssertTrue(isPicture(clipboard { $0.setData(tiff, forType: .tiff); $0.setString("https://example.com/a.png", forType: .string) }))
+        // A word processor's words bring a picture of themselves.
+        XCTAssertEqual(Pasted(clipboard { $0.setData(tiff, forType: .tiff); $0.setString("Hello", forType: .string) }), .text("Hello"))
+
+        let photo = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).tiff.png")
+        try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])).write(to: photo)
+        XCTAssertTrue(isPicture(clipboard { $0.writeObjects([photo as NSURL]) }))
+        XCTAssertNil(Pasted(clipboard { $0.writeObjects([URL(filePath: "/tmp/taxes.pdf") as NSURL]) }))
+        XCTAssertFalse(Pasted.isOn(clipboard { _ in }))
+    }
+
+    func testPasteReachesTheWindow() {
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 100, height: 100), styleMask: .titled, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        var pastes = 0
+        let anchor = WindowPaste.Anchor()
+        anchor.catcher.canPaste = { true }
+        anchor.catcher.onPaste = { pastes += 1 }
+        window.contentView?.addSubview(anchor)
+        XCTAssertTrue(window.tryToPerform(#selector(NSText.paste(_:)), with: nil))
+        XCTAssertEqual(pastes, 1)
+        anchor.removeFromSuperview()
+        XCTAssertFalse(window.tryToPerform(#selector(NSText.paste(_:)), with: nil))
+    }
+
     private func type(_ text: String) -> PageTextView {
         let view = PageTextView.make()
         view.frame.size.width = 400

@@ -190,21 +190,10 @@ final class PageTextView: NSTextView {
     override func paste(_ sender: Any?) {
         let board = NSPasteboard.general
         if let onPictures {
-            let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
-                .filter(MediaFile.canTake)
+            let files = Pasted.pictures(on: board)
             if !files.isEmpty { return onPictures(files) }
-            if board.string(forType: .string) == nil, let file = Self.pastedPicture(board) { return onPictures([file]) }
         }
         pasteAsPlainText(sender)
-    }
-
-    /// A picture copied from somewhere that isn't a file, like a screenshot.
-    private static func pastedPicture(_ board: NSPasteboard) -> URL? {
-        guard let image = NSImage(pasteboard: board), let tiff = image.tiffRepresentation,
-              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
-        else { return nil }
-        let file = FileManager.default.temporaryDirectory.appending(path: "pasted-\(UUID().uuidString).png")
-        return (try? png.write(to: file)) != nil ? file : nil
     }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
