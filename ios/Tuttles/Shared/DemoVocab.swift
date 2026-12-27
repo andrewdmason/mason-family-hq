@@ -72,8 +72,10 @@ enum DemoVocab {
 
     static func answered(_ kid: UUID) -> Int { today[kid] ?? 0 }
 
+    /// Sebastian's day is a big one, in two parts.
     static func goal(_ level: VocabLevel, _ answered: Int) -> VocabOverview.Goal {
-        .init(answered: answered, goal: VocabRuleSet.dayQuestions, done: answered >= VocabRuleSet.dayQuestions)
+        let goal = level == .middle ? 90 : VocabRuleSet.dayQuestions
+        return .init(answered: answered, goal: goal, done: answered >= goal)
     }
 
     static func known(_ level: VocabLevel) -> VocabKnown {
@@ -239,7 +241,7 @@ enum DemoVocab {
     private static func listed(_ words: [VocabItem]) -> VocabGoal {
         let today = VocabDay.of(Date(), zone: "America/Los_Angeles")
         return VocabGoal(words: words.map(\.id), by: VocabDay.add(today, 10), days: 3, span: 7, start: .init(day: VocabDay.add(today, -3), steps: 40), began: 10,
-                         asks: [today: 24], refresherQuestions: 10, refresherEvery: 3)
+                         asks: [today: 90], refresherQuestions: 10, refresherEvery: 3)
     }
 
     /// `--vocab-goal`: nineteen of them mastered, and the next one a right answer away.

@@ -129,6 +129,14 @@ struct VocabOverview: Decodable, Hashable {
 
         var fraction: Double { done ? 1 : min(1, Double(answered) / Double(max(1, goal))) }
         var left: Int { max(0, goal - answered) }
+        /// More than fifty is two sittings, as Today lists them (vocabItems in src/lib/tuttles/study-plan.ts), the
+        /// questions going to the first until it's done. Nil for a day that's one.
+        var parts: [Goal]? {
+            guard goal > VocabRuleSet.dayQuestions else { return nil }
+            let first = (goal + 1) / 2, all = done ? max(goal, answered) : answered
+            return [Goal(answered: min(first, all), goal: first, done: all >= first),
+                    Goal(answered: max(0, all - first), goal: goal - first, done: done)]
+        }
         /// "Try for 80 if you can.", until they've done that many.
         var suggestion: String? { better.flatMap { answered < $0 ? "Try for \($0) if you can." : nil } }
     }

@@ -39,6 +39,16 @@ assert.deepEqual(one.items.map((i) => [i.id, i.goal, i.amount, i.met]), [["vocab
 const vocab = (level: "lower" | "middle", n: number) => studyDay(level, day(n), did, noDaysOff).items[0];
 assert.deepEqual([vocab("middle", 2).amount, vocab("middle", 2).met, vocab("middle", 0).amount, vocab("middle", 0).met], [49, false, 50, true]);
 assert.deepEqual([vocab("middle", 1).detail, vocab("lower", 1).detail], ["", ""]);
+// More than fifty is two halves, the questions going to the first until it's done.
+const halves = (goal: number, answered: number) =>
+  studyDay("middle", day(5), { ...none, vocab: new Map([[day(5), { answered, goal, done: answered >= goal }]]) }, noDaysOff)
+    .items.filter((i) => i.id.startsWith("vocab"))
+    .map((i) => [i.title, i.kind, i.goal, i.amount, i.met, i.after]);
+const part = (n: 1 | 2, goal: number, amount: number, met: boolean, after: number) => [`Vocab, part ${n}`, n === 1 ? "vocab" : "vocab2", goal, amount, met, after];
+assert.deepEqual(halves(90, 30), [part(1, 45, 30, false, 0), part(2, 45, 0, false, 45)]);
+assert.deepEqual(halves(90, 48), [part(1, 45, 45, true, 0), part(2, 45, 3, false, 45)]);
+assert.deepEqual(halves(55, 55), [part(1, 28, 28, true, 0), part(2, 27, 27, true, 28)]);
+assert.deepEqual(halves(50, 30), [["Vocab", "vocab", 50, 30, false, undefined]]);
 assert.match(one.items[3].title, /Quantitative Reasoning/);
 assert.match(one.items[3].detail, /^35 minutes, on Test/);
 assert.match(studyDay("lower", day(1), none, noDaysOff).items[3].detail, /^35 minutes, on Test/);
