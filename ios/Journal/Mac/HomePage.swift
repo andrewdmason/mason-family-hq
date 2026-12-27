@@ -42,8 +42,7 @@ struct TemplateBar: View {
         case template(Template), recurring(QuestionKind)
     }
 
-    /// The recurring posts come after the question, being questions too, which
-    /// also keeps one's own recaps away from the chatbot's.
+    /// The recurring posts come after the question, being questions too.
     private var choices: [Choice] {
         Template.allCases.flatMap { template in
             [.template(template)] + (template == .question ? model.store.recurring.map(Choice.recurring) : [])
@@ -66,7 +65,10 @@ struct TemplateBar: View {
                     ForEach(row, id: \.self) { choice in
                         switch choice {
                         case .template(let template):
-                            TemplateButton(label: template.label, symbol: template.symbol, color: template.color) {
+                            TemplateButton(
+                                label: template.label, symbol: template.symbol, color: template.color,
+                                isDue: template == .recap && model.store.recaps.contains(where: \.isDue)
+                            ) {
                                 model.start(template)
                             }
                         case .recurring(let kind):
@@ -100,9 +102,9 @@ private struct TemplateButton: View {
                 TemplateDot(symbol: symbol, color: color, size: 50)
                     .overlay(alignment: .topTrailing) {
                         if isDue {
-                            Circle().fill(.red)
-                                .strokeBorder(Style.card, lineWidth: 2)
-                                .frame(width: 15, height: 15)
+                            DueDot()
+                                .padding(2)
+                                .background(Style.card, in: .circle)
                                 .offset(x: 1, y: -1)
                         }
                     }
@@ -124,6 +126,11 @@ private struct TemplateButton: View {
         .help(isDue ? "Due" : "")
         .accessibilityLabel(isDue ? "New \(label), due" : "New \(label)")
     }
+}
+
+/// Marks a recurring post that it's time for.
+struct DueDot: View {
+    var body: some View { Circle().fill(.red).frame(width: 11, height: 11) }
 }
 
 struct FeedList: View {

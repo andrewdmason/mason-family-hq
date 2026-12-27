@@ -20,7 +20,10 @@ extension Writing: Hashable {
 enum Slip: Identifiable {
     case quote(Post?)
     case link(Post?)
-    case recap(Entry?)
+    /// Which kind of recap to write, then writing it.
+    case newRecap
+    /// A chatbot's recap being changed.
+    case recap(Entry)
     /// A set of questions to pick from; of one kind, for a recurring post.
     case question(QuestionKind?)
 
@@ -28,6 +31,7 @@ enum Slip: Identifiable {
         switch self {
         case .quote: "quote"
         case .link: "link"
+        case .newRecap: "new-recap"
         case .recap: "recap"
         case .question: "question"
         }
@@ -37,7 +41,7 @@ enum Slip: Identifiable {
         switch self {
         case .quote: .quote
         case .link: .link
-        case .recap: .recap
+        case .newRecap, .recap: .recap
         case .question: .question
         }
     }
@@ -86,7 +90,7 @@ final class AppModel {
         case .question: slip = .question(nil)
         case .quote: slip = .quote(nil)
         case .link: slip = .link(nil)
-        case .recap: slip = .recap(nil)
+        case .recap: slip = .newRecap
         }
     }
 
@@ -144,7 +148,7 @@ final class AppModel {
         case .standard: path.append(.edit(post.id))
         case .quote: slip = .quote(post)
         case .link: slip = .link(post)
-        case .recap: slip = .recap(entry)
+        case .recap: slip = entry.map(Slip.recap)
         }
     }
 

@@ -22,8 +22,10 @@ final class JournalStore {
         kinds = saved?.kinds() ?? []
     }
 
-    /// The recurring posts, each a template of its own.
-    var recurring: [QuestionKind] { kinds.filter(\.isRecurring) }
+    /// One's own recaps, picked from under Recap.
+    var recaps: [QuestionKind] { kinds.filter(\.isRecap) }
+    /// The other recurring posts, each a template of its own.
+    var recurring: [QuestionKind] { kinds.filter { $0.isRecurring && !$0.isRecap } }
     var hasUnread: Bool { (feeds[.family] ?? []).contains(where: \.isUnread) }
 
     func post(_ id: UUID) -> Post? {
