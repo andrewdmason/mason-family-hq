@@ -176,7 +176,11 @@ struct QuestionSlip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 11) {
-                TemplateDot(template: .question, size: 30)
+                if let kind {
+                    TemplateDot(symbol: kind.symbol, color: kind.color, size: 30)
+                } else {
+                    TemplateDot(template: .question, size: 30)
+                }
                 Text(kind?.label ?? "Pick a question").font(Style.serif(17, .semibold)).foregroundStyle(Style.ink)
             }
             VStack(spacing: 12) {

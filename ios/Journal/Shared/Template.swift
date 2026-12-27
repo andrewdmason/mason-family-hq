@@ -15,7 +15,7 @@ enum Template: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .question: "Question"
         case .quote: "Quote"
         case .link: "Link"
-        case .recap: "Recap"
+        case .recap: "Chatbot recap"
         }
     }
 
@@ -32,6 +32,11 @@ enum Template: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .recap: "sparkles"
         }
     }
+}
+
+extension QuestionKind {
+    /// A calendar for a recurring post, with the seven of a week for a weekly one.
+    var symbol: String { name.localizedCaseInsensitiveContains("week") ? "7.calendar" : "calendar" }
 }
 
 enum JournalText {
