@@ -94,6 +94,8 @@ export type Progress = {
   last_seen_on: string;
   last_correct_on: string | null;
   correct_days: number;
+  /** The first of those days, since it was last missed. Only the kids' words keep it (MASTERY in schedule.ts). */
+  right_since?: string | null;
   forms_right: string[];
   last_form: string | null;
   seen: number;

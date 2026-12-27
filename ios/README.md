@@ -166,7 +166,7 @@ are in `src/lib/tuttles/prompt.ts`.
   family.mason.io/tuttles.
 - **Vocab** (in the menu beside Classes and Study) is the website's ISEE
   Verbal Reasoning practice (`src/lib/words`, /words), native: a day is
-  fifty questions (a ring on the home card), over as many 12-question
+  fifty questions or more (a ring on the home card), over as many 12-question
   sessions as that takes, each with reviews and new words mixed. A miss in
   under three seconds doesn't count toward them (`answerCounts`).
   The words, the schedule and the grading stay on the website; the phone goes
@@ -184,7 +184,19 @@ are in `src/lib/tuttles/prompt.ts`.
   `--vocab-late`, finishing it fills the day's questions), and
   `--vocab-sort` opens on sorting out the words known already
   (`VocabSortView.swift`).
-  An ordinary session played on the phone opens on the stage's boss with
+  The kids have 200 words each to master by the day before the test, and no
+  stages (`Shared/VocabGoal.swift`, `src/lib/words/goal.ts`, the lists in
+  `src/lib/words/goal/`). Mastered is right on three different days since the
+  last miss, a week or more from the first to the last, one of them a synonym
+  question; a miss after that takes it back off (`MASTERY` in
+  `src/lib/words/schedule.ts`). A day asks for 50 to 100 questions by how far
+  along they are, settled when the day begins (`words_goal_days`). A refresher,
+  ten mastered words on top of the day's questions, comes every third day.
+  Every ten more words mastered pays a gem and 50 coins. `npm run
+  verify:words-goal` checks it, and `npm run words:parity` writes what the
+  app's tests hold the Swift to. `--vocab-goal` opens the demo part way there.
+  The stages and bosses below are only in the parents' own Vocab.
+  An ordinary session of theirs opens on the stage's boss with
   something to say (`VocabBosses.swift` has each boss's lines, in order) and
   ends on its chest, full screen (`VocabChest.swift`: wood, silver or gold by
   how the session went): tapped, it bursts open and its coins pour out and are
@@ -196,7 +208,7 @@ are in `src/lib/tuttles/prompt.ts`.
   The map of stages is drawn on a landscape (`VocabLandscape.swift`): each
   stage's ground and scenery in code, moving a little, with the stages still
   ahead under a haze. `--vocab-path --vocab-climb` shows all twenty.
-  The Progress screen says how far along a kid is (`VocabKnownMeter`): about how
+  For a kid with no goal from the website, the Progress screen says how far along they are (`VocabKnownMeter`): about how
   many of the 200 most important words they know, where they began, and the 160
   that would be ready. It's the website's estimate from every answer they've
   given (`src/lib/words/known.ts`, `/tuttles/api/vocab/known`), kept on the
@@ -530,9 +542,9 @@ in each room fixed spots, each with its own things to choose between.
 - One purse for both games (`HouseStore.swift`). What each game pays, and why
   those amounts, is `Shared/HousePay.swift` (the economy of 2026-11-26, about
   300 coins for a good day of both): Vocab pays by the chest at the end of a
-  session and for bosses, and Math by a run's stars, its only score, 10 to a
+  session and for bosses (for the kids, every ten words mastered), and Math by a run's stars, its only score, 10 to a
   coin; a gem for a boss beaten, and for a day's 20 Math questions with 15
-  right. Vocab's winnings wait in its own store until the day's fifty
+  right. Vocab's winnings wait in its own store until the day's
   questions are done (a chest not banked by midnight is lost, a boss waits), each under
   a key so nothing is paid twice. A house kept under the first economy
   (`HouseState.economy` 1, with back pay) starts again empty.
@@ -546,7 +558,7 @@ in each room fixed spots, each with its own things to choose between.
 - Every house is given 1,500 coins to start with (`HouseState.startingCoins`,
   kept in `gifts` so it's never given twice), shown to the parents as "To start".
 - Vocab and Math have the same button at the top right (`HouseStatusButton`
-  in `HouseViews.swift`): today's Vocab questions against the day's fifty (a ring,
+  in `HouseViews.swift`): today's Vocab questions against the day's goal (a ring,
   then a tick), the coins and the gems. Tapping it slides the house up over
   the game, with an X at the top left to put it away. Vocab's
   first screen opens the purse too, so its winnings are in as soon as the

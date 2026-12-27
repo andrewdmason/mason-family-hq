@@ -9,9 +9,11 @@ import { toReview } from "@/lib/tuttles/sections";
 import { loadSectionResults } from "@/lib/tuttles/sections-db";
 import { loadStudyDays } from "@/lib/tuttles/study-plan-db";
 import { dashboardTimes } from "@/lib/tuttles/times";
-import { NO_STORE, vocabCaller } from "@/lib/tuttles/vocab";
-import { allParts, wordsFor } from "@/lib/words/content";
+import { knowsRefreshers, NO_STORE, vocabCaller } from "@/lib/tuttles/vocab";
+import { wordsFor } from "@/lib/words/content";
 import { WORDS_TZ, wordsToday } from "@/lib/words/day";
+import { goalStanding, goalWords } from "@/lib/words/goal";
+import { loadGoal } from "@/lib/words/goal-db";
 import { loadProgress, loadStudents } from "@/lib/words/session";
 import { TEST_DATE, addDays, daysBetween } from "@/lib/words/schedule";
 
@@ -25,7 +27,7 @@ export const runtime = "nodejs";
  * kids' Vocab, Math and houses short of the houses themselves.
  *
  *   GET   Authorization: Bearer …
- *   → { today, daysLeft, kids: [{ id, name, level, study, toReview, totalWords, mastered, days, weeks, practice, vocabStreak, math, times, formulas, house }] }
+ *   → { today, daysLeft, kids: [{ id, name, level, study, toReview, totalWords, mastered, goal, days, weeks, practice, vocabStreak, math, times, formulas, house }] }
  *
  * Parents only, in the parents' own view (no X-Tuttles-Kid), as with Vocab's
  * and Math's summaries. A parent's own practice, played as themselves, isn't
@@ -51,7 +53,7 @@ export async function GET(request: Request) {
         // The newest first, as far back as the streak needs: a thousand is months of them.
         admin
           .from("words_sessions")
-          .select("day, answered, counted, correct, elapsed_ms, finished_at")
+          .select("day, answered, counted, correct, elapsed_ms, finished_at, refresher")
           .eq("user_id", s.userId)
           .eq("level", level)
           .order("day", { ascending: false })
@@ -112,12 +114,21 @@ export async function GET(request: Request) {
             return data;
           }),
         // What each day asks of them for the ISEE, as they see it themselves (/tuttles/api/today).
-        level === "adult" ? [] : loadStudyDays(admin, s.userId, level, today),
+        level === "adult" ? [] : loadStudyDays(admin, s.userId, level, today, knowsRefreshers(request)),
         level === "adult" ? [] : loadSectionResults(admin, s.userId, level),
       ]);
-      const words = wordsFor(level);
+      // The words they're to master, which is all that's counted and all there is to practise with them.
+      const list = goalWords(level);
+      const goal = await loadGoal(admin, s.userId, level, today, progress);
+      const words = wordsFor(level).filter((w) => !list || list.includes(w.id));
+      const mine = words.flatMap((w) => {
+        const p = progress.get(w.id);
+        // (One of them skipped before there was a list is asked all the same.)
+        return p ? [list ? { ...p, removed_at: null } : p] : [];
+      });
+      const refreshers = sessions.filter((x) => x.refresher && x.finished_at);
       // One day more than shown: the words mastered before the first week, so it says what that week gained.
-      const all = dashboardDays({ level, today, tz: WORDS_TZ, sessions, answers, progress: [...progress.values()], readings, formulas, times, n: DASHBOARD_DAYS + 1 });
+      const all = dashboardDays({ level, today, tz: WORDS_TZ, sessions, answers, progress: mine, readings, formulas, times, asks: goal?.asks, n: DASHBOARD_DAYS + 1 });
       const days = all.slice(1);
       return {
         id: s.userId,
@@ -128,10 +139,18 @@ export async function GET(request: Request) {
         toReview: toReview(sections),
         totalWords: words.length,
         mastered: days[days.length - 1]?.mastered ?? 0,
+        // Where they are against where they should be, and how many of the mastered words asked again in refreshers they still had.
+        goal: list && goal
+          ? {
+              ...goalStanding(list, progress, today, goal.start, refreshers.map((x) => x.day)),
+              kept: refreshers.reduce((n, x) => n + x.correct, 0),
+              checked: refreshers.reduce((n, x) => n + x.answered, 0),
+            }
+          : null,
         days,
         weeks: dashboardWeeks(days, all[0]?.mastered ?? 0),
-        practice: practiceWords([...words, ...allParts()], progress, today),
-        vocabStreak: vocabStreak(level, sessions, today),
+        practice: practiceWords(words, progress, today),
+        vocabStreak: vocabStreak(level, sessions, today, goal?.asks),
         math: dashboardMath(summarize({ kid: s.userId, name: s.name, level, today, tz: WORDS_TZ, answers, runs })),
         times: dashboardTimes(facts),
         formulas: level === "adult" ? null : dashboardFormulas(level, mastery, today),

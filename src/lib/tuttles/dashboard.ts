@@ -9,7 +9,7 @@
 import { timesDay } from "@/lib/tuttles/times";
 import { FORMULAS_BY_MASTERY, FORMULAS_OLD_GOAL_MS } from "@/lib/tuttles/formulas";
 import { countDays, dayIn, type Answered, type KidSummary, type Miss, type TopicStat } from "@/lib/tuttles/math";
-import { addDays, dayDone, streak, totalsByDay, troubleScore, type SessionTotals } from "@/lib/words/schedule";
+import { addDays, dayDone, streak, totalsByDay, troubleScore, type Asks, type SessionTotals } from "@/lib/words/schedule";
 import { statusOf, type Item, type Level, type Progress, type Status } from "@/lib/words/types";
 
 /** How many days back the dashboard looks. Four weeks: long enough to see a trend, short enough to read on a phone. */
@@ -137,9 +137,11 @@ export function dashboardDays(input: {
   readings?: ReadingResultDay[];
   formulas?: FormulaDayRow[];
   times?: FormulaDayRow[];
+  /** How many questions of Vocab each day asked for (loadGoal). */
+  asks?: Asks;
   n?: number;
 }): DashboardDay[] {
-  const { level, today, tz, sessions, answers, progress, readings = [], formulas = [], times = [], n = DASHBOARD_DAYS } = input;
+  const { level, today, tz, sessions, answers, progress, readings = [], formulas = [], times = [], asks, n = DASHBOARD_DAYS } = input;
   const vocabDays = totalsByDay(sessions);
   const vocab = new Map<string, { answered: number; correct: number }>();
   for (const s of sessions) {
@@ -179,7 +181,7 @@ export function dashboardDays(input: {
       vocabMs: totals?.ms ?? 0,
       vocabAnswered: v?.answered ?? 0,
       vocabCorrect: v?.correct ?? 0,
-      vocabDone: totals ? dayDone(level, day, totals) : false,
+      vocabDone: totals ? dayDone(level, day, totals, asks) : false,
       mathAnswered: a?.answered ?? 0,
       mathCorrect: a?.correct ?? 0,
       readingDone: r?.done ?? 0,
@@ -210,9 +212,9 @@ function addUp(rows: FormulaDayRow[]): Map<string, Omit<FormulaDayRow, "day" | "
 }
 
 /** Days in a row with Vocab's practice done, counting back from today (or from yesterday if today's isn't done yet). */
-export function vocabStreak(level: Level, sessions: SessionTotals[], today: string): number {
+export function vocabStreak(level: Level, sessions: SessionTotals[], today: string, asks?: Asks): number {
   return streak(
-    [...totalsByDay(sessions)].filter(([day, d]) => dayDone(level, day, d)).map(([day]) => day),
+    [...totalsByDay(sessions)].filter(([day, d]) => dayDone(level, day, d, asks)).map(([day]) => day),
     today,
   );
 }

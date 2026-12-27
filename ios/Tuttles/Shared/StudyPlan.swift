@@ -9,7 +9,7 @@ import Foundation
 /// One thing to do on a day.
 struct StudyItem: Codable, Hashable, Identifiable {
     let id: String
-    /// Where it's done: "vocab", "formulas", "times", "reading", or "section" for a practice test section.
+    /// Where it's done: "vocab", "refresher" (of mastered words, in Vocab too), "formulas", "times", "reading", or "section" for a practice test section.
     let kind: String
     var title: String
     var detail: String
@@ -33,7 +33,7 @@ struct StudyItem: Codable, Hashable, Identifiable {
     /// The screen it's done on; nil when it isn't one of the app's.
     var route: Route? {
         switch kind {
-        case "vocab": .vocab
+        case "vocab", "refresher": .vocab
         case "formulas": .formulas
         case "times": .times
         case "reading": .reading
@@ -118,7 +118,7 @@ extension ChatStore {
         day.items = day.items.map { item in
             if item.kind == "section" { return item.byHand ? item : sectionHere(item, on: today) }
             let unit = switch item.kind {
-            case "reading", "times": "count"
+            case "reading", "times", "refresher": "count"
             case "formulas", "vocab": item.unit
             default: "ms"
             }
@@ -155,6 +155,9 @@ extension ChatStore {
             // (Minutes from a website from before Vocab was counted in questions.)
             guard !item.isTimed, let overview = vocab?.overview, overview.today == day, let goal = overview.day else { return nil }
             return goal.done ? max(item.goal, goal.answered) : min(goal.answered, item.goal - 1)
+        case "refresher":
+            guard let overview = vocab?.overview, overview.today == day else { return nil }
+            return overview.goal?.refresher == .done ? item.goal : nil
         case "formulas":
             guard FormulasStore.shared.owner == ownerID, day == MathStore.day() else { return nil }
             // (Minutes from a website from before mastery.)

@@ -10,7 +10,7 @@
 import { FORMULAS_BY_MASTERY, FORMULAS_MOST, FORMULAS_OLD_GOAL_MS, formulaToday, type FormulasKnown } from "@/lib/tuttles/formulas";
 import { SECTION_FORMAT, type SectionKind } from "@/lib/tuttles/sections";
 import { TIMES_START, timesDay, timesGoal, type TimesDayRow, type TimesFacts } from "@/lib/tuttles/times";
-import { DAY_QUESTIONS, DAY_QUESTIONS_BETTER, TEST_DATE, addDays, daysBetween } from "@/lib/words/schedule";
+import { DAY_QUESTIONS, REFRESHER_QUESTIONS, TEST_DATE, addDays, daysBetween } from "@/lib/words/schedule";
 
 export type StudyLevel = "lower" | "middle";
 
@@ -44,7 +44,7 @@ export type StudyItem = {
   /** What it's checked off by; the same every day. */
   id: string;
   /** Where the app goes for it: a kind it doesn't know has nowhere to go and is only listed. */
-  kind: "vocab" | "formulas" | "times" | "reading" | "section";
+  kind: "vocab" | "refresher" | "formulas" | "times" | "reading" | "section";
   title: string;
   /** A line under the title; empty for none. */
   detail: string;
@@ -63,8 +63,10 @@ export type StudyDay = { day: string; off: boolean; items: StudyItem[] };
 
 /** What's been done, as the database has it. */
 export type StudyDone = {
-  /** Vocab, by day: the questions answered, and whether that was the day done (dayDone in schedule.ts). */
-  vocab: Map<string, { answered: number; done: boolean }>;
+  /** Vocab, by day: the questions answered, how many the day asked for (fifty where it doesn't say), and whether that was the day done (dayDone in schedule.ts). */
+  vocab: Map<string, { answered: number; goal?: number; done: boolean }>;
+  /** Refreshers of mastered words, by day: how many answered. A day that isn't here has none. */
+  refreshers?: Map<string, { answered: number; done: boolean }>;
   formulas: FormulasDone;
   /** Times Tables: how well each fact is known now, and the days gone by. */
   times: { facts: TimesFacts; days: TimesDayRow[] };
@@ -112,6 +114,7 @@ export function studyDay(level: StudyLevel, day: string, done: StudyDone, off = 
     off: false,
     items: [
       vocabItem(level, done.vocab.get(day)),
+      refresherItem(done.refreshers?.get(day)),
       formulasItem(level, day, done.formulas),
       timesItem(level, day, done.times),
       sectionItem(level, day, done, off),
@@ -120,13 +123,22 @@ export function studyDay(level: StudyLevel, day: string, done: StudyDone, off = 
   };
 }
 
-/** The day's questions of Vocab (DAY_QUESTIONS), and how many would be better for a kid with more to learn. */
-function vocabItem(level: StudyLevel, did = { answered: 0, done: false }): StudyItem {
-  const goal = DAY_QUESTIONS[level], better = DAY_QUESTIONS_BETTER[level];
+/** The day's questions of Vocab: fifty, or more when it takes more to have every word mastered in time (askFor in src/lib/words/goal.ts). */
+function vocabItem(level: StudyLevel, did: { answered: number; goal?: number; done: boolean } = { answered: 0, done: false }): StudyItem {
+  const goal = did.goal ?? DAY_QUESTIONS[level];
   return {
-    id: "vocab", kind: "vocab", title: "Vocab", detail: better && did.answered < better ? `Try for ${better} if you can.` : "", unit: "count",
+    id: "vocab", kind: "vocab", title: "Vocab", detail: "", unit: "count",
     // (A day done by the ten minutes, as it was asked before, is all of it.)
     goal, amount: did.done ? Math.max(goal, did.answered) : did.answered, met: did.done, byHand: false,
+  };
+}
+
+/** Every third day, ten mastered words again, to see that they still are. */
+function refresherItem(did?: { answered: number; done: boolean }): StudyItem | null {
+  if (!did) return null;
+  return {
+    id: "refresher", kind: "refresher", title: "Vocab refresher", detail: "", unit: "count",
+    goal: REFRESHER_QUESTIONS, amount: did.done ? REFRESHER_QUESTIONS : did.answered, met: did.done, byHand: false,
   };
 }
 

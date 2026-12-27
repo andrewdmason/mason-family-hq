@@ -3,9 +3,11 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findItem, partsFor, titleOf, wordsFor } from "@/lib/words/content";
 import { wordsToday } from "@/lib/words/day";
+import { GOAL_BY, goalWords } from "@/lib/words/goal";
+import { loadGoal } from "@/lib/words/goal-db";
 import { estimateKnown, type Known, type KnownAnswer } from "@/lib/words/known";
 import { buildOverview, unsortedWords, type Overview } from "@/lib/words/overview";
-import { answerCounts, applyAnswer, dayGoal, isTestDaySession, pickForm, pickNext, pickWrong, QUESTION_MAX_MS, SESSION_QUESTIONS, sessionLimitMs, testDateFor, totalsByDay, troubleScore, type DayGoal } from "@/lib/words/schedule";
+import { answerCounts, applyAnswer, dayGoal, isTestDaySession, masteryFor, pickForm, pickGoal, pickNext, pickWrong, QUESTION_MAX_MS, SESSION_QUESTIONS, sessionLimitMs, testDateFor, totalsByDay, troubleScore, type DayGoal } from "@/lib/words/schedule";
 import {
   statusOf,
   type ClientQuestion,
@@ -67,6 +69,8 @@ export type SessionRow = {
   finished_at: string | null;
   /** The stage whose boss round this was, in the Tuttles app; null for an ordinary session. */
   boss?: number | null;
+  /** A refresher: mastered words only, played in the Tuttles app. */
+  refresher?: boolean;
 };
 
 export async function getProfile(userId: string): Promise<Profile | null> {
@@ -99,7 +103,7 @@ export async function loadProgress(userId: string, level: Level, admin: Admin = 
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("words_progress")
-      .select("item, stage, due_on, fast, first_seen_on, last_seen_on, last_correct_on, correct_days, forms_right, last_form, seen, right_count, wrong_count, dontknow_count, mastered_at, removed_at")
+      .select("item, stage, due_on, fast, first_seen_on, last_seen_on, last_correct_on, correct_days, right_since, forms_right, last_form, seen, right_count, wrong_count, dontknow_count, mastered_at, removed_at")
       .eq("user_id", userId)
       .eq("level", level)
       .order("item")
@@ -148,16 +152,11 @@ type Turn = { position: number; asked: string[] };
 function choose(session: SessionRow, progress: Map<string, Progress>, turn: Turn): Current | null {
   // Anything they've removed is out of the running altogether.
   const kept = <T extends Item>(list: T[]) => list.filter((it) => !progress.get(it.id)?.removed_at);
-  const pick = pickNext({
-    words: kept(wordsFor(session.level)),
-    parts: kept(partsFor(session.level)),
-    progress,
-    today: session.day,
-    testDate: testDateFor(session.level),
-    position: turn.position,
-    total: session.total,
-    asked: turn.asked,
-  });
+  const goal = goalWords(session.level);
+  const place = { progress, today: session.day, position: turn.position, total: session.total, asked: turn.asked };
+  const pick = goal
+    ? pickGoal({ ...place, words: goal.flatMap((id) => findItem(session.level, id) ?? []), by: GOAL_BY })
+    : pickNext({ ...place, words: kept(wordsFor(session.level)), parts: kept(partsFor(session.level)), testDate: testDateFor(session.level) });
   const item = pick ? findItem(session.level, pick.item) : undefined;
   if (!pick || !item) return null;
 
@@ -178,7 +177,7 @@ function choose(session: SessionRow, progress: Map<string, Progress>, turn: Turn
 /** What a right answer to `current` leaves them having done. */
 function afterRight(session: SessionRow, progress: Map<string, Progress>, current: Current): Map<string, Progress> {
   const after = new Map(progress);
-  after.set(current.item, applyAnswer(progress.get(current.item) ?? null, current.item, current.form, "correct", session.day, new Date().toISOString()));
+  after.set(current.item, applyAnswer(progress.get(current.item) ?? null, current.item, current.form, "correct", session.day, new Date().toISOString(), masteryFor(session.level)));
   return after;
 }
 
@@ -214,13 +213,11 @@ async function serveNext(
 
 /** How a day stands, over every session started on it, finished or not. */
 async function loadDay(admin: Admin, userId: string, level: Level, day: string): Promise<DayGoal> {
-  const { data } = await admin
-    .from("words_sessions")
-    .select("day, answered, counted, elapsed_ms, finished_at")
-    .eq("user_id", userId)
-    .eq("level", level)
-    .eq("day", day);
-  return dayGoal(level, day, totalsByDay(data ?? []).get(day));
+  const [{ data }, goal] = await Promise.all([
+    admin.from("words_sessions").select("day, answered, counted, elapsed_ms, finished_at, refresher").eq("user_id", userId).eq("level", level).eq("day", day),
+    loadGoal(admin, userId, level, wordsToday()),
+  ]);
+  return dayGoal(level, day, totalsByDay(data ?? []).get(day), goal?.asks);
 }
 
 async function summarize(admin: Admin, session: SessionRow): Promise<SessionSummary> {
@@ -278,6 +275,7 @@ export async function startOrResume(profile: Profile, serve: Serve = {}): Promis
     .eq("user_id", profile.userId)
     .eq("level", profile.level)
     .eq("day", today)
+    .eq("refresher", false)
     .is("finished_at", null)
     .order("started_at", { ascending: false })
     .limit(1)
@@ -360,7 +358,7 @@ function keyFor(session: SessionRow, current: Current, progress: Map<string, Pro
   const item = findItem(session.level, current.item);
   if (!item) return null;
   const before = progress.get(item.id) ?? null;
-  const ifRight = applyAnswer(before, item.id, current.form, "correct", session.day, new Date().toISOString());
+  const ifRight = applyAnswer(before, item.id, current.form, "correct", session.day, new Date().toISOString(), masteryFor(session.level));
   return {
     ...lessonFor(session.level, item, current),
     whys: current.choices.map((c) => (c.right ? null : (c.why ?? null))),
@@ -417,7 +415,7 @@ export async function answerQuestion(
 
   const before = progress.get(item.id) ?? null;
   const now = new Date().toISOString();
-  const after = applyAnswer(before, item.id, current.form, result, session.day, now);
+  const after = applyAnswer(before, item.id, current.form, result, session.day, now, masteryFor(session.level));
   progress.set(item.id, after);
 
   const mastered = nowMastered(before, after);
@@ -480,6 +478,8 @@ export async function removeCurrent(
   if (position !== session.answered + 1) return null;
 
   const itemId = session.current.item;
+  // One of the words to master isn't theirs to skip: the question stands.
+  if (goalWords(session.level)?.includes(itemId)) return stateOf(session, null, serve.key ? await loadProgress(userId, session.level, admin) : null);
   const progress = await loadProgress(userId, session.level, admin);
   await setRemoved(admin, userId, session.level, itemId, progress.get(itemId) ?? null, session.day, true);
   const now = new Date().toISOString();
@@ -534,7 +534,7 @@ async function setRemoved(admin: Admin, userId: string, level: Level, itemId: st
 
 /** Remove a word from the list, or bring a removed one back. */
 export async function setItemRemoved(profile: Profile, itemId: string, removed: boolean): Promise<void> {
-  if (!findItem(profile.level, itemId)) return;
+  if (!findItem(profile.level, itemId) || (removed && goalWords(profile.level)?.includes(itemId))) return;
   const admin = createAdminClient();
   const progress = await loadProgress(profile.userId, profile.level, admin);
   await setRemoved(admin, profile.userId, profile.level, itemId, progress.get(itemId) ?? null, wordsToday(), removed);
@@ -618,7 +618,7 @@ export async function saveSort(profile: Profile, through: number, skip: string[]
   // Only words of theirs that they've never been asked: a word under way is left alone.
   const rows = [...new Set(skip)]
     .map((id) => findItem(profile.level, id))
-    .filter((it): it is Item => !!it && it.type === "word" && !progress.has(it.id))
+    .filter((it): it is Item => !!it && it.type === "word" && !progress.has(it.id) && !goalWords(profile.level)?.includes(it.id))
     .map((it) => ({ user_id: profile.userId, level: profile.level, ...blankProgress(it.id, today), removed_at: now, updated_at: now }));
   if (rows.length > 0) {
     const { error } = await admin.from("words_progress").upsert(rows, { onConflict: "user_id,level,item" });
@@ -664,6 +664,7 @@ export async function loadOverview(profile: Profile): Promise<Overview> {
     loadSorted(admin, profile.userId),
     loadSessions(admin, profile),
   ]);
+  const goal = await loadGoal(admin, profile.userId, profile.level, wordsToday(), progress);
   return buildOverview({
     level: profile.level,
     questions: profile.questions,
@@ -673,6 +674,7 @@ export async function loadOverview(profile: Profile): Promise<Overview> {
     progress,
     sessions,
     sorted,
+    goal,
   });
 }
 
@@ -706,12 +708,17 @@ export type ListRow = {
   rank: number;
 };
 
-/** Every word (or every word part) with where this person is on it. */
+/** Every word (or every word part) with where this person is on it. A kid's are the ones they're to master, in the order they're met, and no word parts. */
 export async function loadList(profile: Profile, which: "words" | "parts"): Promise<ListRow[]> {
   const progress = await loadProgress(profile.userId, profile.level);
-  const items: Item[] = which === "words" ? wordsFor(profile.level) : partsFor(profile.level);
-  return items.map((it) => {
-    const p = progress.get(it.id);
+  const goal = goalWords(profile.level);
+  const items: Item[] = goal
+    ? which === "words" ? goal.flatMap((id) => findItem(profile.level, id) ?? []) : []
+    : which === "words" ? wordsFor(profile.level) : partsFor(profile.level);
+  return items.map((it, at) => {
+    const known = progress.get(it.id);
+    // (One of them skipped before there was a list is asked all the same.)
+    const p = known && goal ? { ...known, removed_at: null } : known;
     return {
       id: it.id,
       title: titleOf(it),
@@ -732,7 +739,7 @@ export async function loadList(profile: Profile, which: "words" | "parts"): Prom
       right: p?.right_count ?? 0,
       misses: p ? p.wrong_count + p.dontknow_count : 0,
       trouble: p ? troubleScore(p) > 0 : false,
-      rank: it.rank,
+      rank: goal ? at + 1 : it.rank,
     };
   });
 }

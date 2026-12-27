@@ -86,6 +86,9 @@ struct VocabRuleSet: Codable, Hashable {
     var dayQuestionsFrom: String? = nil
     var answerMinMs: Int? = nil
     var missMinMs: Int? = nil
+    /// The kids' goal, put here from beside the rules in the pack (VocabOffline.swift): with one, their words are
+    /// mastered and chosen by it (VocabGoal.swift). Nil for the parents, and from an older website.
+    var goal: VocabGoal? = nil
 
     /// The day's questions, for a website that doesn't say.
     static let dayQuestions = 50
@@ -184,6 +187,8 @@ struct VocabProgress: Codable, Hashable {
     var lastSeenOn: String
     var lastCorrectOn: String?
     var correctDays: Int
+    /// The first of the days it's been right on since its last miss. Only for the kids' words.
+    var rightSince: String? = nil
     var formsRight: [String]
     var lastForm: String?
     var seen: Int
@@ -197,7 +202,7 @@ struct VocabProgress: Codable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case item, stage, fast, seen
         case dueOn = "due_on", firstSeenOn = "first_seen_on", lastSeenOn = "last_seen_on", lastCorrectOn = "last_correct_on"
-        case correctDays = "correct_days", formsRight = "forms_right", lastForm = "last_form"
+        case correctDays = "correct_days", rightSince = "right_since", formsRight = "forms_right", lastForm = "last_form"
         case rightCount = "right_count", wrongCount = "wrong_count", dontknowCount = "dontknow_count"
         case masteredAt = "mastered_at", removedAt = "removed_at"
     }
@@ -262,8 +267,13 @@ struct VocabLocalSession: Codable, Hashable, Identifiable {
     var boss: Int?
     /// A boss round's words, in the order they're asked. Only on the phone it's being played on.
     var lineup: [String]?
+    /// A refresher: mastered words only, on top of the day's questions.
+    var refresher: Bool?
 
     var isFinished: Bool { finishedAt != nil }
+    var isRefresher: Bool { refresher == true }
+    /// An ordinary session: not a boss round, nor a refresher.
+    var isOrdinary: Bool { boss == nil && !isRefresher }
     var countedAnswers: Int { counted ?? answered }
 }
 
@@ -307,12 +317,18 @@ enum VocabEngine {
             next.formsRight = []
             next.lastCorrectOn = nil
             next.masteredAt = nil
+            next.rightSince = nil
             next.dueOn = VocabDay.add(today, 1)
             return next
         }
 
         next.rightCount += 1
         if !next.formsRight.contains(form) { next.formsRight.append(form) }
+
+        if let goal = rules.goal, progress == nil {
+            next.fast = true
+            return rightAgain(base, next, form: form, today: today, now: now, goal: goal)
+        }
 
         // Right the first time it's ever asked: they knew it already, so it's
         // done with and never asked again.
@@ -332,6 +348,8 @@ enum VocabEngine {
             if base.lastCorrectOn != today, base.stage == 0 { next.dueOn = VocabDay.add(today, 1) }
             return next
         }
+
+        if let goal = rules.goal { return rightAgain(base, next, form: form, today: today, now: now, goal: goal) }
 
         next.correctDays = base.correctDays + 1
         next.lastCorrectOn = today
@@ -459,7 +477,7 @@ enum VocabEngine {
 
     /// Sorted, with what ties left in the order it came in. (The website's
     /// sort keeps that order; Swift's own doesn't promise to.)
-    private static func ordered<T>(_ list: [T], by before: (T, T) -> Bool) -> [T] {
+    static func ordered<T>(_ list: [T], by before: (T, T) -> Bool) -> [T] {
         list.enumerated().sorted { a, b in
             if before(a.element, b.element) { return true }
             if before(b.element, a.element) { return false }
@@ -467,10 +485,16 @@ enum VocabEngine {
         }.map(\.element)
     }
 
+    /// How many questions a day asks for.
+    static func asked(on day: String, rules: VocabRuleSet) -> Int {
+        let latest = rules.dayQuestions ?? VocabRuleSet.dayQuestions
+        return rules.goal?.ask(on: day, latest: latest) ?? latest
+    }
+
     /// Whether a day's practice was done: `counted` answers that count, `ms` answering in all, `finished` sessions seen to the end.
     static func dayDone(_ day: String, counted: Int, ms: Int, finished: Int, rules: VocabRuleSet) -> Bool {
         if day < rules.dayGoalFrom { return finished > 0 }
-        if counted >= rules.dayQuestions ?? VocabRuleSet.dayQuestions { return true }
+        if counted >= asked(on: day, rules: rules) { return true }
         // Days before the questions are done by the ten minutes too, as they were asked.
         return rules.dayQuestionsFrom.map { day < $0 } == true && ms >= rules.dayGoalMs
     }
@@ -478,9 +502,10 @@ enum VocabEngine {
     /// A day against its questions, over every session started on it, finished or not. (dayGoal.)
     static func goal(on day: String, sessions: [VocabLocalSession], rules: VocabRuleSet) -> VocabOverview.Goal {
         let its = sessions.filter { $0.day == day }
-        let counted = its.reduce(0) { $0 + $1.countedAnswers }
-        return .init(answered: counted, goal: rules.dayQuestions ?? VocabRuleSet.dayQuestions, better: rules.dayQuestionsBetter,
-                     done: dayDone(day, counted: counted, ms: its.reduce(0) { $0 + $1.elapsedMs }, finished: its.filter(\.isFinished).count, rules: rules))
+        // (A refresher is on top of the day's questions, not some of them.)
+        let counted = its.reduce(0) { $0 + ($1.isRefresher ? 0 : $1.countedAnswers) }
+        return .init(answered: counted, goal: asked(on: day, rules: rules), better: rules.dayQuestionsBetter,
+                     done: dayDone(day, counted: counted, ms: its.reduce(0) { $0 + $1.elapsedMs }, finished: its.filter { $0.isFinished && !$0.isRefresher }.count, rules: rules))
     }
 
     /// Days done in a row, counting back from today (or from yesterday if today's isn't done yet).
@@ -508,6 +533,12 @@ enum VocabEngine {
     /// nothing left to review but what it's already asked.
     static func choose(_ session: VocabLocalSession, content: VocabContent, progress: Progress, rules: VocabRuleSet,
                        shuffle: Bool = true, holdNew: Bool = false) -> VocabLocalSession.Current? {
+        if let goal = rules.goal {
+            let pick = session.isRefresher
+                ? pickRefresher(goal, progress: progress, today: session.day, asked: session.asked)
+                : pickGoal(goal, progress: progress, today: session.day, position: session.answered + 1, total: session.total, asked: session.asked)
+            return pick.flatMap { content.item($0.item) }.flatMap { ask($0, day: session.day, progress: progress, rules: rules, shuffle: shuffle) }
+        }
         // Anything they've removed is out of the running altogether.
         let kept = { (list: [VocabItem]) in list.filter { progress[$0.id]?.removedAt == nil } }
         let words = holdNew ? kept(content.words).filter { progress[$0.id] != nil } : kept(content.words)
@@ -641,12 +672,12 @@ enum VocabEngine {
     static func overview(level: VocabLevel, questions: Int, today: String, content: VocabContent, progress: Progress,
                          sessions: [VocabLocalSession], sortedThrough: Int, sortDone: Bool, rules: VocabRuleSet) -> VocabOverview {
         typealias Done = VocabOverview.Done
-        let finished = sessions.filter(\.isFinished)
+        let finished = sessions.filter { $0.isFinished && !$0.isRefresher }
         let doneDays = Set(Dictionary(grouping: sessions, by: \.day).filter { goal(on: $0.key, sessions: $0.value, rules: rules).done }.keys)
         let done = { (s: VocabLocalSession) in Done(elapsedMs: s.elapsedMs, limitMs: s.limitMs, correct: s.correct, total: s.total) }
         // Newest first as given: turned round, the day in the order it went.
         let doneToday = finished.filter { $0.day == today }.reversed().map(done)
-        let open = sessions.first { $0.day == today && !$0.isFinished && $0.boss == nil }
+        let open = sessions.first { $0.day == today && !$0.isFinished && $0.isOrdinary }
 
         var counts: [String: Int] = Dictionary(uniqueKeysWithValues: VocabStatus.allCases.map { ($0.rawValue, 0) })
         for w in content.words { counts[(progress[w.id]?.status ?? .new).rawValue, default: 0] += 1 }
@@ -680,7 +711,8 @@ enum VocabEngine {
             // Done once they've sat down to it at all, however far they got.
             sort: .init(done: sortDone || sortedThrough > 0,
                         left: content.words.filter { $0.rank > sortedThrough && progress[$0.id] == nil }.count),
-            day: goal(on: today, sessions: sessions, rules: rules))
+            day: goal(on: today, sessions: sessions, rules: rules),
+            goal: rules.goal.map { standing($0, progress: progress, today: today, refreshed: sessions.filter { $0.isFinished && $0.isRefresher }.map(\.day)) })
     }
 }
 

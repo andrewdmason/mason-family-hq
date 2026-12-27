@@ -17,7 +17,8 @@ export const PARENT_LEVEL = "adult" as const;
 const PARENT_LEVEL_BEFORE = "middle" as const;
 /**
  * What an app knows of Vocab, said with every request (ChatStore.authorize):
- * the parents' bank ("adult"), and sessions of twelve questions ("short").
+ * the parents' bank ("adult"), sessions of twelve questions ("short"), and
+ * refreshers ("refreshers").
  */
 const KNOWS_HEADER = "x-tuttles-vocab";
 /**
@@ -26,6 +27,10 @@ const KNOWS_HEADER = "x-tuttles-vocab";
  * updated: twelve would pay it double.
  */
 const KNOWS_SHORT = "short";
+/** An app that says this has refreshers (REFRESHER_QUESTIONS), so its Today can ask for one. */
+const KNOWS_REFRESHERS = "refreshers";
+export const knowsRefreshers = (request: Request) => knowsOf(request).includes(KNOWS_REFRESHERS);
+const knowsOf = (request: Request) => (request.headers.get(KNOWS_HEADER) ?? "").split(",").map((l) => l.trim());
 
 // Vocab in the Tuttles app: the ISEE vocabulary practice of /words
 // (src/lib/words), played natively. The routes under /tuttles/api/vocab are
@@ -50,7 +55,7 @@ export async function vocabCaller(request: Request): Promise<VocabCaller | { err
   const { student } = caller;
   if (student.preview) return { parentView: true, userId: student.ownerId };
   let profile = await getProfile(student.ownerId);
-  const knows = (request.headers.get(KNOWS_HEADER) ?? "").split(",").map((l) => l.trim());
+  const knows = knowsOf(request);
   if (student.parentSelf) {
     // A parent as themselves has a profile of their own, so their answers,
     // sessions, runs and house are kept apart from the kids', and plays the

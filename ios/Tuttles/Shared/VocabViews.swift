@@ -216,7 +216,8 @@ struct VocabWordsBar: View {
 
 // MARK: - Vocab, from the menu
 
-/// Vocab's first screen. For a kid it's their path (VocabPath.swift): the map
+/// Vocab's first screen. For a kid it's the words they're to master
+/// (VocabGoalHome); for a parent's own words it's their path (VocabPath.swift): the map
 /// of stages, how today stands across the top (which opens the rest), and
 /// one button at the bottom for the next thing to do. (The parents' look at
 /// the kids' Vocab is the dashboard, ParentDashboard.swift.)
@@ -236,7 +237,9 @@ struct VocabHomeView: View {
 
     var body: some View {
         Group {
-            if let climb {
+            if let overview = store.vocab?.overview, store.vocab?.kids == nil, let goal = overview.goal {
+                VocabGoalHome(overview: overview, goal: goal, starting: starting, start: start, refresh: refresher)
+            } else if let climb {
                 VocabMap(path: climb.path, daysLeft: climb.overview.level.hasTest ? climb.home.daysLeft : nil) { open = $0 }
                     // Bars, so the path blurs away under them.
                     .safeAreaBar(edge: .top, spacing: 0) { status(climb.overview) }
@@ -371,6 +374,11 @@ struct VocabHomeView: View {
         }
     }
 
+    private func refresher() {
+        guard !starting, let state = store.vocabBeginRefresher() else { return }
+        run = VocabRun(store: store, state: state, number: store.vocab?.overview?.nextSession ?? 1)
+    }
+
     /// Takes on a stage's boss round.
     private func fight(_ stage: VocabStage) {
         guard !starting, let state = store.vocabBeginBoss(stage: stage.number) else { return }
@@ -471,7 +479,9 @@ struct VocabProgressCards: View {
         today
 
         VStack(alignment: .leading, spacing: 14) {
-            if overview.level.hasTest, let known = store.vocabKnown {
+            if let goal = overview.goal {
+                VocabGoalMeter(goal: goal)
+            } else if overview.level.hasTest, let known = store.vocabKnown {
                 VocabKnownMeter(known: known)
             } else {
                 HStack(alignment: .firstTextBaseline) {

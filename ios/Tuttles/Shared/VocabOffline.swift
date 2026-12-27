@@ -32,6 +32,8 @@ struct VocabPack: Decodable {
     /// The newest first.
     let sessions: [VocabLocalSession]
     let sort: Sort
+    /// The kids' goal (VocabGoal.swift). Nil for the parents, and from an older website.
+    var goal: VocabGoal? = nil
 }
 
 /// One kid's Vocab, kept on this phone.
@@ -51,6 +53,7 @@ final class VocabLocal {
 
         init(_ pack: VocabPack) {
             rules = pack.rules
+            rules.goal = pack.goal
             tz = pack.tz
             name = pack.name
             level = pack.level
@@ -85,6 +88,13 @@ final class VocabLocal {
         /// Coins and gems won here that the house's purse hasn't taken yet
         /// (HouseStore.swift), oldest first.
         var earned: [VocabEarning]?
+        /// The most words mastered that's been paid for here, and the session it happened in.
+        var milestone: Milestone?
+    }
+
+    struct Milestone: Codable {
+        let mastered: Int
+        let session: String
     }
 
     struct Said: Codable {
@@ -230,18 +240,48 @@ final class VocabLocal {
     func begin(now: Date = Date()) -> VocabState {
         let day = today(now)
         endBosses(now: now)
-        var session = sessions.first { $0.day == day && !$0.isFinished && $0.boss == nil }
+        var session = sessions.first { $0.day == day && !$0.isFinished && $0.isOrdinary }
             ?? VocabEngine.newSession(day: day, total: base.questions, limitMs: base.limitMs, now: now, rules: rules)
         // (A question on words that have since been replaced can't be shown: choose again.)
         if session.current == nil || VocabEngine.question(session, content: content) == nil { serve(&session, now: now) }
         keep(session)
         playing = session.id
-        if startedFrom[session.id] == nil, let stage = path().current { startedFrom[session.id] = (stage.number, stage.met) }
-        if session.answered == 0, !session.isFinished { heckle(before: session) }
+        // (The stages and what their bosses have to say are the parents'.)
+        if rules.goal == nil, startedFrom[session.id] == nil, let stage = path().current { startedFrom[session.id] = (stage.number, stage.met) }
+        if rules.goal == nil, session.answered == 0, !session.isFinished { heckle(before: session) }
         // (With nothing left to ask, it ended there: it has its chest all the same.)
         if session.isFinished { award(session) }
         saveMine()
         return state(session)
+    }
+
+    /// Today's refresher, from where it was left or from its first question. Nil when there's nothing mastered to ask.
+    func beginRefresher(now: Date = Date()) -> VocabState? {
+        guard let goal = rules.goal else { return nil }
+        let day = today(now)
+        var session: VocabLocalSession
+        if let open = sessions.first(where: { $0.day == day && !$0.isFinished && $0.isRefresher }) {
+            session = open
+        } else {
+            session = VocabEngine.newSession(day: day, total: goal.refresherQuestions,
+                                             limitMs: base.limitMs * goal.refresherQuestions / max(1, base.questions), now: now, rules: rules)
+            session.refresher = true
+        }
+        if session.current == nil || VocabEngine.question(session, content: content) == nil { serve(&session, now: now) }
+        guard session.answered > 0 || !session.isFinished else { return nil }
+        keep(session)
+        playing = session.id
+        saveMine()
+        return state(session)
+    }
+
+    /// Every ten words mastered since the goal began pays a gem and coins, each ten the once.
+    private func payMastered(in session: VocabLocalSession) {
+        guard let goal = rules.goal else { return }
+        let new = VocabEngine.mastered(goal, progress) - goal.began
+        guard new > 0, new % VocabPay.masteredEvery == 0, new > mine.milestone?.mastered ?? 0 else { return }
+        mine.milestone = Milestone(mastered: new, session: session.id)
+        earn(VocabPay.mastered(new, level: base.level, day: session.day))
     }
 
     /// The boss of the stage they're on has something to say before a
@@ -342,9 +382,10 @@ final class VocabLocal {
     /// what's next. Nil when that isn't the question this phone is on: begin again.
     func answer(session id: String, position: Int, choice: Int?, ms: Int, now: Date = Date()) -> VocabState? {
         guard var session = mine.sessions.first(where: { $0.id == id }), position == session.answered + 1 else { return nil }
-        let new = session.current?.isNew == true
+        let new = session.current?.isNew == true, gained = session.masteredGained
         guard let answered = VocabEngine.record(&session, progress: &progress, choice: choice, ms: ms, now: now, rules: rules) else { return nil }
         mine.outbox.append(answered)
+        if session.masteredGained > gained { payMastered(in: session) }
         if session.boss == nil, new, answered.result != "correct" {
             // A brand-new word they didn't know isn't held against the session's chest.
             mine.unknown = (mine.unknown ?? [:]).merging([id: 1], uniquingKeysWith: +)
@@ -369,7 +410,7 @@ final class VocabLocal {
     private func serve(_ session: inout VocabLocalSession, now: Date) {
         // A boss in the way holds the new words back: reviews only until it's beaten.
         session.current = session.boss == nil
-            ? VocabEngine.choose(session, content: content, progress: progress, rules: rules, holdNew: path().bossReady != nil)
+            ? VocabEngine.choose(session, content: content, progress: progress, rules: rules, holdNew: rules.goal == nil && path().bossReady != nil)
             : VocabEngine.chooseBoss(session, content: content, progress: progress, rules: rules)
         if session.current == nil { session.finishedAt = VocabDay.stamp(now) }
     }
@@ -391,10 +432,12 @@ final class VocabLocal {
             if boss == nil, let from = startedFrom[session.id], let stage = path().stages.first(where: { $0.number == from.stage }) {
                 summary?.climb = VocabClimb(stage: stage, metBefore: min(from.met, stage.met))
             }
+            if let won = mine.milestone, won.session == session.id { summary?.milestone = VocabPay.mastered(won.mastered, level: base.level, day: session.day) }
+            if rules.goal != nil { summary?.goal = home().overview?.goal }
             summary?.prize = prizes.first { $0.session == session.id }
         }
         // An ordinary session is a stretch of the climb: it carries the stage they're on.
-        let path = boss == nil ? path() : nil
+        let path = boss == nil && rules.goal == nil ? path() : nil
         // (With a boss in the way, that's its stage: the session is practice for it.)
         let stage = path.flatMap { $0.bossReady ?? $0.current ?? $0.stages.last }
         if boss == nil { summary?.bossWaiting = path?.bossReady?.number }
@@ -406,6 +449,7 @@ final class VocabLocal {
         var state = VocabState(sessionId: session.id, elapsedMs: session.elapsedMs, limitMs: session.limitMs, noDontKnow: session.noDontKnow,
                                question: question, summary: summary)
         state.boss = boss
+        state.isRefresher = session.isRefresher
         state.stage = stage
         if boss == nil, summary == nil, session.answered == 0, let said = mine.heckle, said.session == session.id { state.heckle = said.heckle }
         return state
@@ -417,7 +461,7 @@ final class VocabLocal {
         let overview = VocabEngine.overview(level: base.level, questions: base.questions, today: day, content: content, progress: progress,
                                             sessions: sessions, sortedThrough: base.sort.through, sortDone: base.sort.done, rules: rules)
         var home = VocabHome(view: "kid", name: base.name, daysLeft: VocabDay.between(day, rules.testDate), overview: overview, kids: nil,
-                             path: path())
+                             path: rules.goal == nil ? path() : nil)
         home.overview?.waitingCoins = waitingCoins(now: now)
         return home
     }
@@ -446,6 +490,7 @@ final class VocabLocal {
             mine.outbox = []
             mine.sessions = []
             mine.gold = nil
+            mine.milestone = nil
         }
         base = Base(pack)
         write(base, to: "base.json")
@@ -489,7 +534,7 @@ extension ChatStore {
             if vocabLocal == nil {
                 if CommandLine.arguments.contains("--vocab-path") {
                     vocabLocal = DemoVocab.local(path: true)
-                } else if CommandLine.arguments.contains("--vocab-offline") {
+                } else if CommandLine.arguments.contains("--vocab-offline") || CommandLine.arguments.contains("--vocab-goal") {
                     vocabLocal = DemoVocab.local()
                 }
             }

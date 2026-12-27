@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseCheck, type StudyLevel } from "@/lib/tuttles/study-plan";
 import { loadStudyDays } from "@/lib/tuttles/study-plan-db";
-import { jsonBody, NO_STORE, vocabCaller } from "@/lib/tuttles/vocab";
+import { jsonBody, knowsRefreshers, NO_STORE, vocabCaller } from "@/lib/tuttles/vocab";
 import { wordsToday } from "@/lib/words/day";
 import { TEST_DATE, daysBetween } from "@/lib/words/schedule";
 
@@ -20,7 +20,7 @@ export const runtime = "nodejs";
  */
 export async function GET(request: Request) {
   const kid = await studyKid(request);
-  return kid instanceof NextResponse ? kid : reply(kid);
+  return kid instanceof NextResponse ? kid : reply(kid, knowsRefreshers(request));
 }
 
 export async function POST(request: Request) {
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const row = { user_id: kid.userId, day: input.day, item: input.item };
   const { error } = input.done ? await checks.upsert(row, { onConflict: "user_id,day,item", ignoreDuplicates: true }) : await checks.delete().match(row);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return reply(kid);
+  return reply(kid, knowsRefreshers(request));
 }
 
 type StudyKid = { userId: string; level: StudyLevel };
@@ -46,8 +46,8 @@ async function studyKid(request: Request): Promise<StudyKid | NextResponse> {
   return { userId: caller.userId, level };
 }
 
-async function reply({ userId, level }: StudyKid) {
+async function reply({ userId, level }: StudyKid, refreshers: boolean) {
   const today = wordsToday();
-  const days = await loadStudyDays(createAdminClient(), userId, level, today);
+  const days = await loadStudyDays(createAdminClient(), userId, level, today, refreshers);
   return NextResponse.json({ today, daysLeft: daysBetween(today, TEST_DATE), days }, NO_STORE);
 }

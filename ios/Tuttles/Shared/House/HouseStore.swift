@@ -1058,7 +1058,7 @@ extension ChatStore {
         // (For the museum: every boss's prize that's been paid in. `paid` forgets its oldest, so it only ever goes up.)
         feats["bosses"] = max(feats["bosses"] ?? 0, house.state.paid.filter { $0.hasPrefix("boss:") }.count)
         if let overview = local?.home().overview {
-            feats["words"] = max(feats["words"] ?? 0, overview.parts.mastered)
+            feats["words"] = max(feats["words"] ?? 0, overview.parts.mastered, overview.goal?.mastered ?? 0)
             feats["streak"] = max(overview.streak, math.streak)
         } else {
             feats["streak"] = max(feats["streak"] ?? 0, math.streak)

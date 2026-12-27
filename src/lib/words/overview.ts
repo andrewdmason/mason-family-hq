@@ -4,7 +4,8 @@
 // and the Tuttles app works the same thing out on the phone
 // (VocabEngine.overview in ios/Tuttles/Shared/VocabEngine.swift).
 
-import { addDays, dayDone, dayGoal, streak, totalsByDay, troubleScore, type DayGoal } from "@/lib/words/schedule";
+import { goalStanding, goalWords, type GoalStanding, type GoalStart } from "@/lib/words/goal";
+import { addDays, dayDone, dayGoal, streak, totalsByDay, troubleScore, type Asks, type DayGoal } from "@/lib/words/schedule";
 import { statusOf, type Item, type Level, type PartItem, type Progress, type Status, type WordItem } from "@/lib/words/types";
 
 export type Overview = {
@@ -31,6 +32,8 @@ export type Overview = {
   accuracy: number | null;
   /** Sorting out the words known already: whether they've had a go at it, and how many words are left to look at. */
   sort: { done: boolean; left: number };
+  /** The words they're to master by the test, and how that's going; null for the parents, who have no test. */
+  goal: GoalStanding | null;
 };
 
 /** What the overview needs of a session. */
@@ -44,6 +47,8 @@ export type OverviewSession = {
   elapsed_ms: number;
   limit_ms: number;
   finished_at: string | null;
+  /** A refresher: on top of the day, and not one of its sessions. */
+  refresher?: boolean;
 };
 
 /** The words still to sort: never met, and further down the list than they've looked. */
@@ -61,15 +66,22 @@ export function buildOverview(input: {
   /** The newest first. */
   sessions: OverviewSession[];
   sorted: { through: number; done: boolean };
+  /** Where the kid's goal began, and what each day has asked for (loadGoal). */
+  goal?: { start: GoalStart; asks: Asks } | null;
+  /** The words to master. Left out: the level's own (goalWords). */
+  list?: string[];
 }): Overview {
   const { level, questions, today, words, parts, progress, sessions, sorted } = input;
-  const finished = sessions.filter((s) => s.finished_at);
+  const asks = input.goal?.asks;
+  const list = input.list ?? goalWords(level);
+  const finished = sessions.filter((s) => s.finished_at && !s.refresher);
+  const refreshed = sessions.filter((s) => s.finished_at && s.refresher).map((s) => s.day);
   const byDay = totalsByDay(sessions);
-  const doneDays = [...byDay].filter(([day, d]) => dayDone(level, day, d)).map(([day]) => day);
+  const doneDays = [...byDay].filter(([day, d]) => dayDone(level, day, d, asks)).map(([day]) => day);
   const done = finished.find((s) => s.day === today) ?? null;
   // Newest first as loaded: turned round, the day in the order it went.
   const doneToday = finished.filter((s) => s.day === today).reverse();
-  const open = sessions.find((s) => s.day === today && !s.finished_at) ?? null;
+  const open = sessions.find((s) => s.day === today && !s.finished_at && !s.refresher) ?? null;
 
   const counts: Record<Status, number> = { new: 0, learning: 0, almost: 0, mastered: 0, removed: 0 };
   for (const w of words) counts[statusOf(progress.get(w.id))]++;
@@ -94,7 +106,7 @@ export function buildOverview(input: {
     level,
     questions,
     today,
-    day: dayGoal(level, today, byDay.get(today)),
+    day: dayGoal(level, today, byDay.get(today), asks),
     doneToday: done ? { elapsedMs: done.elapsed_ms, limitMs: done.limit_ms, correct: done.correct, total: done.total } : null,
     inProgress: open && open.answered > 0 ? { answered: open.answered, total: open.total } : null,
     sessionsToday: doneToday.length,
@@ -113,5 +125,6 @@ export function buildOverview(input: {
     accuracy: answered > 0 ? week.reduce((n, s) => n + s.correct, 0) / answered : null,
     // Done once they've sat down to it at all, however far they got: the card asking them to is a one-time thing.
     sort: { done: sorted.done || sorted.through > 0, left: unsortedWords(words, progress, sorted.through).length },
+    goal: list && input.goal ? goalStanding(list, progress, today, input.goal.start, refreshed) : null,
   };
 }

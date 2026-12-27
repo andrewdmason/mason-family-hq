@@ -255,7 +255,7 @@ final class ChatStore {
         // for sessions of twelve questions ("short"). An older one doesn't:
         // the website only hands either to an app that says so (vocabCaller
         // in src/lib/tuttles/vocab.ts).
-        request.setValue("\(VocabLevel.adult.rawValue), short", forHTTPHeaderField: "X-Tuttles-Vocab")
+        request.setValue("\(VocabLevel.adult.rawValue), short, refreshers", forHTTPHeaderField: "X-Tuttles-Vocab")
         if let kid = actingKid {
             request.setValue(kid.id.uuidString.lowercased(), forHTTPHeaderField: "X-Tuttles-Kid")
         } else if mine, asParent, let me = Session.shared.userID {

@@ -154,6 +154,21 @@ struct DashboardPayload: Decodable {
         let days: [Day]
         let weeks: [Week]
         let practice: [Word]
+        /// The words they're to master by the test, how that's going, and of the mastered ones asked again in
+        /// refreshers, how many they still had. Nil from an older website.
+        struct Goal: Codable, Hashable {
+            let target: Int
+            let mastered: Int
+            let by: String
+            let pace: VocabStanding.Pace
+            let off: Int
+            let refresher: VocabStanding.Refresher?
+            let kept: Int
+            let checked: Int
+
+            var standing: VocabStanding { .init(target: target, mastered: mastered, by: by, pace: pace, off: off, refresher: refresher) }
+        }
+        var goal: Goal? = nil
         /// What each day asks of them for the ISEE, the last week and the next (StudyPlan.swift). Nil from an older website.
         var study: [StudyDay]? = nil
         /// Questions missed on practice sections that a parent hasn't gone over with them yet. Nil from an older website.
@@ -253,6 +268,7 @@ struct ParentDashboardSections: View {
 
     var body: some View {
         DashboardStudy(payload: payload)
+        DashboardGoal(kids: payload.kids)
         DashboardReadiness()
         DashboardMinutes(kids: payload.kids)
         DashboardToday(payload: payload)
@@ -342,6 +358,51 @@ enum DashboardSubject: String, CaseIterable, Identifiable {
     }
 }
 
+/// How each kid is doing with the words they're to master by the test, and
+/// how many of the mastered ones they still had when a refresher asked again.
+private struct DashboardGoal: View {
+    let kids: [DashboardPayload.Kid]
+
+    var body: some View {
+        // (Nothing from an older website.)
+        if kids.contains(where: { $0.goal != nil }) {
+            Section {
+                #if os(macOS)
+                HStack(alignment: .top, spacing: 28) { ForEach(kids) { card($0) } }.padding(.vertical, 6)
+                #else
+                ForEach(kids) { card($0).padding(.vertical, 6) }
+                #endif
+            } header: {
+                Text("Vocab words mastered")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func card(_ kid: DashboardPayload.Kid) -> some View {
+        if let goal = kid.goal {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(kid.name).font(.headline)
+                    Spacer(minLength: 8)
+                    Text("\(goal.mastered) of \(goal.target)").font(.headline.monospacedDigit())
+                }
+                ProgressView(value: Double(min(goal.mastered, goal.target)), total: Double(max(1, goal.target))).tint(VocabLook.right)
+                HStack {
+                    Text(goal.standing.paceText).foregroundStyle(goal.standing.tint)
+                    Spacer(minLength: 8)
+                    if goal.checked > 0 {
+                        Text("Refreshers: \(goal.kept) of \(goal.checked) right").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.subheadline)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 /// The top of the page: how long each kid spent on Vocab, Reading and
 /// Formulas on each of the last seven days. A chart a kid, to the same scale, the minutes
 /// written over every bar so there's no axis to read them off.
@@ -360,7 +421,7 @@ private struct DashboardMinutes: View {
         } header: {
             Text("Minutes a day, last 7 days")
         } footer: {
-            Text("The goal is \(VocabRuleSet.dayQuestions) questions of Vocab\(kids.contains(where: \.doesTimes) ? ", the day's Times Tables" : "") and the day's Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
+            Text("The goal is the day's questions of Vocab\(kids.contains(where: \.doesTimes) ? ", the day's Times Tables" : "") and the day's Formulas. Reading counts once a passage is finished, 20 minutes at most for each.")
         }
     }
 
@@ -469,7 +530,7 @@ private struct DashboardToday: View {
     }
 
     private static let rows: [Row] = [
-        Row(name: "Vocab", goal: "\(VocabRuleSet.dayQuestions) questions", unit: "questions") {
+        Row(name: "Vocab", goal: "the day's questions", unit: "questions") {
             Done(amount: $0.vocabAnswered, met: $0.vocabDone, right: $0.vocabCorrect, total: $0.vocabAnswered)
         },
         Row(name: "Reading", goal: "\(ReadingRules.daily) passages", unit: "passages") {
@@ -702,8 +763,11 @@ private struct DashboardCharts: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Words mastered").font(.subheadline.weight(.medium))
                 Spacer()
-                Text(kids.map { "\($0.name) \($0.mastered) of \($0.totalWords)" }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+                // (Said already, over their goals.)
+                if !kids.contains(where: { $0.goal != nil }) {
+                    Text(kids.map { "\($0.name) \($0.mastered) of \($0.totalWords)" }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Chart(points) { p in
                 LineMark(x: .value("Day", p.date, unit: .day), y: .value("Mastered", p.value))
@@ -865,8 +929,10 @@ enum DemoDashboard {
                 best: .init(score: 12_000 + seed * 2140, waves: 4 + seed, depth: 4 + seed, streak: 4 + seed), runs: 36 + seed, answeredTotal: 237, correctTotal: 166)
             let formulas = FormulasStore.shared.known, tables = TimesStore.shared.known
             let set = FormulaRules.today(lower ? .lower : .middle, known: formulas, on: MathStore.day())
-            return .init(id: id, name: name, level: level, totalWords: 600, mastered: days.last!.mastered, days: days, weeks: weeks,
+            return .init(id: id, name: name, level: level, totalWords: 200, mastered: days.last!.mastered, days: days, weeks: weeks,
                          practice: words.sorted { ($0.reason == "trouble" ? 1 : 0, $0.misses) > ($1.reason == "trouble" ? 1 : 0, $1.misses) },
+                         goal: .init(target: 200, mastered: days.last!.mastered, by: "2027-01-10", pace: seed == 1 ? .ahead : .behind, off: 4 + seed, refresher: nil,
+                                     kept: 17 + seed, checked: 20),
                          study: DemoStudyPlan.days(who), toReview: queues[id],
                          vocabStreak: seed + 1, math: math, house: .init(coins: 640 * seed, gems: seed, rooms: 2 + seed),
                          times: .init(known: TimesRules.count(tables), total: 66, best: 1_720, top: 4, stages: tables.mapValues(\.stage),

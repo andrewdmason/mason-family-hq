@@ -13,7 +13,8 @@
 import { resolve } from "node:path";
 import { buildOverview } from "@/lib/words/overview";
 import { packItem } from "@/lib/words/pack";
-import { ANSWER_MIN_MS, QUESTION_MAX_MS, addDays, applyAnswer, isTestDaySession, pickForm, pickNext, pickWrong, rulesFor, sessionLimitMs } from "@/lib/words/schedule";
+import { askFor, GOAL_BY, stepsOf } from "@/lib/words/goal";
+import { ANSWER_MIN_MS, QUESTION_MAX_MS, addDays, applyAnswer, isTestDaySession, MASTERY, pickForm, pickGoal, pickNext, pickRefresher, pickWrong, REFRESHER_EVERY, REFRESHER_QUESTIONS, refresherOn, rulesFor, sessionLimitMs } from "@/lib/words/schedule";
 import type { Form, Item, PartItem, Progress, Result, WordItem } from "@/lib/words/types";
 
 /** Where it's kept, from the top of the repo (where npm runs scripts). */
@@ -124,7 +125,7 @@ function play(st: Student) {
         const pace = rand();
         const ms = pace < 0.04 ? 400 : 4000 + Math.floor(pace * 30000);
         shown.set(item.id, times + 1);
-        const after = applyAnswer(before, item.id, formKey, result, today, `${today}T20:00:00.000Z`);
+        const after = applyAnswer(before, item.id, formKey, result, today, `${today}T20:00:00.000Z`, null);
         progress.set(item.id, after);
         asked.push(item.id);
         tally[result] += 1;
@@ -171,6 +172,72 @@ function play(st: Student) {
   return { name: st.name, today, sort: sorted, sessions, progress: [...progress.values()].sort((a, b) => a.item.localeCompare(b.item)), overview };
 }
 
+/**
+ * A kid working through their list of words to master, a refresher included on
+ * the days there is one: the kids' rules (pickGoal, MASTERY), where the runs
+ * above are the parents'.
+ */
+function playGoal(st: Omit<Student, "total" | "skips">) {
+  const rand = rng(st.seed);
+  // Out of their order, and not all of them, as a real list is.
+  const list = WORDS.filter((_, i) => i % 3 !== 1).map((w) => w.id).reverse();
+  const words = list.map((id) => ITEMS.get(id)!);
+  const progress = new Map<string, Progress>();
+  const start = { day: st.start, steps: 0 };
+  const asks: Record<string, number> = {};
+  const refreshed: string[] = [];
+  const days = [];
+  const known = new Set(list.filter(() => rand() < st.knows));
+
+  for (let d = 0; d < st.days; d++) {
+    const today = addDays(st.start, d);
+    asks[today] = askFor(list, progress, today);
+    const sessions = [];
+    const mastered = () => list.filter((id) => (progress.get(id)?.stage ?? 0) >= 3).length;
+    const refresher = refresherOn(today, refreshed, mastered()) === "due";
+    for (let round = refresher ? -1 : 0; round < st.perDay; round++) {
+      const refresh = round < 0;
+      const total = refresh ? REFRESHER_QUESTIONS : 12;
+      const asked: string[] = [];
+      const steps = [];
+      for (let position = 1; position <= total; position++) {
+        const pick = refresh ? pickRefresher({ words, progress, today, asked }) : pickGoal({ words, progress, today, by: GOAL_BY, position, total, asked });
+        if (!pick) break;
+        const item = ITEMS.get(pick.item)!;
+        const before = progress.get(item.id) ?? null;
+        const form = pickForm(item, before);
+        const chance = known.has(item.id) ? 0.95 : Math.min(0.92, (before?.seen ?? 0) * st.learns);
+        const roll = rand();
+        const result: Result = roll < chance ? "correct" : roll < chance + (1 - chance) * 0.4 ? "dontknow" : "wrong";
+        progress.set(item.id, applyAnswer(before, item.id, form, result, today, `${today}T20:00:00.000Z`, MASTERY));
+        asked.push(item.id);
+        steps.push({ item: item.id, form, result });
+      }
+      if (refresh) refreshed.push(today);
+      sessions.push({ refresher: refresh, total, steps });
+    }
+    const overview = buildOverview({
+      level: "lower",
+      questions: 12,
+      today,
+      words: WORDS,
+      parts: [],
+      progress,
+      sessions: refreshed.map((day) => ({ day, total: 10, answered: 10, counted: 10, correct: 10, elapsed_ms: 0, limit_ms: 1, finished_at: `${day}T20:00:00.000Z`, refresher: true })),
+      sorted: { through: 0, done: false },
+      goal: { start, asks: new Map(Object.entries(asks)) },
+      list,
+    });
+    days.push({ day: today, sessions, steps: stepsOf(list, progress), goal: overview.goal, today: overview.day });
+  }
+  return {
+    name: st.name,
+    goal: { words: list, by: GOAL_BY, ...MASTERY, start, began: 0, asks, refresherQuestions: REFRESHER_QUESTIONS, refresherEvery: REFRESHER_EVERY },
+    days,
+    progress: [...progress.values()].sort((a, b) => a.item.localeCompare(b.item)),
+  };
+}
+
 export function parity(): string {
   const students: Student[] = [
     // The ordinary weeks: several sessions a day, about half the words known going in.
@@ -186,6 +253,10 @@ export function parity(): string {
       words: WORDS.map(packItem),
       parts: PARTS.map(packItem),
       runs: students.map(play),
+      goals: [
+        { name: "learns", start: "2026-12-28", days: 14, perDay: 5, knows: 0.5, learns: 0.4, seed: 17 },
+        { name: "struggles", start: "2026-12-28", days: 14, perDay: 7, knows: 0.1, learns: 0.12, seed: 23 },
+      ].map(playGoal),
     }) + "\n"
   );
 }

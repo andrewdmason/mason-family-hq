@@ -38,7 +38,7 @@ assert.deepEqual(one.items.map((i) => [i.id, i.goal, i.amount, i.met]), [["vocab
 // One short isn't done; a day done by the ten minutes, as it was asked before, is. More than it asks is only suggested, to one kid.
 const vocab = (level: "lower" | "middle", n: number) => studyDay(level, day(n), did, noDaysOff).items[0];
 assert.deepEqual([vocab("middle", 2).amount, vocab("middle", 2).met, vocab("middle", 0).amount, vocab("middle", 0).met], [49, false, 50, true]);
-assert.deepEqual([vocab("middle", 1).detail, vocab("lower", 1).detail], ["Try for 80 if you can.", ""]);
+assert.deepEqual([vocab("middle", 1).detail, vocab("lower", 1).detail], ["", ""]);
 assert.match(one.items[3].title, /Quantitative Reasoning/);
 assert.match(one.items[3].detail, /^35 minutes, on Test/);
 assert.match(studyDay("lower", day(1), none, noDaysOff).items[3].detail, /^35 minutes, on Test/);

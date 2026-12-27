@@ -24,7 +24,7 @@ struct VocabSessionView: View {
         ZStack {
             VocabBackdrop(mood: mood)
             if let summary = run.summary {
-                VocabSummaryView(summary: summary, number: run.number, busy: run.busy, done: { dismiss() },
+                VocabSummaryView(summary: summary, number: run.number, refresher: run.state.isRefresher, busy: run.busy, done: { dismiss() },
                                  again: { Task { await run.again() } }, retry: { run.retryBoss() }, fight: { run.fightBoss($0) })
                     .transition(.opacity)
                     // Each finish is its own, so a second go at a boss celebrates (or not) afresh.
@@ -166,6 +166,10 @@ private struct VocabQuestionView: View {
                             .foregroundStyle(TuttlesLook.accent)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("\(stage.name), \(stage.met) of \(stage.total) words found")
+                        } else if run.state.isRefresher {
+                            Text("Refresher")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(TuttlesLook.accent)
                         } else if run.number > 1 {
                             Text("Session \(run.number)")
                                 .font(.caption.weight(.semibold))
@@ -587,6 +591,8 @@ private struct VocabSummaryView: View {
     let summary: VocabSummary
     /// Which of today's sessions just ended.
     let number: Int
+    /// It was a refresher of mastered words, not one of the day's.
+    let refresher: Bool
     let busy: Bool
     let done: () -> Void
     let again: () -> Void
@@ -611,6 +617,7 @@ private struct VocabSummaryView: View {
     /// this session being the one that finished the day's questions.
     private var celebrating: Bool {
         if let boss = summary.boss { return boss.beaten }
+        if summary.milestone != nil { return true }
         if summary.climb?.justCleared == true { return true }
         guard let goal = summary.day, let before = summary.dayBefore else { return false }
         return goal.done && !before.done
@@ -625,6 +632,15 @@ private struct VocabSummaryView: View {
             VStack(alignment: .leading, spacing: 18) {
                 if let boss = summary.boss {
                     bossHeader(boss, goal)
+                } else if refresher {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Refresher done").font(.system(.largeTitle, design: .serif).weight(.semibold))
+                        Text(summary.correct == summary.total ? "All \(summary.total) are still mastered."
+                             : "\(summary.correct) of \(summary.total) are still mastered.")
+                            .font(.title3)
+                            .foregroundStyle(summary.correct == summary.total ? VocabLook.rightText : VocabLook.amberText)
+                    }
+                    .padding(.top, 36)
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         if let goal {
@@ -655,12 +671,27 @@ private struct VocabSummaryView: View {
                     .padding(.top, 36)
                 }
 
-                GlassEffectContainer(spacing: 10) {
+                if let standing = summary.goal { VocabGoalMeter(goal: standing).padding(20).vocabGlass() }
+
+                if !refresher { GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
                         stat(summary.correct, of: summary.total, "Right")
                         stat(summary.newItems, "New")
                         stat(summary.masteredGained, "Mastered")
                     }
+                } }
+
+                if let won = summary.milestone {
+                    HStack(spacing: 14) {
+                        Text("\(VocabPay.masteredEvery) more words mastered")
+                        Spacer(minLength: 0)
+                        Label("+\(won.coins)", systemImage: "circle.fill").foregroundStyle(VocabLook.amberText)
+                        Label("+\(won.gems) gem", systemImage: "diamond.fill").foregroundStyle(.cyan)
+                    }
+                    .font(.system(.headline, design: .rounded).weight(.heavy))
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .vocabGlass(tint: VocabLook.right.opacity(0.14))
+                    .accessibilityElement(children: .combine)
                 }
 
                 // What it paid into the house's purse (HousePay.swift). Until
