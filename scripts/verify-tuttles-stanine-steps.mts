@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { SectionKind, SectionLevel } from "../src/lib/tuttles/sections";
-import { bestShown, climb, firstStep, nextStep, shareOf, shownDays, stanineOf, type Estimate, type Step } from "../src/lib/tuttles/stanine-steps";
+import { bestShown, climb, firstStep, nextStep, sectionLevels, shareOf, shownDays, stanineOf, type Estimate, type Step } from "../src/lib/tuttles/stanine-steps";
 
 const LEVELS: SectionLevel[] = ["lower", "middle"];
 const KINDS: SectionKind[] = ["verbal", "quantitative", "reading", "math"];
@@ -90,4 +90,10 @@ assert.deepEqual(bestShown(feats, "lower", "verbal"), real(4, 7, 690));
 assert.equal(bestShown(feats, "middle", "verbal"), null);
 assert.equal(bestShown({ ...feats, "stanine.lower.verbal.high": 3 }, "lower", "verbal"), null);
 assert.equal(bestShown(undefined, "lower", "verbal"), null);
+
+// Where they stand in each, to choose the next practice section by: the usual applicant's until there's something to go by.
+const nothing = { sections: [], readings: [], math: [], words: [], bank: 300 };
+assert.deepEqual(sectionLevels("lower", "2026-12-27", nothing), { verbal: 5, quantitative: 5, reading: 5, math: 5 });
+const some = sectionLevels("lower", "2026-12-27", { ...nothing, sections: [{ kind: "math", day: "2026-12-27", right: 15, of: 30 }, { kind: "reading", day: "2026-12-28", right: 25, of: 25 }] });
+assert.ok(some.math < 5 && some.reading === 5);
 console.log("ok");

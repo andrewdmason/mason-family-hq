@@ -1,12 +1,17 @@
 import "server-only";
 
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { dayIn } from "@/lib/tuttles/math";
+import type { Evidence } from "@/lib/tuttles/readiness";
+import { loadEvidence } from "@/lib/tuttles/readiness-evidence";
 import lower from "@/lib/tuttles/sections-content/lower.json";
 import middle from "@/lib/tuttles/sections-content/middle.json";
 import {
+  ASKED_FOR,
   passageIds,
   readingSection,
   readingSections,
+  rushed,
   sectionPlan,
   storedSection,
   type PlanSlot,
@@ -16,6 +21,10 @@ import {
   type StoredPassage,
   type StoredSection,
 } from "@/lib/tuttles/sections";
+import { sectionLevels } from "@/lib/tuttles/stanine-steps";
+import { PLAN_END, inPlan, isDayOff } from "@/lib/tuttles/study-plan";
+import { WORDS_TZ, wordsToday } from "@/lib/words/day";
+import { addDays, daysBetween } from "@/lib/words/schedule";
 
 // Practice sections' reading of the database: every section there is at a
 // level, and one kid's order through them (src/lib/tuttles/sections.ts,
@@ -82,21 +91,47 @@ export async function loadSectionResults(admin: Admin, userId: string, level: Se
   }));
 }
 
-/** What a kid has done and what's still to come, the next one first. */
+/**
+ * What a kid has done and what's still to come, the next one first: one for
+ * each day of studying left. Today's goes by how they stood when the day
+ * began, so it stays the same all day whatever else they practice.
+ */
 export async function loadPlan(admin: Admin, userId: string, bank: SectionBank): Promise<{ results: SectionResult[]; plan: PlanSlot[] }> {
-  const [results, readings] = await Promise.all([
-    loadSectionResults(admin, userId, bank.level),
+  const results = await loadSectionResults(admin, userId, bank.level);
+  const [readings, evidence] = await Promise.all([
     admin.from("tuttles_reading_results").select("passage").eq("user_id", userId).eq("level", bank.level),
+    loadEvidence(admin, userId, bank.level, results.flatMap((r) => triedOn(r, bank) ?? [])),
   ]);
   if (readings.error) throw new Error(readings.error.message);
   // Read already: in Reading's own practice, or in a section.
   const read = new Set([...(readings.data ?? []).map((r) => r.passage as string), ...results.flatMap((r) => passageIds(r.section))]);
   const ofKind = (kind: StoredSection["kind"]) => bank.stored.filter((s) => s.kind === kind).map((s) => s.id);
-  const plan = sectionPlan(results, {
-    verbal: ofKind("verbal"),
-    quantitative: ofKind("quantitative"),
-    math: ofKind("math"),
-    reading: readingSections(bank.level, bank.passages.map((p) => p.id), read),
-  });
+  const today = wordsToday(), dayOf = dayIn(WORDS_TZ);
+  const done = results.map((r) => ({ section: r.section, kind: r.kind, day: dayOf(r.at) }));
+  const doneToday = done.some((d) => d.day === today);
+  const days = Array.from({ length: Math.max(0, daysBetween(today, PLAN_END) + 1) }, (_, i) => addDays(today, i)).filter(
+    (d) => inPlan(d) && !isDayOff(bank.level, d) && !(d === today && doneToday),
+  );
+  const plan = sectionPlan(
+    done,
+    {
+      verbal: ofKind("verbal"),
+      quantitative: ofKind("quantitative"),
+      math: ofKind("math"),
+      reading: readingSections(bank.level, bank.passages.map((p) => p.id), read),
+    },
+    sectionLevels(bank.level, doneToday ? today : addDays(today, -1), evidence),
+    days,
+    ASKED_FOR[bank.level],
+  );
   return { results, plan };
+}
+
+/** A section taken, short of the questions raced through: those say how hard they tried, not what they need help with. */
+function triedOn(r: SectionResult, bank: SectionBank): Evidence["sections"][number] | null {
+  const section = sectionOf(bank, r.section);
+  const quick = section ? rushed(r, section) : [];
+  const right = quick.filter((i) => r.picked[i] === section!.questions[i].answer && !r.late.includes(i)).length;
+  const of = r.total - quick.length;
+  return of > 0 ? { kind: r.kind, day: dayIn(WORDS_TZ)(r.at), right: r.inTime - right, of } : null;
 }
