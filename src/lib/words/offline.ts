@@ -4,7 +4,9 @@ import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findItem, partsFor, wordsFor } from "@/lib/words/content";
 import { WORDS_TZ, wordsToday } from "@/lib/words/day";
-import { answerCounts, applyAnswer, QUESTION_MAX_MS, rulesFor, sessionLimitMs, type Rules } from "@/lib/words/schedule";
+import { ASK_LEAST, GOAL_BY, goalWords, type GoalStart } from "@/lib/words/goal";
+import { loadGoal } from "@/lib/words/goal-db";
+import { answerCounts, applyAnswer, MASTERY, masteryFor, QUESTION_MAX_MS, REFRESHER_EVERY, REFRESHER_QUESTIONS, rulesFor, sessionLimitMs, type Rules } from "@/lib/words/schedule";
 import { loadProgress, loadSessions, loadSorted, type Admin, type Profile, type SessionRow } from "@/lib/words/session";
 import { packItem, type PackContent } from "@/lib/words/pack";
 import type { Form, Item, Level, Progress, Result } from "@/lib/words/types";
@@ -59,6 +61,26 @@ export type PackSession = {
   missed: string[];
   /** The stage whose boss round this was; null for an ordinary session. */
   boss: number | null;
+  /** A refresher: mastered words only, on top of the day. */
+  refresher: boolean;
+};
+
+/** The kids' goal (goal.ts), with all the phone needs to go by it. */
+export type PackGoal = {
+  /** The words to master, in the order they're met. */
+  words: string[];
+  /** The last day of it. */
+  by: string;
+  /** What mastering one takes (MASTERY). */
+  days: number;
+  span: number;
+  /** Where it began, and how many were mastered then: the app pays for every ten since. */
+  start: GoalStart;
+  began: number;
+  /** The questions each day has asked for; a day that isn't here asks for `rules.dayQuestions`. */
+  asks: Record<string, number>;
+  refresherQuestions: number;
+  refresherEvery: number;
 };
 
 export type Pack = {
@@ -77,6 +99,8 @@ export type Pack = {
   /** The newest first. */
   sessions: PackSession[];
   sort: { done: boolean; through: number };
+  /** Not there for the parents, who have no test. An app from before there was one goes on with its stages. */
+  goal?: PackGoal;
 };
 
 const iso = (at: string) => new Date(at).toISOString();
@@ -89,6 +113,9 @@ export async function loadPack(profile: Profile, name: string, have: string | nu
     loadSorted(admin, profile.userId),
     loadSessions(admin, profile),
   ]);
+  const today = wordsToday();
+  const goal = await loadGoal(admin, profile.userId, profile.level, today, progress);
+  const words = goalWords(profile.level);
   // A session left unfinished can be picked up on the phone: what it's asked so far goes with it.
   const open = sessions.filter((s) => !s.finished_at).slice(0, 20);
   const answers = await sessionAnswers(admin, open.map((s) => s.id));
@@ -96,7 +123,7 @@ export async function loadPack(profile: Profile, name: string, have: string | nu
   return {
     ...(have === content.version ? {} : { content }),
     contentVersion: content.version,
-    rules: rulesFor(profile.level, profile.questions),
+    rules: { ...rulesFor(profile.level, profile.questions), ...(goal ? { dayQuestions: goal.asks.get(today) ?? ASK_LEAST } : {}) },
     tz: WORDS_TZ,
     name,
     level: profile.level,
@@ -125,9 +152,24 @@ export async function loadPack(profile: Profile, name: string, have: string | nu
         asked: mine.map((a) => a.item),
         missed: [...new Set(mine.filter((a) => a.result !== "correct").map((a) => a.item))],
         boss: s.boss ?? null,
+        refresher: s.refresher === true,
       };
     }),
     sort: sorted,
+    ...(goal && words
+      ? {
+          goal: {
+            words,
+            by: GOAL_BY,
+            ...MASTERY,
+            start: goal.start,
+            began: goal.began,
+            asks: Object.fromEntries(goal.asks),
+            refresherQuestions: REFRESHER_QUESTIONS,
+            refresherEvery: REFRESHER_EVERY,
+          },
+        }
+      : {}),
   };
 }
 
@@ -162,6 +204,8 @@ export type OfflineSession = {
   finishedAt: string | null;
   /** The stage whose boss round this is. The phone sends a boss round only once it's over. */
   boss?: number | null;
+  /** A refresher. */
+  refresher?: boolean;
 };
 
 /** An answer given on the phone: which question it was, what they picked in words (null: "Don't know"), and when. */
@@ -238,6 +282,7 @@ export async function applyOffline(profile: Profile, sessionsIn: OfflineSession[
           started_at: stamp(s.startedAt),
           // Only named when there is one, so an ordinary session doesn't depend on the column.
           ...(s.boss ? { boss: s.boss } : {}),
+          ...(s.refresher ? { refresher: true } : {}),
         })),
       )
       .select("*");
@@ -302,7 +347,7 @@ export async function applyOffline(profile: Profile, sessionsIn: OfflineSession[
   const gained = new Map<string, { newItems: number; mastered: number }>();
   for (const f of landed) {
     const before = progress.get(f.item.id) ?? null;
-    const after = applyAnswer(before, f.item.id, f.answer.form, f.result, f.session.day, f.at);
+    const after = applyAnswer(before, f.item.id, f.answer.form, f.result, f.session.day, f.at, masteryFor(profile.level));
     progress.set(f.item.id, after);
     changed.set(f.item.id, after);
     const g = gained.get(f.session.id) ?? { newItems: 0, mastered: 0 };

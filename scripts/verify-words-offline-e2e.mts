@@ -84,7 +84,7 @@ try {
   check("still open", !now.s?.finished_at);
   check("three new words", now.s?.new_items === 3);
   check("the answers are kept, with the trap fallen for", now.answers.length === 3 && now.answers[2].result === "wrong" && now.answers[2].trap === (form(c)[1].traps[0].trap ?? null));
-  check("known at first sight is done with", now.progress.get(a.id)?.fast === true && now.progress.get(a.id)?.stage === 3);
+  check("known at first sight is a day toward mastering it", now.progress.get(a.id)?.fast === true && now.progress.get(a.id)?.stage === 1 && now.progress.get(a.id)?.right_since === today);
   check("a miss is due tomorrow", now.progress.get(b.id)?.stage === 0 && now.progress.get(b.id)?.due_on === addDays(today, 1));
 
   const pack = await loadPack(profile, "Test", first.contentVersion);

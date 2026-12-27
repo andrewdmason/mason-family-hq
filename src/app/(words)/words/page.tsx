@@ -190,6 +190,21 @@ function dayLine(day: Overview["day"]): string {
   return `${Math.min(day.answered, day.goal)} of ${day.goal} questions`;
 }
 
+/** How many of the kids' words are mastered, and whether that's where they should be by now (src/lib/words/goal.ts). */
+function GoalBar({ goal }: { goal: NonNullable<Overview["goal"]> }) {
+  const words = `${goal.off} ${goal.off === 1 ? "word" : "words"}`;
+  return (
+    <div>
+      <div className="h-2.5 overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, (goal.mastered / goal.target) * 100)}%` }} />
+      </div>
+      <p className={cn("mt-2 text-xs", goal.pace === "behind" ? "text-amber-700" : "text-emerald-700")}>
+        {goal.mastered >= goal.target ? "All of them" : goal.pace === "on" ? "On track" : `${words} ${goal.pace}`}
+      </p>
+    </div>
+  );
+}
+
 function Mine({ overview, startHref, listHref }: { overview: Overview; startHref: string; listHref: string }) {
   const { day } = overview;
   const sessions = overview.sessionsToday;
@@ -245,17 +260,23 @@ function Mine({ overview, startHref, listHref }: { overview: Overview; startHref
       <div className="mt-6">
         <div className="mb-2 flex items-baseline justify-between">
           <h2 className="text-sm font-medium text-foreground">
-            {overview.counts.mastered} of {overview.totalWords} words mastered
+            {overview.goal ? `${overview.goal.mastered} of ${overview.goal.target}` : `${overview.counts.mastered} of ${overview.totalWords}`} words mastered
           </h2>
           <Link href={listHref} className="flex items-center text-sm text-muted-foreground hover:text-foreground">
             All words <ChevronRight className="size-4" />
           </Link>
         </div>
-        <WordsBar overview={overview} />
-        <p className="mt-3 text-xs text-muted-foreground">
-          Word parts: {overview.parts.met} of {overview.parts.total} met, {overview.parts.mastered} mastered.
-          {overview.counts.removed > 0 && ` ${overview.counts.removed} ${overview.counts.removed === 1 ? "word" : "words"} skipped as known already.`}
-        </p>
+        {overview.goal ? (
+          <GoalBar goal={overview.goal} />
+        ) : (
+          <>
+            <WordsBar overview={overview} />
+            <p className="mt-3 text-xs text-muted-foreground">
+              Word parts: {overview.parts.met} of {overview.parts.total} met, {overview.parts.mastered} mastered.
+              {overview.counts.removed > 0 && ` ${overview.counts.removed} ${overview.counts.removed === 1 ? "word" : "words"} skipped as known already.`}
+            </p>
+          </>
+        )}
       </div>
 
       <Trouble overview={overview} />
@@ -310,15 +331,15 @@ function KidCard({ name, userId, overview }: { name: string; userId: string; ove
       <div className="mt-4">
         <div className="mb-2 flex items-baseline justify-between text-sm">
           <span className="text-foreground">
-            {overview.counts.mastered} of {overview.totalWords} mastered
+            {overview.goal ? `${overview.goal.mastered} of ${overview.goal.target}` : `${overview.counts.mastered} of ${overview.totalWords}`} mastered
           </span>
           {overview.accuracy != null && (
             <span className="text-xs text-muted-foreground">{Math.round(overview.accuracy * 100)}% right this week</span>
           )}
         </div>
-        <WordsBar overview={overview} />
+        {overview.goal ? <GoalBar goal={overview.goal} /> : <WordsBar overview={overview} />}
       </div>
-      {overview.counts.removed > 0 && (
+      {!overview.goal && overview.counts.removed > 0 && (
         <p className="mt-3 text-xs text-muted-foreground">
           {overview.counts.removed} {overview.counts.removed === 1 ? "word" : "words"} skipped as known already.
         </p>

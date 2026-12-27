@@ -93,7 +93,7 @@ function simulate(st: Student, start: string) {
       const roll = rand();
       const result: Result = roll < chance ? "correct" : roll < chance + (1 - chance) * 0.6 ? "dontknow" : "wrong";
       shown.set(item.id, times + 1);
-      progress.set(item.id, applyAnswer(before, item.id, form, result, today, `${today}T20:00:00Z`));
+      progress.set(item.id, applyAnswer(before, item.id, form, result, today, `${today}T20:00:00Z`, null));
       if (result !== "correct") check(progress.get(item.id)!.due_on === addDays(today, 1), `${st.name}: missed ${item.id} isn't due tomorrow`);
       asked.push(item.id);
     }
@@ -124,18 +124,18 @@ function simulate(st: Student, start: string) {
 // Unit checks on what one answer does.
 {
   const day = "2026-12-01";
-  const first = applyAnswer(null, "w:x", "syn1", "correct", day, "t");
+  const first = applyAnswer(null, "w:x", "syn1", "correct", day, "t", null);
   check(first.fast && first.stage === 3 && !!first.mastered_at && first.due_on === "2027-12-01", "right first time: known already, never asked again");
-  const miss = applyAnswer(first, "w:x", "syn2", "wrong", "2026-12-20", "t");
+  const miss = applyAnswer(first, "w:x", "syn2", "wrong", "2026-12-20", "t", null);
   check(miss.stage === 0 && !miss.mastered_at && !miss.fast && miss.due_on === "2026-12-21", "a miss drops a mastered word back to learning, due tomorrow");
-  const sameDay = applyAnswer(miss, "w:x", "sc2", "correct", "2026-12-20", "t");
+  const sameDay = applyAnswer(miss, "w:x", "sc2", "correct", "2026-12-20", "t", null);
   check(sameDay.stage === 0 && sameDay.due_on === "2026-12-21", "the catch-up in a later session that day doesn't move it on");
   check(owedToday(miss, "2026-12-20") && !owedToday(sameDay, "2026-12-20") && !owedToday(miss, "2026-12-21"), "a miss is owed another go that day, until it's answered right");
   check(!owedToday(first, "2026-12-01"), "a word known at first sight isn't owed anything");
   let p = sameDay;
   const steps: [string, number, string][] = [["2026-12-21", 1, "2026-12-24"], ["2026-12-24", 2, "2026-12-31"], ["2026-12-31", 3, "2027-01-21"]];
   for (const [on, stage, due] of steps) {
-    p = applyAnswer(p, "w:x", pickFormName(p), "correct", on, "t");
+    p = applyAnswer(p, "w:x", pickFormName(p), "correct", on, "t", null);
     check(p.stage === stage && p.due_on === due, `after a miss: stage ${stage} due ${due} (got ${p.stage}, ${p.due_on})`);
   }
   check(p.correct_days === 3 && p.forms_right.length >= 2, "mastered after a miss takes three days and two ways of asking");
@@ -193,7 +193,7 @@ simulate({ name: "Misses-days", level: "lower", total, knows: 0.5, learns: 0.35,
         const chance = known.has(item.id) ? 0.95 : Math.min(0.95, times * 0.35);
         const result: Result = rand() < chance ? "correct" : rand() < 0.6 ? "dontknow" : "wrong";
         shown.set(item.id, times + 1);
-        progress.set(item.id, applyAnswer(before, item.id, form, result, today, `${today}T20:00:00Z`));
+        progress.set(item.id, applyAnswer(before, item.id, form, result, today, `${today}T20:00:00Z`, null));
         asked.push(item.id);
       }
     }

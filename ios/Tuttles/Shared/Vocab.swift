@@ -133,6 +133,8 @@ struct VocabOverview: Decodable, Hashable {
         var suggestion: String? { better.flatMap { answered < $0 ? "Try for \($0) if you can." : nil } }
     }
     var day: Goal? = nil
+    /// The words to master by the test, and how that's going (VocabGoal.swift). Nil for the parents, and from an older website.
+    var goal: VocabStanding? = nil
     /// Coins won today and waiting for the day's questions to be done (HousePay.swift).
     /// Only worked out on the phone.
     var waitingCoins: Int? = nil
@@ -313,6 +315,10 @@ struct VocabSummary: Decodable, Hashable {
     var prize: VocabPrize? = nil
     /// The coins and gems the session paid into the house's purse. Only for one played on the phone.
     var pay: VocabEarning? = nil
+    /// Another ten words mastered, reached in this session, and what that pays. Only for one played on the phone.
+    var milestone: VocabEarning? = nil
+    /// Where the kids' goal stands now this session is over.
+    var goal: VocabStanding? = nil
 
     /// Where the day stood before this session.
     var dayBefore: VocabOverview.Goal? {
@@ -340,6 +346,12 @@ struct VocabState: Decodable, Hashable {
     /// What the stage's boss has to say before the first question of an
     /// ordinary session (VocabBosses.swift). Only for a session played on the phone.
     var heckle: VocabHeckle? = nil
+    /// A refresher of mastered words. Only for a session played on the phone.
+    var isRefresher = false
+
+    private enum CodingKeys: String, CodingKey {
+        case sessionId, elapsedMs, limitMs, noDontKnow, question, summary, nextIfRight, boss, stage, heckle
+    }
 }
 
 struct VocabAnswer: Decodable {
@@ -504,6 +516,9 @@ extension ChatStore {
         vocabOpenLocal()?.beginBoss(stage: stage)
     }
 
+    /// Today's refresher of mastered words. Nil when there isn't one to play here.
+    func vocabBeginRefresher() -> VocabState? { vocabOpenLocal()?.beginRefresher() }
+
     /// Answers the question on screen (`choice` nil: "Don't know"). Nil when
     /// the session has moved on without this phone: begin again to catch up.
     func vocabAnswer(_ state: VocabState, position: Int, choice: Int?, ms: Int) async throws -> VocabAnswer? {
@@ -521,7 +536,8 @@ extension ChatStore {
     func vocabAnswerHere(_ state: VocabState, position: Int, choice: Int?, ms: Int) -> VocabState? {
         guard let local = vocabLocal else { return nil }
         // Out of step (it shouldn't be): pick the session up where the phone has it.
-        let next = local.answer(session: state.sessionId, position: position, choice: choice, ms: ms) ?? local.begin()
+        let next = local.answer(session: state.sessionId, position: position, choice: choice, ms: ms)
+            ?? (state.isRefresher ? local.beginRefresher() : nil) ?? local.begin()
         vocabWaiting = true
         // A session's end is a good moment to send it up, while they read how it went.
         if next.summary != nil { Task { await vocabSync() } }
@@ -788,7 +804,8 @@ final class VocabRun: Identifiable {
         busy = true
         failed = false
         defer { busy = false }
-        let finished = summary != nil
+        // (A refresher isn't one of the day's sessions.)
+        let finished = summary != nil && !state.isRefresher
         do {
             show(try await store.vocabBegin())
             if finished { number += 1 }

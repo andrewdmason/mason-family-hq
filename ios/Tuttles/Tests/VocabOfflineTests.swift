@@ -46,6 +46,27 @@ private struct Parity: Decodable {
     let words: [VocabItem]
     let parts: [VocabItem]
     let runs: [Run]
+    /// A kid's list of words to master, a day at a time.
+    struct Goal: Decodable {
+        struct Session: Decodable {
+            struct Step: Decodable { let item, form, result: String }
+            let refresher: Bool
+            let total: Int
+            let steps: [Step]
+        }
+        struct Day: Decodable {
+            let day: String
+            let sessions: [Session]
+            let steps: Int
+            let goal: VocabStanding
+            let today: VocabOverview.Goal
+        }
+        let name: String
+        let goal: VocabGoal
+        let days: [Day]
+        let progress: [VocabProgress]
+    }
+    let goals: [Goal]
 
     static let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "vocab-parity.json")
 
@@ -115,6 +136,48 @@ final class VocabParityTests: XCTestCase {
                                                 progress: progress, sessions: played.reversed(), sortedThrough: run.sort.through,
                                                 sortDone: run.sort.done, rules: rules)
             XCTAssertEqual(overview, run.overview, run.name)
+        }
+    }
+
+    /// The kids' words to master: the same ones asked, refreshers included, and the same standing at the end of each day.
+    func testPlaysTheWebsitesGoals() throws {
+        let parity = try Parity.load()
+        let content = parity.content
+        XCTAssertFalse(parity.goals.isEmpty)
+        for run in parity.goals {
+            var rules = parity.rules
+            rules.goal = run.goal
+            var progress: VocabEngine.Progress = [:]
+            var refreshers: [VocabLocalSession] = []
+            for day in run.days {
+                let at = moment(day.day)
+                for (number, theirs) in day.sessions.enumerated() {
+                    var session = VocabEngine.newSession(day: day.day, total: theirs.total, limitMs: 300_000, now: at, rules: rules)
+                    session.refresher = theirs.refresher
+                    for (index, step) in theirs.steps.enumerated() {
+                        let place = "\(run.name) \(day.day) session \(number) q\(index + 1)"
+                        let current = try XCTUnwrap(VocabEngine.choose(session, content: content, progress: progress, rules: rules), place)
+                        XCTAssertEqual(current.item, step.item, place)
+                        XCTAssertEqual(current.form, step.form, place)
+                        guard current.item == step.item, current.form == step.form else { return }
+                        session.current = current
+                        let choice: Int? = step.result == "dontknow" ? nil : step.result == "correct" ? current.correct : (current.correct + 1) % current.choices.count
+                        _ = VocabEngine.record(&session, progress: &progress, choice: choice, ms: 5000, now: at, rules: rules)
+                    }
+                    if theirs.refresher {
+                        session.finishedAt = VocabDay.stamp(at)
+                        refreshers.insert(session, at: 0)
+                    }
+                }
+                let overview = VocabEngine.overview(level: .lower, questions: 12, today: day.day, content: content, progress: progress,
+                                                    sessions: refreshers, sortedThrough: 0, sortDone: false, rules: rules)
+                XCTAssertEqual(VocabEngine.steps(run.goal, progress), day.steps, "\(run.name) \(day.day)")
+                XCTAssertEqual(overview.goal, day.goal, "\(run.name) \(day.day)")
+                XCTAssertEqual(overview.day, day.today, "\(run.name) \(day.day)")
+            }
+            let mine = progress.values.sorted { $0.item < $1.item }
+            XCTAssertEqual(mine.count, run.progress.count, run.name)
+            for (a, b) in zip(mine, run.progress) { XCTAssertEqual(a, b, "\(run.name) \(b.item)") }
         }
     }
 
@@ -343,6 +406,57 @@ final class VocabLocalTests: XCTestCase {
     }
 
     /// A word they've skipped as known is never asked, and a new day starts a new session.
+    /// A kid's words to master: no stages, a gem for every ten, and a refresher that isn't one of the day's sessions.
+    func testTheGoal() throws {
+        let day = "2026-12-30"
+        let ids = Array(try Parity.load().words.prefix(30).map(\.id))
+        let progress = ids.enumerated().map { index, id in
+            let days = index < 19 ? 3 : index == 19 ? 2 : 1
+            return VocabProgress(item: id, stage: days, dueOn: index < 19 ? "2027-01-08" : index == 19 ? day : "2026-12-31", fast: false, firstSeenOn: "2026-12-20", lastSeenOn: "2026-12-28",
+                                 lastCorrectOn: "2026-12-28", correctDays: days, rightSince: "2026-12-20", formsRight: ["syn1"], lastForm: "syn1",
+                                 seen: days, rightCount: days, wrongCount: 0, dontknowCount: 0, masteredAt: index < 19 ? "2026-12-28T20:00:00.000Z" : nil, removedAt: nil)
+        }
+        var pack = try pack(progress: progress)
+        pack.goal = VocabGoal(words: ids, by: "2027-01-10", days: 3, span: 7, start: .init(day: "2026-12-28", steps: 60), began: 10,
+                              asks: ["2026-12-28": 80, day: 60], refresherQuestions: 10, refresherEvery: 3)
+        let local = try XCTUnwrap(VocabLocal.start(in: folder, with: pack))
+        let home = local.home(now: moment(day))
+        XCTAssertNil(home.path)
+        XCTAssertEqual(home.overview?.goal?.mastered, 19)
+        XCTAssertEqual(home.overview?.goal?.refresher, .due)
+        XCTAssertEqual(home.overview?.day?.goal, 60)
+        // A day the website hasn't been heard from on asks what the last one did; one from before the goal, fifty.
+        XCTAssertEqual(VocabEngine.asked(on: "2027-01-02", rules: local.rules), local.rules.dayQuestions)
+        XCTAssertEqual(VocabEngine.asked(on: "2026-12-20", rules: local.rules), 50)
+
+        // The refresher asks mastered words only, and none of it counts toward the day.
+        var state = try XCTUnwrap(local.beginRefresher(now: moment(day)))
+        XCTAssertTrue(state.isRefresher)
+        XCTAssertNil(state.stage)
+        while let question = state.question {
+            state = try XCTUnwrap(local.answer(session: state.sessionId, position: question.position, choice: question.key?.correctIndex, ms: 5000, now: moment(day)))
+        }
+        XCTAssertEqual(state.summary?.correct, 10)
+        XCTAssertEqual(local.home(now: moment(day)).overview?.goal?.refresher, .done)
+        XCTAssertEqual(local.home(now: moment(day)).overview?.day?.answered, 0)
+        XCTAssertEqual(local.sending().sessions.first?.refresher, true)
+
+        // The twentieth, which is ten more than it began with.
+        state = local.begin(now: moment(day))
+        XCTAssertFalse(state.isRefresher)
+        XCTAssertNil(state.heckle)
+        XCTAssertEqual(state.question?.key?.masteredIfRight, true)
+        while let question = state.question {
+            state = try XCTUnwrap(local.answer(session: state.sessionId, position: question.position, choice: question.key?.correctIndex, ms: 5000, now: moment(day)))
+        }
+        XCTAssertEqual(state.summary?.milestone?.key, "mastered:lower:10")
+        XCTAssertEqual(state.summary?.goal?.mastered, 20)
+        XCTAssertEqual(local.earnings.filter { $0.key.hasPrefix("mastered:") }.count, 1)
+        XCTAssertTrue(VocabPay.stillGood(try XCTUnwrap(local.earnings.first { $0.waits }), today: "2027-01-03"))
+        // And it's all still there when the app's opened again.
+        XCTAssertEqual(VocabLocal.load(from: folder)?.home(now: moment(day)).overview?.goal?.mastered, 20)
+    }
+
     func testSkippedWordsAndANewDay() throws {
         var skipped = VocabEngine.applyAnswer(nil, item: "w:w001", form: "syn1", result: "correct", today: "2026-11-22", now: "", rules: try pack().rules)
         skipped.removedAt = "2026-11-22T20:00:00.000Z"

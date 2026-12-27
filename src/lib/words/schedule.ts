@@ -5,9 +5,15 @@
 // The rules, which come from what's known about remembering things:
 //   • Being tested on a word teaches it better than rereading it, so a word's
 //     first appearance is already a question.
-//   • A word answered right the first time it's ever asked is one they knew
-//     already: it's never asked again, and its place goes to one they don't.
-//     Only a word missed, or marked "Don't know", is asked more than once.
+//   • (The parents' words.) A word answered right the first time it's ever
+//     asked is one they knew already: it's never asked again, and its place
+//     goes to one they don't.
+//   • (The kids' words, Andrew, 2026-12-27.) They work through a fixed list
+//     (goal.ts), and a word is mastered only when it's been right on three
+//     different days, a week or more from the first to the last, one of them
+//     a synonym question. Known at first sight is only the first of the three,
+//     and a miss at any time starts it again. The rest of what's here about
+//     what to ask next (pickNext) is the parents'; the kids' is pickGoal.
 //   • After that, a word answered right comes back after a growing gap (1 day, 3 days, a
 //     week, two weeks): each recall just before it would have faded is the one
 //     that makes it last.
@@ -115,14 +121,53 @@ export function isTestDaySession(today: string, testDate: string = TEST_DATE): b
   return left <= 5 || left % 2 === 0;
 }
 
-/** What an answer does to an item. `progress` is null the first time it's ever asked. */
+/** What it takes to master one of the kids' words: right on `days` different days since it was last missed, `span` days or more from the first to the last. */
+export type Mastery = { days: number; span: number };
+export const MASTERY: Mastery = { days: 3, span: 7 };
+/** The parents' words are mastered the old way: known at first sight, or right on three days. */
+export const masteryFor = (level: Level): Mastery | null => (level === "adult" ? null : MASTERY);
+/** The fewest days between two of a word's right answers, as they're scheduled. */
+const RIGHT_GAP = 2;
+/** And until a mastered word would come round by itself. (A refresher, or a day with nothing else to ask, usually has it sooner.) */
+const MASTERED_GAP = 14;
+
+/** A right answer to one of the kids' words, on a day it hadn't been answered yet. */
+function rightAgain(base: Progress, next: Progress, form: string, today: string, now: string, mastery: Mastery): Progress {
+  next.correct_days = base.correct_days + 1;
+  next.last_correct_on = today;
+  if (base.correct_days === 0) {
+    next.right_since = today;
+    // (Going over it on the day of the miss isn't one of the ways it's been right.)
+    next.forms_right = [form];
+  }
+  const since = next.right_since ?? today;
+  const spread = daysBetween(since, today);
+  const synonym = !next.item.startsWith("w:") || next.forms_right.some((f) => f.startsWith("syn"));
+  if (base.stage >= 3 || (next.correct_days >= mastery.days && spread >= mastery.span && synonym)) {
+    next.stage = 3;
+    next.mastered_at = base.mastered_at ?? now;
+    next.due_on = addDays(today, MASTERED_GAP);
+    return next;
+  }
+  next.stage = Math.min(2, next.correct_days);
+  // The second comes soon after the first; the last, once the week is up.
+  next.due_on = addDays(today, next.correct_days < mastery.days - 1 ? RIGHT_GAP : Math.max(RIGHT_GAP, mastery.span - spread));
+  return next;
+}
+
+/**
+ * What an answer does to an item. `progress` is null the first time it's ever
+ * asked; `mastery` is what mastering it takes (masteryFor), null for the
+ * parents' words.
+ */
 export function applyAnswer(
   progress: Progress | null,
   item: string,
   form: string,
   result: Result,
   today: string,
-  now: string
+  now: string,
+  mastery: Mastery | null
 ): Progress {
   const base: Progress = progress ?? {
     item,
@@ -152,12 +197,15 @@ export function applyAnswer(
     next.forms_right = [];
     next.last_correct_on = null;
     next.mastered_at = null;
+    if (mastery) next.right_since = null;
     next.due_on = addDays(today, 1);
     return next;
   }
 
   next.right_count += 1;
   if (!next.forms_right.includes(form)) next.forms_right = [...next.forms_right, form];
+
+  if (mastery && !progress) return rightAgain(base, { ...next, fast: true }, form, today, now, mastery);
 
   // Right the first time it's ever asked: they knew it already, so it's done
   // with and never asked again.
@@ -177,6 +225,7 @@ export function applyAnswer(
     if (base.last_correct_on !== today && base.stage === 0) next.due_on = addDays(today, 1);
     return next;
   }
+  if (mastery) return rightAgain(base, next, form, today, now, mastery);
 
   next.correct_days = base.correct_days + 1;
   next.last_correct_on = today;
@@ -345,14 +394,114 @@ export function pickNext(ctx: PickContext): Pick | null {
   return met[0] ? { item: met[0].id, why: "known" } : null;
 }
 
+export type GoalContext = {
+  /** The words to master, in the order they're met. */
+  words: Item[];
+  progress: Map<string, Progress>;
+  today: string;
+  /** The last day of it: the day before the test. */
+  by: string;
+  position: number;
+  total: number;
+  asked: string[];
+};
+
+/**
+ * Days a word can wait and still be mastered by the last day; less than none
+ * when it can't be any more. One not right yet needs a week from its first
+ * right answer; one that's been right only has to come round again.
+ */
+export function slack(p: Progress | undefined, today: string, by: string, mastery: Mastery = MASTERY): number {
+  const left = daysBetween(today, by);
+  if (!p || p.correct_days === 0) return left - mastery.span;
+  // After today's right answer, how long the rest of them take.
+  const rest = RIGHT_GAP * Math.max(0, mastery.days - p.correct_days - 1);
+  const weekUp = mastery.span - daysBetween(p.right_since ?? today, today);
+  return weekUp > left ? left - weekUp : left - rest;
+}
+
+/**
+ * The next thing to ask a kid, out of the words they're to master. What
+ * matters is that every word gets its first right answer while there's still a
+ * week to go, so the words with the least time to spare come first, new ones
+ * turn about with the rest.
+ */
+export function pickGoal(ctx: GoalContext): Pick | null {
+  const { words, progress, today, by, position, total } = ctx;
+  const asked = new Set(ctx.asked);
+  const order = new Map(words.map((w, i) => [w.id, i]));
+  const rows = words.filter((w) => !asked.has(w.id)).map((w) => ({ id: w.id, p: progress.get(w.id) }));
+  const met = rows.filter((r): r is { id: string; p: Progress } => !!r.p && r.p.seen > 0);
+  const place = (a: { id: string }, b: { id: string }) => order.get(a.id)! - order.get(b.id)!;
+
+  // 1. Missed in an earlier session today: the session opens with a few of them.
+  if (position <= owedFirstFor(total)) {
+    const owed = met.filter((r) => owedToday(r.p, today)).sort(place);
+    if (owed[0]) return { item: owed[0].id, why: "due" };
+  }
+
+  const open = met.filter((r) => r.p.stage < 3 && r.p.last_seen_on < today);
+  // Too late to be mastered comes after everything that isn't.
+  const late = (r: { p: Progress }) => (slack(r.p, today, by) < 0 ? 1 : 0);
+  const due = open
+    .filter((r) => r.p.due_on <= today)
+    .sort((a, b) => late(a) - late(b) || slack(a.p, today, by) - slack(b.p, today, by) || a.p.due_on.localeCompare(b.p.due_on) || place(a, b));
+  const unmet = daysBetween(today, by) >= MASTERY.span ? rows.find((r) => !r.p || r.p.seen === 0) : undefined;
+
+  // 2. New words and the ones due, turn about.
+  if (unmet && (position % 2 === 1 || due.length === 0)) return { item: unmet.id, why: "new" };
+  if (due[0]) return { item: due[0].id, why: "due" };
+
+  // 3. All that's due is done. The rest of today's misses, then any others not
+  //    right yet, the least asked first: going over those costs nothing.
+  const learning = met
+    .filter((r) => r.p.stage === 0)
+    .sort((a, b) => Number(owedToday(b.p, today)) - Number(owedToday(a.p, today)) || a.p.seen - b.p.seen || place(a, b))[0];
+  if (learning) return { item: learning.id, why: "extra" };
+  // 4. The ones coming up soonest.
+  const early = open.sort((a, b) => a.p.due_on.localeCompare(b.p.due_on) || place(a, b))[0];
+  if (early) return { item: early.id, why: "early" };
+
+  // 5. Then the mastered ones, the longest since they were asked first; and then whatever's left.
+  return refresh(met, today, place) ?? (met[0] ? { item: met.sort((a, b) => a.p.last_seen_on.localeCompare(b.p.last_seen_on) || place(a, b))[0].id, why: "extra" } : null);
+}
+
+function refresh(met: { id: string; p: Progress }[], today: string, place: (a: { id: string }, b: { id: string }) => number): Pick | null {
+  const kept = met.filter((r) => r.p.stage >= 3 && r.p.last_seen_on < today).sort((a, b) => a.p.last_seen_on.localeCompare(b.p.last_seen_on) || place(a, b))[0];
+  return kept ? { item: kept.id, why: "known" } : null;
+}
+
+/** A refresher: a short session of nothing but mastered words, to see that they still are. One missed is off the list again. */
+export const REFRESHER_QUESTIONS = 10;
+/** Every third day, on top of the day's questions. */
+export const REFRESHER_EVERY = 3;
+
+export function pickRefresher(ctx: { words: Item[]; progress: Map<string, Progress>; today: string; asked: string[] }): Pick | null {
+  const asked = new Set(ctx.asked);
+  const order = new Map(ctx.words.map((w, i) => [w.id, i]));
+  const met = ctx.words.flatMap((w) => {
+    const p = ctx.progress.get(w.id);
+    return p && !asked.has(w.id) ? [{ id: w.id, p }] : [];
+  });
+  return refresh(met, ctx.today, (a, b) => order.get(a.id)! - order.get(b.id)!);
+}
+
+/** Whether today has a refresher in it: "due", "done", or null for not today. `days` are the ones they've finished one on. */
+export function refresherOn(today: string, days: string[], mastered: number): "due" | "done" | null {
+  if (days.includes(today)) return "done";
+  const last = days.filter((d) => d < today).sort().at(-1);
+  if (mastered < REFRESHER_QUESTIONS || (last && daysBetween(last, today) < REFRESHER_EVERY)) return null;
+  return "due";
+}
+
 /**
  * A day's practice: this many questions answered, right or wrong, over as many
  * sessions as that takes. (Andrew, 2026-12-23: fifty for each kid, in place of
  * ten minutes, which a clock left running could fill.)
  */
 export const DAY_QUESTIONS: Record<Level, number> = { lower: 50, middle: 50, adult: 50 };
-/** More than that, where it would help: suggested, never required. */
-export const DAY_QUESTIONS_BETTER: Record<Level, number | null> = { lower: null, middle: 80, adult: null };
+/** More than that, where it would help: suggested, never required. No one's, now a kid's day asks for as many as it takes (askFor in goal.ts); an older app reads it. */
+export const DAY_QUESTIONS_BETTER: Record<Level, number | null> = { lower: null, middle: null, adult: null };
 /** An answer quicker than this is a tap, not an answer: it doesn't count toward the day. */
 export const ANSWER_MIN_MS = 1000;
 /**
@@ -375,31 +524,36 @@ export const DAY_GOAL_FROM = "2026-11-22";
 export type DayTotals = { ms: number; counted: number; finished: number };
 
 /** What a session needs for it. `counted` is null on a session from before answers were timed for it: they all count. */
-export type SessionTotals = { day: string; answered: number; counted?: number | null; elapsed_ms: number; finished_at: string | null };
+export type SessionTotals = { day: string; answered: number; counted?: number | null; elapsed_ms: number; finished_at: string | null; refresher?: boolean };
 
 export function totalsByDay(sessions: SessionTotals[]): Map<string, DayTotals> {
   const out = new Map<string, DayTotals>();
   for (const s of sessions) {
     const d = out.get(s.day) ?? { ms: 0, counted: 0, finished: 0 };
     d.ms += s.elapsed_ms;
-    d.counted += s.counted ?? s.answered;
-    d.finished += s.finished_at ? 1 : 0;
+    // A refresher is on top of the day's questions, not some of them.
+    d.counted += s.refresher ? 0 : (s.counted ?? s.answered);
+    d.finished += s.finished_at && !s.refresher ? 1 : 0;
     out.set(s.day, d);
   }
   return out;
 }
 
+/** How many questions each day asked for, where it wasn't the usual (loadGoal in goal-db.ts). */
+export type Asks = ReadonlyMap<string, number>;
+const asked = (level: Level, day: string, asks?: Asks) => asks?.get(day) ?? DAY_QUESTIONS[level];
+
 /** Whether a day's practice was done. */
-export function dayDone(level: Level, day: string, d: DayTotals): boolean {
+export function dayDone(level: Level, day: string, d: DayTotals, asks?: Asks): boolean {
   if (day < DAY_GOAL_FROM) return d.finished > 0;
-  return d.counted >= DAY_QUESTIONS[level] || (day < DAY_QUESTIONS_FROM && d.ms >= DAY_GOAL_MS);
+  return d.counted >= asked(level, day, asks) || (day < DAY_QUESTIONS_FROM && d.ms >= DAY_GOAL_MS);
 }
 
 /** A day against its goal, as it's shown. `goalMs` is only for an app from before the day was counted in questions. */
 export type DayGoal = { ms: number; goalMs: number; answered: number; goal: number; better: number | null; done: boolean };
 
-export function dayGoal(level: Level, day: string, d: DayTotals = { ms: 0, counted: 0, finished: 0 }): DayGoal {
-  return { ms: d.ms, goalMs: DAY_GOAL_MS, answered: d.counted, goal: DAY_QUESTIONS[level], better: DAY_QUESTIONS_BETTER[level], done: dayDone(level, day, d) };
+export function dayGoal(level: Level, day: string, d: DayTotals = { ms: 0, counted: 0, finished: 0 }, asks?: Asks): DayGoal {
+  return { ms: d.ms, goalMs: DAY_GOAL_MS, answered: d.counted, goal: asked(level, day, asks), better: DAY_QUESTIONS_BETTER[level], done: dayDone(level, day, d, asks) };
 }
 
 /** Days done in a row, counting back from today (or from yesterday if today's isn't done yet). */

@@ -13,6 +13,7 @@ import Foundation
 /// climb is there to look at, from the trailhead to the summit. With either
 /// of those two, `--vocab-late` has the session one question from its end and
 /// its chest, and `--vocab-wrong <n>` has the first n of them missed.
+/// `--vocab-goal` is `--vocab-offline` with nineteen words mastered already.
 @MainActor
 enum DemoVocab {
     private struct Card {
@@ -72,7 +73,7 @@ enum DemoVocab {
     static func answered(_ kid: UUID) -> Int { today[kid] ?? 0 }
 
     static func goal(_ level: VocabLevel, _ answered: Int) -> VocabOverview.Goal {
-        .init(answered: answered, goal: VocabRuleSet.dayQuestions, better: level == .middle ? 80 : nil, done: answered >= VocabRuleSet.dayQuestions)
+        .init(answered: answered, goal: VocabRuleSet.dayQuestions, done: answered >= VocabRuleSet.dayQuestions)
     }
 
     static func known(_ level: VocabLevel) -> VocabKnown {
@@ -176,7 +177,8 @@ enum DemoVocab {
             ],
             accuracy: level == .lower ? 0.78 : 0.84,
             sort: .init(done: level == .middle, left: sortWords.count),
-            day: goal(level, first?.total ?? answered))
+            day: goal(level, first?.total ?? answered),
+            goal: .init(target: 200, mastered: mastered, by: "2027-01-10", pace: level == .lower ? .ahead : .behind, off: 6, refresher: level == .lower ? .due : nil))
     }
 
     /// Made-up words, commonest first, each with a near-synonym for its question.
@@ -212,8 +214,8 @@ enum DemoVocab {
         let climb = path && CommandLine.arguments.contains("--vocab-climb")
         let pack = VocabPack(content: VocabContent(version: "demo", level: .lower, words: climb ? Array(words.prefix(40)) : words, parts: []), contentVersion: "demo",
                              rules: rules, tz: "America/Los_Angeles", name: "Oscar", level: .lower, questions: 8, limitMs: limit,
-                             progress: path ? walked(words) : [], sessions: path ? [beatenBoss] : [],
-                             sort: .init(done: true, through: 0))
+                             progress: path ? walked(words) : CommandLine.arguments.contains("--vocab-goal") ? halfway(words) : [], sessions: path ? [beatenBoss] : [],
+                             sort: .init(done: true, through: 0), goal: path ? nil : listed(words))
         let folder = FileManager.default.temporaryDirectory.appending(path: "tuttles-demo-vocab-\(UUID().uuidString)")
         let local = VocabLocal.start(in: folder, with: pack)
         // Stages of five, so these few words make a path worth looking at.
@@ -231,6 +233,25 @@ enum DemoVocab {
             }
         }
         return local
+    }
+
+    /// All of the words to master in two weeks, begun three days ago.
+    private static func listed(_ words: [VocabItem]) -> VocabGoal {
+        let today = VocabDay.of(Date(), zone: "America/Los_Angeles")
+        return VocabGoal(words: words.map(\.id), by: VocabDay.add(today, 10), days: 3, span: 7, start: .init(day: VocabDay.add(today, -3), steps: 40), began: 10,
+                         asks: [today: 24], refresherQuestions: 10, refresherEvery: 3)
+    }
+
+    /// `--vocab-goal`: nineteen of them mastered, and the next one a right answer away.
+    private static func halfway(_ words: [VocabItem]) -> [VocabProgress] {
+        let today = VocabDay.of(Date(), zone: "America/Los_Angeles")
+        return words.prefix(30).enumerated().map { index, word in
+            let mastered = index < 19, days = mastered ? 3 : index == 19 ? 2 : 1
+            let since = VocabDay.add(today, index <= 19 ? -9 : -2), last = VocabDay.add(today, -2)
+            return VocabProgress(item: word.id, stage: days, dueOn: mastered ? VocabDay.add(today, 9) : today, fast: false, firstSeenOn: since, lastSeenOn: last,
+                                 lastCorrectOn: last, correctDays: days, rightSince: since, formsRight: ["syn1"], lastForm: "syn1", seen: days,
+                                 rightCount: days, wrongCount: 0, dontknowCount: 0, masteredAt: mastered ? "2026-12-20T20:00:00.000Z" : nil, removedAt: nil)
+        }
     }
 
     /// The first 14 words as someone a few days in would have them: five

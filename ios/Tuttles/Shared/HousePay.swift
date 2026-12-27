@@ -19,7 +19,7 @@ import Foundation
 // silver, 50; anything less is bronze, 25 (ReadingChest). The day's three
 // passages done is 50 more, once a day.
 //
-// A gem is for something hard: a boss beaten in Vocab, a strong day in Math
+// A gem is for something hard: a boss beaten in Vocab (the parents), ten more words mastered (the kids), a strong day in Math
 // (the day's 20 with at least 15 right, once a day).
 //
 // The best of it pays the most (Andrew, 2026-11-27: "exceptional performance
@@ -42,12 +42,17 @@ struct VocabEarning: Codable, Hashable {
     /// The day it was won. Nil: from before the coins waited, so it's dropped.
     var day: String? = nil
 
-    /// A boss's, which waits for any day the questions are done.
-    var isBoss: Bool { key.hasPrefix("boss:") }
+    /// Won the once, so it waits for any day the questions are done: a boss's, or ten more words mastered.
+    var waits: Bool { key.hasPrefix("boss:") || key.hasPrefix("mastered:") }
 }
 
 enum VocabPay {
     static let bossCoins = 50
+    /// The kids', who have words to master in place of the bosses: every ten more pays what a boss does.
+    static let masteredEvery = 10
+    static func mastered(_ n: Int, level: VocabLevel, day: String) -> VocabEarning {
+        VocabEarning(key: "mastered:\(level.rawValue):\(n)", coins: bossCoins, gems: 1, day: day)
+    }
     /// A gold chest with every answer right.
     static let perfectCoins = 30
     /// A golden day: the day's questions done with at least this many chests, all
@@ -96,7 +101,7 @@ enum VocabPay {
     /// the day it was won, a boss whenever.
     static func stillGood(_ earning: VocabEarning, today: String) -> Bool {
         guard let day = earning.day else { return false }
-        return earning.isBoss || day == today
+        return earning.waits || day == today
     }
 }
 

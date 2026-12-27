@@ -27,6 +27,7 @@
     "verify:journal-app": "tsx --tsconfig scripts/tsconfig.json scripts/verify-journal-app-e2e.mts",
     "verify:workouts": "tsx --tsconfig scripts/tsconfig.json scripts/verify-workout-sets.mts",
     "verify:words": "tsx --tsconfig scripts/tsconfig.json scripts/verify-words.mts",
+    "verify:words-goal": "tsx --tsconfig scripts/tsconfig.json scripts/verify-words-goal.mts",
     "verify:words-known": "tsx --tsconfig scripts/tsconfig.json scripts/verify-words-known.mts",
     "words:parity": "tsx --tsconfig scripts/tsconfig.json scripts/words/write-parity.mts",
     "verify:tuttles": "tsx --tsconfig scripts/tsconfig.json scripts/verify-tuttles-study.mts",
