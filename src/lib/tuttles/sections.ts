@@ -1,9 +1,10 @@
 // Practice test sections in the Tuttles app: one ISEE section a day for each
-// kid up to the test (Andrew, 2026-12-23). This is the order they come in,
-// how each is put together, and what's done. Pure functions over plain data,
+// kid up to the test (Andrew, 2026-12-23). This is which kind comes next, how
+// each is put together, and what's done. Pure functions over plain data,
 // checked by scripts/verify-tuttles-sections.mts; the reading and writing is
 // in sections-db.ts. The app's side is ios/Tuttles/Shared/Sections.
 
+import { daysBetween } from "@/lib/words/schedule";
 
 export type SectionKind = "verbal" | "quantitative" | "reading" | "math";
 export type SectionLevel = "lower" | "middle";
@@ -27,15 +28,8 @@ export const SECTION_FORMAT: Record<SectionLevel, Record<SectionKind, { question
 /** Passages in a reading section. */
 const PASSAGES: Record<SectionLevel, number> = { lower: 5, middle: 6 };
 
-/** A round is the test's own order. */
+/** The test's own order. */
 const ROUND: SectionKind[] = ["verbal", "quantitative", "reading", "math"];
-
-/**
- * The order, for both kids: one a day from December 24 to January 10 is 18, so
- * four rounds and the first two again. It's an order and not a calendar: a day
- * off moves the rest along rather than leaving a hole.
- */
-export const SECTION_ORDER: SectionKind[] = Array.from({ length: 18 }, (_, i) => ROUND[i % ROUND.length]);
 
 export type SectionChoice = {
   text: string;
@@ -249,25 +243,52 @@ export type PlanSlot = {
   section: string | null;
 };
 
+/** Days Andrew has asked for a kind himself, which go before anything else. */
+export const ASKED_FOR: Record<SectionLevel, Record<string, SectionKind>> = {
+  lower: { "2026-12-28": "math" },
+  middle: {},
+};
+
+/** The most days in a row for one kind. */
+const IN_A_ROW = 2;
+/** In any week, the most of one kind; and none goes a whole week without a turn. */
+const WEEK = 7;
+const MOST_A_WEEK = 3;
+
 /**
- * What's still to come, the next one first. Each section done takes the first
- * of its kind off the order. One with no questions yet waits: the first that
- * can be taken comes to the front, so there's always one to do today if there's any at all.
+ * What's still to come, one for each of `days` (those left to study, in order),
+ * the next one first. Each is the kind the kid needs the most help with
+ * (Andrew, 2026-12-27): the lowest `level`, their likely stanine as it stands
+ * (sectionLevels in stanine-steps.ts). So it isn't only ever that one, there are
+ * the limits above. It's worked out again as they go, so those after the next
+ * are only what it looks like from here.
+ *
+ * `asked` is ASKED_FOR's. A kind that's run out leaves its turns to the rest. With nothing left of any,
+ * the days have no section.
  */
-export function sectionPlan(done: { section: string; kind: SectionKind }[], available: Record<SectionKind, string[]>): PlanSlot[] {
-  const left = [...SECTION_ORDER];
-  for (const d of done) {
-    // (One more of a kind than the order has stands in for whatever was next.)
-    left.splice(Math.max(0, left.indexOf(d.kind)), 1);
-  }
-  const taken = new Set(done.map((d) => d.section));
-  const pools = Object.fromEntries(ROUND.map((k) => [k, available[k].filter((s) => !taken.has(s))])) as Record<SectionKind, string[]>;
-  const slots = left.map((kind): PlanSlot => ({ kind, section: pools[kind].shift() ?? null }));
-  // Nothing for any of them: a reading section more, while there are passages.
-  if (slots.length > 0 && !slots.some((s) => s.section) && pools.reading.length > 0) slots[0] = { kind: "reading", section: pools.reading[0] };
-  const next = slots.findIndex((s) => s.section);
-  if (next > 0) slots.unshift(...slots.splice(next, 1));
-  return slots;
+export function sectionPlan(
+  done: { section: string; kind: SectionKind; day: string }[],
+  available: Record<SectionKind, string[]>,
+  level: Record<SectionKind, number>,
+  days: string[],
+  asked: Record<string, SectionKind> = {},
+): PlanSlot[] {
+  const used = new Set(done.map((d) => d.section));
+  const pools = Object.fromEntries(ROUND.map((k) => [k, available[k].filter((s) => !used.has(s))])) as Record<SectionKind, string[]>;
+  const taken = done.map(({ kind, day }) => ({ kind, day })).sort((a, b) => a.day.localeCompare(b.day));
+  return days.map((day, i): PlanSlot => {
+    const left = ROUND.filter((k) => pools[k].length > 0);
+    if (left.length === 0) return { kind: ROUND[i % ROUND.length], section: null };
+    const lately = (k: SectionKind) => taken.filter((t) => t.kind === k && daysBetween(t.day, day) < WEEK).length;
+    const row = taken.slice(-IN_A_ROW);
+    const allowed = left.filter((k) => lately(k) < MOST_A_WEEK && !(row.length === IN_A_ROW && row.every((t) => t.kind === k)));
+    const due = allowed.filter((k) => lately(k) === 0);
+    const from = due.length > 0 ? due : allowed.length > 0 ? allowed : left;
+    // (The test's own order, between two the same.)
+    const kind = left.includes(asked[day]) ? asked[day] : from.reduce((a, b) => (level[b] < level[a] ? b : a));
+    taken.push({ kind, day });
+    return { kind, section: pools[kind].shift()! };
+  });
 }
 
 export const MAX_SECTION_RESULTS = 200;
