@@ -72,7 +72,7 @@ struct JournalCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             ForEach(Array(Template.allCases.enumerated()), id: \.element) { at, template in
-                Button("New \(template.menuTitle)") { model.start(template) }
+                Button("New \(template.label)") { model.start(template) }
                     .keyboardShortcut(
                         at == 0 ? "n" : KeyEquivalent(Character("\(at + 1)")), modifiers: at == 0 ? .command : [.command, .option])
                     .disabled(!canPost)

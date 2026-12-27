@@ -48,7 +48,8 @@ enum DebugRender {
             draw("answer", WritingPage(writing: Writing(backend: demo, resuming: answering)))
             draw("new-quote", width: 560, SlipSheet(slip: .quote(quote.post)))
             draw("new-link", width: 560, SlipSheet(slip: .link(nil)))
-            draw("new-recap", width: 560, SlipSheet(slip: .recap(nil)))
+            draw("new-recap", width: 420, SlipSheet(slip: .newRecap))
+            draw("new-chatbot-recap", width: 560, RecapSlip(entry: nil).background(Style.paper))
             draw("new-question", width: 600, QuestionSlip(
                 kind: nil, offer: .init(entryID: UUID(), questions: DemoJournal.questions[0])).background(Style.paper))
         }

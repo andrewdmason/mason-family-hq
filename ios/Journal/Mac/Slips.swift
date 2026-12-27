@@ -9,6 +9,7 @@ struct SlipSheet: View {
             switch slip {
             case .quote(let post): QuoteSlip(post: post)
             case .link(let post): LinkSlip(post: post)
+            case .newRecap: NewRecapSlip()
             case .recap(let entry): RecapSlip(entry: entry)
             case .question(let kind): QuestionSlip(kind: kind)
             }
@@ -21,6 +22,7 @@ struct SlipSheet: View {
 struct SlipPage<Content: View>: View {
     let template: Template
     var title: String?
+    var symbol: String?
     /// The post being changed, or nil for a new one.
     var changing: Post?
     let canPost: Bool
@@ -38,8 +40,8 @@ struct SlipPage<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 11) {
-                TemplateDot(template: template, size: 30)
-                Text(title ?? template.menuTitle).font(Style.serif(17, .semibold)).foregroundStyle(Style.ink)
+                TemplateDot(symbol: symbol ?? template.symbol, color: template.color, size: 30)
+                Text(title ?? template.label).font(Style.serif(17, .semibold)).foregroundStyle(Style.ink)
             }
             content.padding(.vertical, 26)
             if let problem {
@@ -130,6 +132,76 @@ struct LinkSlip: View {
     }
 }
 
+/// The kinds of recap, then the slip for the one that's picked.
+struct NewRecapSlip: View {
+    private enum Pick { case own(QuestionKind), chatbot }
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var pick: Pick?
+
+    var body: some View {
+        switch pick {
+        case .own(let kind): QuestionSlip(kind: kind)
+        case .chatbot: RecapSlip(entry: nil)
+        case nil: choices
+        }
+    }
+
+    private var choices: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 11) {
+                TemplateDot(template: .recap, size: 30)
+                Text("Recap").font(Style.serif(17, .semibold)).foregroundStyle(Style.ink)
+            }
+            VStack(spacing: 12) {
+                ForEach(model.store.recaps) { kind in
+                    RecapRow(label: kind.label, symbol: kind.symbol, color: kind.color, isDue: kind.isDue) { pick = .own(kind) }
+                }
+                RecapRow(label: "Chatbot recap", symbol: "sparkles", color: Template.recap.color) { pick = .chatbot }
+            }
+            .padding(.vertical, 22)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(QuietStyle())
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(26)
+        .frame(width: 420)
+    }
+}
+
+private struct RecapRow: View {
+    let label: String
+    let symbol: String
+    let color: Color
+    var isDue = false
+    let action: () -> Void
+    @State private var isOver = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                TemplateDot(symbol: symbol, color: color, size: 40)
+                Text(label).font(Style.serif(18, .medium)).foregroundStyle(Style.ink)
+                Spacer()
+                if isDue { DueDot().help("Due") }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .cardSurface(14)
+            .offset(y: isOver ? -2 : 0)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isOver = $0 }
+        .animation(.spring(duration: 0.28, bounce: 0.45), value: isOver)
+        .accessibilityLabel(isDue ? "\(label), due" : label)
+    }
+}
+
 struct RecapSlip: View {
     let entry: Entry?
     @State private var title: String
@@ -143,7 +215,7 @@ struct RecapSlip: View {
 
     var body: some View {
         SlipPage(
-            template: .recap, changing: entry?.post,
+            template: .recap, title: "Chatbot recap", symbol: "sparkles", changing: entry?.post,
             canPost: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ) {
             entry.map { .editRecap($0.post.id, title: title, body: text) } ?? .postRecap(title: title, body: text, $0)

@@ -15,12 +15,9 @@ enum Template: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .question: "Question"
         case .quote: "Quote"
         case .link: "Link"
-        case .recap: "Chatbot recap"
+        case .recap: "Recap"
         }
     }
-
-    /// The menu's name for it, where there's no picture to go by.
-    var menuTitle: String { self == .recap ? "Chatbot Recap" : label }
 
     var symbol: String {
         switch self {
@@ -29,12 +26,15 @@ enum Template: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .question: "questionmark.bubble.fill"
         case .quote: "quote.opening"
         case .link: "link"
-        case .recap: "sparkles"
+        case .recap: "clock.arrow.circlepath"
         }
     }
 }
 
 extension QuestionKind {
+    /// A recurring post that looks back, which is offered under Recap.
+    var isRecap: Bool { isRecurring && label.localizedCaseInsensitiveContains("recap") }
+
     /// A calendar for a recurring post, with the seven of a week for a weekly one.
     var symbol: String { name.localizedCaseInsensitiveContains("week") ? "7.calendar" : "calendar" }
 }
