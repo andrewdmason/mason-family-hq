@@ -47,7 +47,7 @@ enum DebugRender {
             answering.draft = "That I rush whenever it gets beautiful."
             draw("answer", WritingPage(writing: Writing(backend: demo, resuming: answering)))
             draw("new-quote", width: 560, SlipSheet(slip: .quote(quote.post)))
-            draw("new-link", width: 560, SlipSheet(slip: .link(nil)))
+            draw("new-link", width: 560, SlipSheet(slip: .link(nil, pasted: "https://example.com/tide-tables")))
             draw("new-recap", width: 420, SlipSheet(slip: .newRecap))
             draw("new-chatbot-recap", width: 560, RecapSlip(entry: nil).background(Style.paper))
             draw("new-question", width: 600, QuestionSlip(

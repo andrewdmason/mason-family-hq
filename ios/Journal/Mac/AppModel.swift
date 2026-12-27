@@ -18,8 +18,8 @@ extension Writing: Hashable {
 /// The posts that are done in one go, filled in over the feed. With a post,
 /// it's that one being changed.
 enum Slip: Identifiable {
-    case quote(Post?)
-    case link(Post?)
+    case quote(Post?, pasted: String = "", attribution: String = "")
+    case link(Post?, pasted: String = "")
     /// Which kind of recap to write, then writing it.
     case newRecap
     /// A chatbot's recap being changed.
@@ -91,6 +91,23 @@ final class AppModel {
         case .quote: slip = .quote(nil)
         case .link: slip = .link(nil)
         case .recap: slip = .newRecap
+        }
+    }
+
+    /// Nothing's in front of the feed.
+    var isOnFeed: Bool { path.isEmpty && slip == nil && viewing == nil && deleting == nil && !isPickingPhotos }
+
+    /// Start the kind of post that was pasted, filled in.
+    func start(_ pasted: Pasted?) {
+        switch pasted {
+        case .media(let files): startPhotoPost(files)
+        case .link(let url): slip = .link(nil, pasted: url)
+        case .quote(let words, let attribution): slip = .quote(nil, pasted: words, attribution: attribution)
+        case .text(let words):
+            let writing = Writing(backend: store.backend, audience: feed.audience)
+            writing.draft = words
+            path.append(.write(writing))
+        case nil: store.problem = "The journal can’t keep what’s on the clipboard."
         }
     }
 

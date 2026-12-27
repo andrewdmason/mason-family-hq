@@ -7,8 +7,8 @@ struct SlipSheet: View {
     var body: some View {
         Group {
             switch slip {
-            case .quote(let post): QuoteSlip(post: post)
-            case .link(let post): LinkSlip(post: post)
+            case .quote(let post, let words, let attribution): QuoteSlip(post: post, pasted: words, attribution: attribution)
+            case .link(let post, let url): LinkSlip(post: post, pasted: url)
             case .newRecap: NewRecapSlip()
             case .recap(let entry): RecapSlip(entry: entry)
             case .question(let kind): QuestionSlip(kind: kind)
@@ -86,10 +86,10 @@ struct QuoteSlip: View {
     @State private var quote: String
     @State private var attribution: String
 
-    init(post: Post?) {
+    init(post: Post?, pasted: String = "", attribution: String = "") {
         self.post = post
-        _quote = State(initialValue: post?.quote ?? "")
-        _attribution = State(initialValue: post?.attribution ?? "")
+        _quote = State(initialValue: post?.quote ?? pasted)
+        _attribution = State(initialValue: post?.attribution ?? attribution)
     }
 
     var body: some View {
@@ -110,10 +110,12 @@ struct LinkSlip: View {
     let post: Post?
     @State private var url: String
     @State private var note: String
+    /// A pasted link is done; what's left is saying something about it.
+    @FocusState private var isOnNote: Bool
 
-    init(post: Post?) {
+    init(post: Post?, pasted: String = "") {
         self.post = post
-        _url = State(initialValue: post?.link?.url ?? "")
+        _url = State(initialValue: post?.link?.url ?? pasted)
         _note = State(initialValue: post?.link?.note ?? "")
     }
 
@@ -127,7 +129,9 @@ struct LinkSlip: View {
                 PaperField(prompt: "Say something about it", text: $note, font: Style.serif(17))
                     .lineSpacing(5)
                     .lineLimit(3...10)
+                    .focused($isOnNote)
             }
+            .onAppear { if post == nil, !url.isEmpty { isOnNote = true } }
         }
     }
 }
