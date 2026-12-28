@@ -25,7 +25,7 @@ private func at(_ day: Int, _ hour: Int, _ minute: Int = 0, _ zone: TimeZone = p
 private func event(_ title: String, _ start: Date, _ end: Date, at place: String? = nil, in zone: TimeZone? = nil, drive: Int? = nil) -> CalEvent {
     CalEvent(
         memberEmail: andrew, title: title, location: place, start: start, end: end,
-        locationZone: zone?.identifier, driveMinutes: drive
+        driveMinutes: drive, locationZone: zone?.identifier
     )
 }
 
