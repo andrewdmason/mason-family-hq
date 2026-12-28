@@ -99,6 +99,8 @@ All in `ios/Calendar/Shared/Trips.swift`, tested in `Calendar/Tests/TripTests.sw
 - **The trip's time.** Each day of a traveler's span is in the zone of where
   they sleep that night (the stay's zone). Their last day is in the zone of
   where they slept the night before.
+  - The day of a flight is in both: where it leaves from until it leaves,
+    where it lands after (`ClockCrossing`).
   - These days replace the inferred "days away" for the signed-in member.
   - The inference still fills days that no trip covers.
 - **Suggestions** come from three sources:

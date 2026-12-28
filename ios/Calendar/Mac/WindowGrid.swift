@@ -152,7 +152,7 @@ struct CalendarGrid: View {
                 .offset(x: metrics.x(index))
             }
             if let index = days.firstIndex(of: today) {
-                NowLine(minutes: CalendarRules.minutes(now, in: store.board.calendar(on: today)))
+                NowLine(minutes: CalendarRules.minutes(now, in: store.board.calendar(on: today, at: now)))
                     .frame(width: style == .day ? metrics.width - MacStyle.gutter + 6 : metrics.dayWidth + 6)
                     .offset(x: metrics.x(index) - 6)
             }
@@ -440,13 +440,13 @@ private struct BlockCard: View {
             y: rect.minY + GridMetrics.y(along?.minutes ?? 0)
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.title), \(CalendarRules.timeRange(item.event, in: item.calendar()))")
+        .accessibilityLabel("\(item.title), \(item.timeRange())")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
     /// The event's own start and end on the grid (a block can be longer: the
     /// drives fused onto an event the member is going to).
-    private var span: Span { CalendarRules.span(item.event, in: item.calendar()) }
+    private var span: Span { item.span() }
 
     private var move: some Gesture {
         DragGesture(minimumDistance: 5, coordinateSpace: .named("grid"))
@@ -476,7 +476,7 @@ private struct BlockCard: View {
                 guard drag.day != day || drag.start != span.start else { return }
                 var after = store.cardDraft(for: item)
                 let before = after
-                CalendarRules.moveStart(&after.event, to: drag.day.at(minutes: drag.start, in: store.board.calendar(on: drag.day)))
+                CalendarRules.moveStart(&after.event, to: drag.day.at(minutes: drag.start, in: store.board.calendar(on: drag.day, atMinutes: drag.start)))
                 save(before, after)
             }
     }
@@ -495,7 +495,7 @@ private struct BlockCard: View {
                 guard drag.end != span.end else { return }
                 var after = store.cardDraft(for: item)
                 let before = after
-                CalendarRules.moveEnd(&after.event, to: day.at(minutes: drag.end, in: store.board.calendar(on: day)))
+                CalendarRules.moveEnd(&after.event, to: day.at(minutes: drag.end, in: item.endCalendar()))
                 save(before, after)
             }
     }
@@ -544,7 +544,7 @@ private struct OwnCard: View {
                 }
                 if height >= 38 {
                     HStack(spacing: 4) {
-                        Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                        Text(item.timeRange())
                             .font(.system(size: 10.5))
                             .foregroundStyle(ink.opacity(0.75))
                             .lineLimit(1)
@@ -643,7 +643,7 @@ private struct AttendingCard: View {
                     .lineLimit(room >= 58 ? 2 : 1)
                 if room >= 38 {
                     HStack(spacing: 4) {
-                        Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                        Text(item.timeRange())
                             .font(.system(size: 10.5))
                             .lineLimit(1)
                             .layoutPriority(1)
@@ -784,7 +784,7 @@ private struct FamilyLine: View {
         .offset(x: x, y: top)
         .animation(.snappy(duration: 0.15), value: hot)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(ListFormatter.localizedString(byJoining: line.members.map(\.firstName))): \(item.title), \(CalendarRules.timeRange(item.event, in: item.calendar()))")
+        .accessibilityLabel("\(ListFormatter.localizedString(byJoining: line.members.map(\.firstName))): \(item.title), \(item.timeRange())")
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -877,11 +877,11 @@ private struct FamilyPin: View {
             EventPopover(request: card)
         }
         .contextMenu { EventMenu(item: item, actions: window.eventMenu(anchor: anchor, model: model)) }
-        .help("\(item.title), \(CalendarRules.timeRange(item.event, in: item.calendar()))")
+        .help("\(item.title), \(item.timeRange())")
         .opacity(item.hidden ? 0.5 : 1)
         .offset(x: x, y: top)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(member.firstName): \(item.title), \(CalendarRules.timeRange(item.event, in: item.calendar()))")
+        .accessibilityLabel("\(member.firstName): \(item.title), \(item.timeRange())")
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -1002,7 +1002,7 @@ private struct PeekBubble: View {
                 Text.starred(store.isStarred(item), item.title)
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
-                Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                Text(item.timeRange())
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }

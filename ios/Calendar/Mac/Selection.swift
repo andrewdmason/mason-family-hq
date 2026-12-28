@@ -189,12 +189,12 @@ extension AppModel {
         guard move != GroupMove(days: 0, minutes: 0) else { return }
         var saves: [CardSave] = []
         for item in selectedItems where movable(item) {
-            let span = CalendarRules.span(item.event, in: item.calendar())
+            let span = item.span()
             let start = min(max(span.start + move.minutes, 0), 24 * 60 - 15)
             let day = item.day.adding(days: move.days)
             var after = store.cardDraft(for: item)
             let before = after
-            CalendarRules.moveStart(&after.event, to: day.at(minutes: start, in: store.board.calendar(on: day)))
+            CalendarRules.moveStart(&after.event, to: day.at(minutes: start, in: store.board.calendar(on: day, atMinutes: start)))
             if after != before { saves.append(CardSave(event: item.event, before: before, after: after)) }
         }
         if saves.contains(where: { $0.event.map(CalendarRules.repeats) == true }) {

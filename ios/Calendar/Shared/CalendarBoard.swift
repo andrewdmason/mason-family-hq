@@ -14,6 +14,8 @@ struct EventItem: Identifiable, Hashable, Sendable {
     var day: Day
     /// The trip's zone, when its day is drawn in another place's time.
     var zone: TimeZone?
+    /// The zone it ends in, when that's another: a flight's far end.
+    var endZone: TimeZone?
     /// The other family members going, in family order.
     var attendees: [String]
     /// "#rrggbb": the kid's on a drive block, else the owner's.
@@ -72,6 +74,34 @@ struct EventItem: Identifiable, Hashable, Sendable {
         return calendar
     }
 
+    /// The calendar its end is read in: where it lands, for a flight to
+    /// another clock, else the one its start is in.
+    func endCalendar(in base: Calendar = .current) -> Calendar {
+        var calendar = calendar(in: base)
+        if let endZone { calendar.timeZone = endZone }
+        return calendar
+    }
+
+    /// "3:00 PM – 4:30 PM", each end on its own clock.
+    func timeRange(in base: Calendar = .current) -> String {
+        guard endZone != nil, !event.allDay, let end = event.end else {
+            return CalendarRules.timeRange(event, in: calendar(in: base))
+        }
+        return "\(CalendarRules.clock(event.start, in: calendar(in: base))) – \(CalendarRules.clock(end, in: endCalendar(in: base)))"
+    }
+
+    /// Where it sits on its day's hours, each end on its own clock.
+    func span(in base: Calendar = .current) -> Span {
+        let there = calendar(in: base), landed = endCalendar(in: base)
+        var span = CalendarRules.span(event, in: there)
+        guard endZone != nil, let end = event.end else { return span }
+        // Landing on another day runs to midnight; one that lands by the
+        // clock before it left (a short hop west) is still a sliver.
+        span.end = Day(end, in: landed) > Day(event.start, in: there)
+            ? 24 * 60 : min(max(CalendarRules.minutes(end, in: landed), span.start + 15), 24 * 60)
+        return span
+    }
+
     /// "FSB: Practice".
     var title: String { label.map { "\($0): \(event.title)" } ?? event.title }
 
@@ -97,6 +127,9 @@ struct Board: Sendable {
     var hides: [EventHide] = []
     /// The days drawn in another place's time (a trip), and which place's.
     var away: [Day: TimeZone] = [:]
+    /// The signed-in member's flights to another clock, by departure: what
+    /// changes whose time it is partway through a day.
+    var crossings: [ClockCrossing] = []
     /// Every trip, worked out (what's open, which day is in which time), by start.
     var trips: [TripView] = []
     /// Trips the calendar thinks are there, waiting for a yes.
@@ -116,13 +149,68 @@ struct Board: Sendable {
         return calendar
     }
 
-    /// The trip zone a moment is drawn in, for an event not on the board yet.
-    func zone(at date: Date) -> TimeZone? { CalendarRules.zone(at: date, away: away) }
+    /// The calendar for a time of day on `day`'s grid: on a day with a
+    /// flight, home's before it leaves and the other end's after.
+    func calendar(on day: Day, atMinutes minutes: Int, in base: Calendar = .current) -> Calendar {
+        for crossing in crossings {
+            for zone in [crossing.from, crossing.to] {
+                var calendar = base
+                calendar.timeZone = zone
+                let date = day.at(minutes: minutes, in: calendar)
+                if ClockCrossing.zone(at: date, crossings: crossings)?.identifier == zone.identifier { return calendar }
+            }
+        }
+        return calendar(on: day, in: base)
+    }
+
+    /// The calendar `day` is in at `moment`: where the member is by then.
+    func calendar(on day: Day, at moment: Date, in base: Calendar = .current) -> Calendar {
+        guard let zone = ClockCrossing.zone(at: moment, crossings: crossings) else { return calendar(on: day, in: base) }
+        var local = base
+        local.timeZone = zone
+        return local
+    }
+
+    /// The calendar a new event on `day` is timed in: now's, today, else the morning's.
+    func newEventCalendar(on day: Day, now: Date, in base: Calendar = .current) -> Calendar {
+        let current = calendar(on: day, at: now, in: base)
+        return day == Day(now, in: current) ? current : calendar(on: day, atMinutes: 9 * 60, in: base)
+    }
+
+    /// The zone a moment is drawn in: on the day of a flight, where the
+    /// member is by then; else the trip's, on a day away. Nil is the
+    /// device's own time.
+    func zone(at date: Date) -> TimeZone? {
+        ClockCrossing.zone(at: date, crossings: crossings) ?? CalendarRules.zone(at: date, away: away)
+    }
+
+    /// The zone an event ends in, when that isn't the one it starts in: a
+    /// flight's far end.
+    func endZone(of event: CalEvent) -> TimeZone? {
+        guard !event.allDay, let end = event.end,
+              let crossing = crossings.first(where: { $0.start == event.start && $0.end == end }),
+              TripPrefill.kind(of: event) == .flight
+        else { return nil }
+        return crossing.to
+    }
+
+    /// The clocks a day goes through, in order, when a flight changes them
+    /// partway: "Pacific", "Mountain". Empty on any other day.
+    private func clocks(on day: Day) -> [String] {
+        var names: [String] = []
+        for crossing in crossings where crossing.day == day {
+            for name in [crossing.from, crossing.to].map(CalendarRules.clockPlace) where names.last != name { names.append(name) }
+        }
+        return names
+    }
 
     /// "Costa Rica time · 2h ahead", on a day drawn in a clock that isn't the
     /// family's at home. A day in home time says nothing, wherever the device
-    /// is: opened on a trip, the days back home aren't the ones to mark.
+    /// is: opened on a trip, the days back home aren't the ones to mark. The
+    /// day of a flight says both: "Pacific, then Mountain time".
     func zoneNote(on day: Day, in base: Calendar = .current, home: TimeZone = CalendarRules.familyZone) -> String? {
+        let clocks = clocks(on: day)
+        if clocks.count > 1 { return "\(clocks.joined(separator: ", then ")) time" }
         let calendar = calendar(on: day, in: base)
         let noon = day.at(minutes: 12 * 60, in: calendar)
         guard calendar.timeZone.secondsFromGMT(for: noon) != home.secondsFromGMT(for: noon) else { return nil }
@@ -131,7 +219,9 @@ struct Board: Sendable {
 
     /// Just the place of that note ("Costa Rica", "Mountain"), for where the whole of it won't fit.
     func zonePlace(on day: Day, in base: Calendar = .current, home: TimeZone = CalendarRules.familyZone) -> String? {
-        zoneNote(on: day, in: base, home: home).map { _ in CalendarRules.clockPlace(calendar(on: day, in: base).timeZone) }
+        let clocks = clocks(on: day)
+        if clocks.count > 1 { return clocks.joined(separator: " → ") }
+        return zoneNote(on: day, in: base, home: home).map { _ in CalendarRules.clockPlace(calendar(on: day, in: base).timeZone) }
     }
 
     func trip(_ id: UUID?) -> TripView? {
@@ -353,7 +443,7 @@ struct Board: Sendable {
             .sorted { ($0.trip.start, $0.trip.name) < ($1.trip.start, $1.trip.name) }
         let inferred = board.away
         board.away = Trips.away(board.trips, me: me, inferred: inferred, home: calendar.timeZone)
-        let away = board.away
+        board.crossings = ClockCrossing.all(events: placing, trips: board.trips.map(\.trip), me: me)
 
         func chip(_ state: DutyState?) -> DutyChip {
             guard let state else { return .unset }
@@ -384,7 +474,7 @@ struct Board: Sendable {
                 duties = [.dropoff: chip(saved[.dropoff]), .pickup: chip(saved[.pickup])]
             }
             // On a day away, a timed event is on the day it's on there.
-            let zone = e.allDay ? nil : CalendarRules.zone(at: e.start, away: away)
+            let zone = e.allDay ? nil : board.zone(at: e.start)
             var local = calendar
             if let zone { local.timeZone = zone }
             let through = CalendarRules.lastDay(of: e, in: local, long: long.contains(e.id))
@@ -403,6 +493,7 @@ struct Board: Sendable {
                 event: e,
                 day: CalendarRules.day(of: e, in: local),
                 zone: zone,
+                endZone: board.endZone(of: e),
                 attendees: (logical.attendees[e.id] ?? [])
                     .filter { rank[$0] != nil }
                     .sorted { (rank[$0] ?? 0) < (rank[$1] ?? 0) },
@@ -532,7 +623,7 @@ struct DayLayout: Sendable {
                 let legs = own.filter { $0.event.driveSourceEventID == item.id }
                 let top = legs.first { $0.event.driveDuty == .dropoff }
                 let bottom = legs.first { $0.event.driveDuty == .pickup }
-                let event = CalendarRules.span(item.event, in: item.calendar(in: calendar))
+                let event = item.span(in: calendar)
                 let start = top.map { CalendarRules.startMinutes($0.event, in: $0.calendar(in: calendar)) } ?? event.start
                 let end = bottom.map { CalendarRules.endMinutes($0.event, in: $0.calendar(in: calendar)) } ?? event.end
                 for leg in [top, bottom].compactMap({ $0 }) { claimed.insert(leg.id) }
@@ -542,7 +633,7 @@ struct DayLayout: Sendable {
                 )
             }
             for item in own where !claimed.contains(item.id) {
-                blocks[item.id] = (item, item.event.isDrive ? .drive : .own, CalendarRules.span(item.event, in: item.calendar(in: calendar)))
+                blocks[item.id] = (item, item.event.isDrive ? .drive : .own, item.span(in: calendar))
             }
             let placed = CalendarRules.pack(blocks.values.map(\.2))
             column.blocks = placed.compactMap { p in

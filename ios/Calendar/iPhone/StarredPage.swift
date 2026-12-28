@@ -234,7 +234,7 @@ private struct FlaggedRow: View {
         } else {
             date = rowDate(item.day)
         }
-        return item.event.allDay ? date : "\(date) · \(CalendarRules.timeRange(item.event, in: item.calendar()))"
+        return item.event.allDay ? date : "\(date) · \(item.timeRange())"
     }
 }
 
