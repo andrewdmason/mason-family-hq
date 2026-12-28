@@ -72,7 +72,7 @@ enum DemoVocab {
 
     static func answered(_ kid: UUID) -> Int { today[kid] ?? 0 }
 
-    /// Sebastian's day is a big one, in two parts.
+    /// Sebastian's day is a big one.
     static func goal(_ level: VocabLevel, _ answered: Int) -> VocabOverview.Goal {
         let goal = level == .middle ? 90 : VocabRuleSet.dayQuestions
         return .init(answered: answered, goal: goal, done: answered >= goal)

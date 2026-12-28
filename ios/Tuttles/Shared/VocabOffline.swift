@@ -138,7 +138,7 @@ final class VocabLocal {
     /// Coins won and waiting for today's questions: today's chests, and any boss's.
     func waitingCoins(now: Date = Date()) -> Int {
         let day = today(now)
-        return earnings.filter { VocabPay.stillGood($0, today: day) }.reduce(0) { $0 + $1.coins }
+        return earnings.filter { !$0.atOnce && VocabPay.stillGood($0, today: day) }.reduce(0) { $0 + $1.coins }
     }
 
     /// The purse has these: they needn't be kept here any longer.
@@ -151,6 +151,14 @@ final class VocabLocal {
     private func earn(_ earning: VocabEarning) {
         guard !earnings.contains(where: { $0.key == earning.key }) else { return }
         mine.earned = Array((earnings + [earning]).suffix(300))
+    }
+
+    /// A two-minute stretch is done. Returns what it pays.
+    func finishStretch(_ id: UUID, now: Date = Date()) -> VocabEarning {
+        let earning = VocabPay.stretch(id, day: today(now))
+        earn(earning)
+        saveMine()
+        return earning
     }
 
     /// A chest is opened: the end of its session won't open on it again.

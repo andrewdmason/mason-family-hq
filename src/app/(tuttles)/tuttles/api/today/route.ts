@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { parseCheck, type StudyLevel } from "@/lib/tuttles/study-plan";
+import { VOCAB_NUDGES, parseCheck, type StudyLevel } from "@/lib/tuttles/study-plan";
 import { loadStudyDays } from "@/lib/tuttles/study-plan-db";
 import { jsonBody, knowsRefreshers, NO_STORE, vocabCaller } from "@/lib/tuttles/vocab";
 import { wordsToday } from "@/lib/words/day";
@@ -14,7 +14,7 @@ export const runtime = "nodejs";
  *
  *   GET    Authorization: Bearer …   (X-Tuttles-Kid: a parent's device used as a kid)
  *   POST   the same, { day, item, done }: check something off, or take it back
- *   → { today, daysLeft, days: [{ day, off, items }] }     the last week and the next, oldest first
+ *   → { today, daysLeft, days: [{ day, off, items }], nudges }     the last week and the next, oldest first
  *
  * A kid's own only. The parents see both kids' on the Parent Dashboard.
  */
@@ -49,5 +49,5 @@ async function studyKid(request: Request): Promise<StudyKid | NextResponse> {
 async function reply({ userId, level }: StudyKid, refreshers: boolean) {
   const today = wordsToday();
   const days = await loadStudyDays(createAdminClient(), userId, level, today, refreshers);
-  return NextResponse.json({ today, daysLeft: daysBetween(today, TEST_DATE), days }, NO_STORE);
+  return NextResponse.json({ today, daysLeft: daysBetween(today, TEST_DATE), days, nudges: VOCAB_NUDGES[level] }, NO_STORE);
 }

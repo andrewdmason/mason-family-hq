@@ -44,10 +44,17 @@ struct VocabEarning: Codable, Hashable {
 
     /// Won the once, so it waits for any day the questions are done: a boss's, or ten more words mastered.
     var waits: Bool { key.hasPrefix("boss:") || key.hasPrefix("mastered:") }
+    /// Paid the moment it's won, done with the day's questions or not: a two-minute stretch, which is for a day they're finding long.
+    var atOnce: Bool { key.hasPrefix("stretch:") }
 }
 
 enum VocabPay {
     static let bossCoins = 50
+    /// Two minutes more of a day not finished yet (VocabNudges.swift; Andrew, 2026-12-27).
+    static let stretchCoins = 10
+    static func stretch(_ id: UUID, day: String) -> VocabEarning {
+        VocabEarning(key: "stretch:\(id.uuidString.lowercased())", coins: stretchCoins, gems: 0, day: day)
+    }
     /// The kids', who have words to master in place of the bosses: every ten more pays what a boss does.
     static let masteredEvery = 10
     static func mastered(_ n: Int, level: VocabLevel, day: String) -> VocabEarning {

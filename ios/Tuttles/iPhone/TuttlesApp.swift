@@ -9,6 +9,9 @@ import SwiftUI
 
 @main
 struct TuttlesApp: App {
+    // (Before it's done opening, or a tap on a reminder that opened it goes unheard.)
+    init() { VocabNudges.shared.listen() }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -55,6 +58,8 @@ struct RootView: View {
                 Task { await store.practiceSendWaiting() }
             }
             if phase == .background { store.practiceSendLeaving() }
+            // Vocab left part way: a reminder in an hour. Come back to: the ones it's had are cleared.
+            if phase != .inactive { store.remindOfVocab() }
         }
     }
 }
@@ -175,6 +180,16 @@ struct ChatsView: View {
                 root = .dashboard
             }
             store.play(own: root.isMine)
+        }
+        .onChange(of: VocabNudges.shared.tapped, initial: true) { _, tapped in
+            guard tapped else { return }
+            guard !store.asParent else { return VocabNudges.shared.tapped = false }
+            town = nil
+            showingMemory = false
+            lastDay = MathStore.day()
+            open(.vocab)
+            // (A page pushed on top of Vocab goes too.)
+            path = []
         }
         .onChange(of: menu.isOpen) {
             guard menu.isOpen else { return }

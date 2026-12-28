@@ -30,6 +30,18 @@ export const DAYS_OFF: { both: string[] } & Record<StudyLevel, string[]> = {
   middle: [],
 };
 
+/**
+ * Reminders on a kid's own iPhone, on a day whose Vocab is begun and not
+ * finished: one so many minutes after they stop, and again every so many until
+ * it's done, none after `until` (the hour, by their phone). Each opens two
+ * minutes of it (Andrew, 2026-12-27). The phone sends them itself
+ * (ios/Tuttles/Shared/VocabNudges.swift). Null for none.
+ */
+export const VOCAB_NUDGES: Record<StudyLevel, { every: number; until: number } | null> = {
+  lower: null,
+  middle: { every: 60, until: 21 },
+};
+
 const ROUND: SectionKind[] = ["verbal", "quantitative", "reading", "math"];
 
 const SECTION_NAMES: Record<SectionKind, string> = {
@@ -44,7 +56,7 @@ export type StudyItem = {
   /** What it's checked off by; the same every day. */
   id: string;
   /** Where the app goes for it: a kind it doesn't know has nowhere to go and is only listed. */
-  kind: "vocab" | "vocab2" | "refresher" | "formulas" | "times" | "reading" | "section";
+  kind: "vocab" | "refresher" | "formulas" | "times" | "reading" | "section";
   title: string;
   /** A line under the title; empty for none. */
   detail: string;
@@ -55,8 +67,6 @@ export type StudyItem = {
   met: boolean;
   /** Done somewhere the app can't see, so the kid checks it off. */
   byHand: boolean;
-  /** For a half of the day's Vocab: how many of its questions come before this one. */
-  after?: number;
   /** How the day's practice section went, once it's been taken. */
   score?: { correct: number; total: number; rushed?: number };
 };
@@ -115,7 +125,7 @@ export function studyDay(level: StudyLevel, day: string, done: StudyDone, off = 
     day,
     off: false,
     items: [
-      ...vocabItems(level, done.vocab.get(day)),
+      vocabItem(level, done.vocab.get(day)),
       refresherItem(done.refreshers?.get(day)),
       formulasItem(level, day, done.formulas),
       timesItem(level, day, done.times),
@@ -126,21 +136,13 @@ export function studyDay(level: StudyLevel, day: string, done: StudyDone, off = 
 }
 
 /** The day's questions of Vocab: fifty, or more when it takes more to have every word mastered in time (askFor in src/lib/words/goal.ts). */
-function vocabItems(level: StudyLevel, did: { answered: number; goal?: number; done: boolean } = { answered: 0, done: false }): StudyItem[] {
+function vocabItem(level: StudyLevel, did: { answered: number; goal?: number; done: boolean } = { answered: 0, done: false }): StudyItem {
   const goal = did.goal ?? DAY_QUESTIONS[level];
-  // (A day done by the ten minutes, as it was asked before, is all of it.)
-  const answered = did.done ? Math.max(goal, did.answered) : did.answered;
-  const item = { detail: "", unit: "count", byHand: false } as const;
-  if (goal <= DAY_QUESTIONS[level]) return [{ ...item, id: "vocab", kind: "vocab", title: "Vocab", goal, amount: answered, met: did.done }];
-  // More than fifty is two sittings, each checked off by itself (Andrew, 2026-12-27). The app halves it the same way
-  // (VocabOverview.Goal.part). The second is a kind of its own so that an app from before this, which would count the
-  // first half's questions toward it, only lists it.
-  const first = Math.ceil(goal / 2), second = goal - first;
-  const later = Math.max(0, answered - first);
-  return [
-    { ...item, id: "vocab", kind: "vocab", title: "Vocab, part 1", goal: first, amount: Math.min(first, answered), met: answered >= first, after: 0 },
-    { ...item, id: "vocab2", kind: "vocab2", title: "Vocab, part 2", goal: second, amount: later, met: did.done, after: first },
-  ];
+  return {
+    id: "vocab", kind: "vocab", title: "Vocab", detail: "", unit: "count",
+    // (A day done by the ten minutes, as it was asked before, is all of it.)
+    goal, amount: did.done ? Math.max(goal, did.answered) : did.answered, met: did.done, byHand: false,
+  };
 }
 
 /** Every third day, ten mastered words again, to see that they still are. */

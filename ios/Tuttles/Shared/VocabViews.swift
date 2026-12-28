@@ -302,10 +302,13 @@ struct VocabHomeView: View {
         .cover(item: $run) { run in
             VocabSessionView(run: run)
         }
+        // A reminder was tapped: straight into two minutes of it.
+        .onChange(of: VocabNudges.shared.tapped, initial: true) { _, tapped in if tapped { stretch() } }
         .onChange(of: run == nil) { _, closed in
             // Back from a session: the path and the day have moved.
             if closed {
                 store.vocabStopPlaying()
+                store.remindOfVocab()
                 Task {
                     await refresh()
                     await Readiness.shared.practiced(store)
@@ -318,6 +321,31 @@ struct VocabHomeView: View {
             Text(problem ?? "")
         }
         .animation(.default, value: store.vocab?.overview)
+    }
+
+    /// Two minutes of today's questions, from a reminder.
+    private func stretch() {
+        VocabNudges.shared.tapped = false
+        if let run {
+            Task { await run.startStretch() }
+            return
+        }
+        guard !starting else { return }
+        starting = true
+        Task {
+            defer { starting = false }
+            // The day may have been finished on the Mac: a moment to hear so, but no waiting on a bad connection.
+            var heard = false
+            Task {
+                await store.refreshVocab()
+                heard = true
+            }
+            for _ in 0..<15 where !heard { try? await Task.sleep(for: .milliseconds(200)) }
+            guard run == nil, store.vocabDayNow?.done != true, let state = try? await store.vocabBegin() else { return }
+            let fresh = VocabRun(store: store, state: state)
+            await fresh.startStretch()
+            run = fresh
+        }
     }
 
     /// Vocab's first screen again and then the purse: what's been won goes

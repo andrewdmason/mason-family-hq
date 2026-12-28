@@ -129,14 +129,6 @@ struct VocabOverview: Decodable, Hashable {
 
         var fraction: Double { done ? 1 : min(1, Double(answered) / Double(max(1, goal))) }
         var left: Int { max(0, goal - answered) }
-        /// More than fifty is two sittings, as Today lists them (vocabItems in src/lib/tuttles/study-plan.ts), the
-        /// questions going to the first until it's done. Nil for a day that's one.
-        var parts: [Goal]? {
-            guard goal > VocabRuleSet.dayQuestions else { return nil }
-            let first = (goal + 1) / 2, all = done ? max(goal, answered) : answered
-            return [Goal(answered: min(first, all), goal: first, done: all >= first),
-                    Goal(answered: max(0, all - first), goal: goal - first, done: done)]
-        }
         /// "Try for 80 if you can.", until they've done that many.
         var suggestion: String? { better.flatMap { answered < $0 ? "Try for \($0) if you can." : nil } }
     }
@@ -656,6 +648,10 @@ final class VocabRun: Identifiable {
     /// Played on this phone (VocabOffline.swift): nothing waits on the website.
     private let here: Bool
 
+    /// The two-minute stretch being played, if it's one (VocabNudges.swift), and how it came out once it's over.
+    private(set) var stretch: VocabStretch?
+    private(set) var stretched: VocabStretch.Done?
+
     init(store: ChatStore, state: VocabState, number: Int = 1) {
         self.store = store
         self.state = state
@@ -701,6 +697,7 @@ final class VocabRun: Identifiable {
         if case .choice(let index) = pick { choice = index }
         picked = pick
         tookMs = ms
+        stretch?.answered += 1
         combo = choice == question.key?.correctIndex && choice != nil ? combo + 1 : 0
         if here {
             // Graded, kept and the next question chosen, all on the phone.
@@ -804,7 +801,41 @@ final class VocabRun: Identifiable {
             if failed { Task { await send() } }
             return
         }
-        show(pending)
+        if stretch != nil { carryOn(to: pending) } else { show(pending) }
+    }
+
+    // MARK: Two minutes of it
+
+    /// Two minutes from now, on whatever question the day is up to.
+    func startStretch() async {
+        if let pending { show(pending) }
+        stretched = nil
+        stretch = VocabStretch(before: store.vocabDayNow)
+        if state.summary != nil || state.isRefresher || state.boss != nil { await nextSession() } else { show(state) }
+    }
+
+    /// The app was left, or come back to: time away isn't counted.
+    func setAway(_ away: Bool) {
+        if away { stretch?.pause() } else { stretch?.resume() }
+    }
+
+    /// The next question of a stretch, over the end of one session and into another, or the end of it.
+    private func carryOn(to next: VocabState) {
+        guard let stretch else { return }
+        let day = store.vocabDayNow
+        guard stretch.isOver(day: day) else {
+            if next.summary == nil { show(next) } else { Task { await nextSession() } }
+            return
+        }
+        show(next)
+        let earned = store.vocabLocal?.finishStretch(stretch.id)
+        store.openHouse()
+        stretched = .init(answered: stretch.answered, coins: earned?.coins ?? 0, day: day)
+        self.stretch = nil
+    }
+
+    private func nextSession() async {
+        if let next = try? await store.vocabBegin() { show(next) } else { stretch = nil }
     }
 
     /// Another session straight after the last.

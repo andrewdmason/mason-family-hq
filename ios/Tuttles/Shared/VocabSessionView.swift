@@ -10,12 +10,13 @@ import SwiftUI
 struct VocabSessionView: View {
     let run: VocabRun
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     /// The session whose boss has had their say: a boss round's entrance, or
     /// the heckle before an ordinary one (VocabBosses.swift).
     @State private var introduced: String?
 
     private var mood: VocabMood {
-        if run.summary != nil { return .done }
+        if run.summary != nil || run.stretched != nil { return .done }
         guard let feedback = run.feedback else { return run.boss == nil ? .calm : .boss }
         return feedback.isCorrect ? .right : .miss
     }
@@ -23,7 +24,13 @@ struct VocabSessionView: View {
     var body: some View {
         ZStack {
             VocabBackdrop(mood: mood)
-            if let summary = run.summary {
+            if let stretched = run.stretched {
+                VocabStretchEnd(done: stretched, again: { Task { await run.startStretch() } }, close: { dismiss() })
+                    .transition(.opacity)
+            } else if run.summary != nil, run.stretch != nil {
+                // (On to the next session, in a moment.)
+                Color.clear
+            } else if let summary = run.summary {
                 VocabSummaryView(summary: summary, number: run.number, refresher: run.state.isRefresher, busy: run.busy, done: { dismiss() },
                                  again: { Task { await run.again() } }, retry: { run.retryBoss() }, fight: { run.fightBoss($0) })
                     .transition(.opacity)
@@ -53,6 +60,8 @@ struct VocabSessionView: View {
             }
         }
         .animation(.default, value: run.summary != nil)
+        .animation(.default, value: run.stretched)
+        .onChange(of: scenePhase) { _, phase in run.setAway(phase != .active) }
         .sensoryFeedback(trigger: run.feedback) { _, new in
             guard let new else { return nil }
             return new.isCorrect ? .success : .error
@@ -77,7 +86,8 @@ private struct VocabQuestionView: View {
     private static let letters = ["A", "B", "C", "D", "E"]
     private var missed: VocabFeedback? { run.feedback.flatMap { $0.isCorrect ? nil : $0 } }
     /// The session ends with this question.
-    private var last: Bool { run.pending.map { $0.summary != nil } ?? (question.position >= question.total) }
+    private var last: Bool { run.stretch == nil && lastOfSession }
+    private var lastOfSession: Bool { run.pending.map { $0.summary != nil } ?? (question.position >= question.total) }
 
     var body: some View {
         ScrollViewReader { _ in
@@ -150,6 +160,8 @@ private struct VocabQuestionView: View {
 
             if let boss = run.boss {
                 VocabBossBar(boss: boss)
+            } else if let stretch = run.stretch {
+                VocabStretchBar(stretch: stretch)
             } else {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
@@ -205,7 +217,7 @@ private struct VocabQuestionView: View {
                 .animation(.spring(duration: 0.35, bounce: 0.45), value: run.combo)
             }
 
-            TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
+            if run.stretch == nil { TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
                 let left = run.leftMs(at: timeline.date)
                 // A boss round's clock is short from the start: it warns only at the very end.
                 let low = run.boss == nil ? 60_000 : 10_000
@@ -219,7 +231,7 @@ private struct VocabQuestionView: View {
                     .glassEffect(left < 0 ? .regular.tint(VocabLook.wrong.opacity(0.18))
                                  : left < low ? .regular.tint(VocabLook.amber.opacity(0.22)) : .regular, in: .capsule)
                     .accessibilityLabel(left < 0 ? "\(VocabRules.clock(left)) over time" : "\(VocabRules.clock(left)) left")
-            }
+            } }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)

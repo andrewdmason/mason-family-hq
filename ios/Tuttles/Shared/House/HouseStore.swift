@@ -777,7 +777,7 @@ final class HouseStore {
         let lost = earnings.filter { !VocabPay.stillGood($0, today: today) }
         // Whoever isn't set up for Vocab has no questions to wait for.
         let done = overview.map(\.isDoneToday) ?? true
-        let paying = done ? earnings.filter { VocabPay.stillGood($0, today: today) } : []
+        let paying = earnings.filter { (done || $0.atOnce) && VocabPay.stillGood($0, today: today) }
         var coins = 0, gems = 0
         let day = MathStore.day()
         for e in paying where saved.state.pay(key: e.key, coins: e.coins, gems: e.gems, from: "vocab", day: day) {
