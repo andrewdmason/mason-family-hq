@@ -190,9 +190,13 @@ are in `src/lib/tuttles/prompt.ts`.
   last miss, a week or more from the first to the last, one of them a synonym
   question; a miss after that takes it back off (`MASTERY` in
   `src/lib/words/schedule.ts`). A day asks for 50 to 100 questions by how far
-  along they are, settled when the day begins (`words_goal_days`). More than
-  fifty is two parts, each its own line on Today and the Parent Dashboard. A refresher,
+  along they are, settled when the day begins (`words_goal_days`). A refresher,
   ten mastered words on top of the day's questions, comes every third day.
+  On a day begun and not finished Sebastian's own iPhone reminds them an hour
+  after they stop and hourly until it's done or 9 PM (`VOCAB_NUDGES` in
+  `src/lib/tuttles/study-plan.ts`; the phone sends them itself,
+  `Shared/VocabNudges.swift`). One tapped opens two minutes of questions, which
+  pays 10 coins at once; `--vocab-goal --vocab-stretch` opens the demo on it.
   Every ten more words mastered pays a gem and 50 coins. `npm run
   verify:words-goal` checks it, and `npm run words:parity` writes what the
   app's tests hold the Swift to. `--vocab-goal` opens the demo part way there.

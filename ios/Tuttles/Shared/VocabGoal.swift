@@ -231,14 +231,12 @@ struct VocabGoalHome: View {
             VStack(alignment: .leading, spacing: 16) {
                 VocabGoalMeter(goal: goal).padding(20).vocabGlass()
                 if let day = overview.day {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let parts = day.parts {
-                            ForEach(Array(parts.enumerated()), id: \.offset) { n, part in
-                                row(part, part.done ? "Part \(n + 1) done" : "Part \(n + 1): \(part.left) to go")
-                            }
-                        } else {
-                            row(day, day.done ? "Done today" : "\(day.left) to go today")
-                        }
+                    HStack(spacing: 16) {
+                        VocabDayRing(goal: day)
+                        Text(day.done ? "Done today" : "\(day.left) to go today")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(day.done ? AnyShapeStyle(VocabLook.rightText) : AnyShapeStyle(.primary))
+                        Spacer(minLength: 0)
                     }
                     .padding(20)
                     .vocabGlass()
@@ -276,16 +274,6 @@ struct VocabGoalHome: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .vocabColumn()
-        }
-    }
-
-    private func row(_ goal: VocabOverview.Goal, _ title: String) -> some View {
-        HStack(spacing: 16) {
-            VocabDayRing(goal: goal)
-            Text(title)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(goal.done ? AnyShapeStyle(VocabLook.rightText) : AnyShapeStyle(.primary))
-            Spacer(minLength: 0)
         }
     }
 

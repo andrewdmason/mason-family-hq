@@ -43,18 +43,6 @@ final class StudyPlanTests: XCTestCase {
         XCTAssertEqual(vocab.with(atLeast: 50, in: "count").met, true)
     }
 
-    /// More than fifty questions is two parts, the first filled before the second.
-    func testABigDayIsTwoParts() throws {
-        func parts(_ answered: Int, of goal: Int) -> [VocabOverview.Goal]? { VocabOverview.Goal(answered: answered, goal: goal, done: answered >= goal).parts }
-        XCTAssertNil(parts(20, of: 50))
-        XCTAssertEqual(parts(30, of: 90), [.init(answered: 30, goal: 45, done: false), .init(answered: 0, goal: 45, done: false)])
-        XCTAssertEqual(parts(48, of: 90), [.init(answered: 45, goal: 45, done: true), .init(answered: 3, goal: 45, done: false)])
-        XCTAssertEqual(parts(60, of: 55), [.init(answered: 28, goal: 28, done: true), .init(answered: 32, goal: 27, done: true)])
-        let second = try JSONDecoder().decode(StudyItem.self, from: Data(#"{"id":"vocab2","kind":"vocab2","title":"Vocab, part 2","detail":"","unit":"count","goal":45,"amount":3,"met":false,"byHand":false,"after":45}"#.utf8))
-        XCTAssertEqual(second.route, .vocab)
-        XCTAssertEqual(second.after, 45)
-    }
-
     /// Time kept here says nothing about a goal the website has come to count in questions.
     func testTimeIsntANumberOfQuestions() {
         let item = StudyItem(id: "formulas", kind: "formulas", title: "Formulas", detail: "", unit: "count", goal: 15, amount: 4, met: false, byHand: false)
