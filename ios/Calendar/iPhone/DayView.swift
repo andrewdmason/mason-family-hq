@@ -82,7 +82,7 @@ private struct DayPage: View {
             let metrics = ColumnMetrics(width: geo.size.width, count: layout.columns.count, asBlocks: prefs.othersAsBlocks)
             ScrollView(.vertical) {
                 ZStack(alignment: .topLeading) {
-                    HourLines(today: day == .today(), calendar: store.board.calendar(on: day))
+                    HourLines(today: day == .today(), clock: { store.board.calendar(on: day, at: $0) })
                     ColumnRules(metrics: metrics, wash: layout.columns.first.map { CalendarStyle.muted($0.member.color).opacity(0.045) })
                     ForEach(Array(layout.columns.enumerated()), id: \.element.id) { index, column in
                         ColumnBlocks(column: column, wide: index == 0, width: metrics.widths[index], inWide: layout.inWideColumn)
@@ -95,7 +95,7 @@ private struct DayPage: View {
                             .frame(width: max(metrics.widths[index], 120))
                             .offset(x: min(metrics.x(index), geo.size.width - max(metrics.widths[index], 120)), y: y(draft.start))
                     }
-                    if day == .today() { NowLine(calendar: store.board.calendar(on: day)) }
+                    if day == .today() { NowLine(clock: { store.board.calendar(on: day, at: $0) }) }
                 }
                 .frame(width: geo.size.width, height: height, alignment: .topLeading)
                 .contentShape(.rect)
@@ -155,7 +155,7 @@ private struct DayPage: View {
         case .ended:
             guard let draft = nav.gridDraft else { return }
             // On a day away, the grid's hours are the trip's.
-            let begins = day.at(minutes: draft.start, in: store.board.calendar(on: day))
+            let begins = day.at(minutes: draft.start, in: store.board.calendar(on: day, atMinutes: draft.start))
             nav.compose(for: draft.member, from: begins, to: begins.addingTimeInterval(3600))
             nav.gridDraft = nil
         case .cancelled:
@@ -192,13 +192,13 @@ private struct GridPress: UIGestureRecognizerRepresentable {
 private struct HourLines: View {
     /// Today's grid drops an hour's label while the now line's time sits on it.
     let today: Bool
-    /// The day's calendar: the trip's zone on a day away.
-    let calendar: Calendar
+    /// The day's calendar at a moment: the trip's zone on a day away.
+    let clock: (Date) -> Calendar
 
     var body: some View {
         if today {
             TimelineView(.everyMinute) { context in
-                lines(now: CalendarRules.minutes(context.date, in: calendar))
+                lines(now: CalendarRules.minutes(context.date, in: clock(context.date)))
             }
         } else {
             lines(now: nil)
@@ -255,11 +255,12 @@ private struct NowLine: View {
     /// How many minutes either side of an hour the time would touch its label.
     static let labelReach = 14
 
-    /// The day's calendar: the trip's zone on a day away.
-    let calendar: Calendar
+    /// The day's calendar at a moment: the trip's zone on a day away.
+    let clock: (Date) -> Calendar
 
     var body: some View {
         TimelineView(.everyMinute) { context in
+            let calendar = clock(context.date)
             let top = CGFloat(CalendarRules.minutes(context.date, in: calendar)) / 60 * CalendarStyle.hourHeight
             ZStack(alignment: .topLeading) {
                 Text(context.date, format: Date.FormatStyle(timeZone: calendar.timeZone).hour(.defaultDigits(amPM: .omitted)).minute())
@@ -487,7 +488,7 @@ private struct ColumnBlocks: View {
         .hideMenu(block.item, cornerRadius: 11)
         .offset(y: top)
         .animation(.snappy, value: hot)
-        .accessibilityLabel("\(block.item.title), \(CalendarRules.timeRange(block.item.event, in: block.item.calendar()))")
+        .accessibilityLabel("\(block.item.title), \(block.item.timeRange())")
     }
 
     @ViewBuilder
@@ -518,7 +519,7 @@ private struct ColumnBlocks: View {
         .opacity(block.item.hidden ? 0.5 : 1)
         .hideMenu(block.item, cornerRadius: 5)
         .offset(x: rect.minX, y: rect.minY)
-        .accessibilityLabel("\(block.item.title), \(CalendarRules.timeRange(block.item.event, in: block.item.calendar()))")
+        .accessibilityLabel("\(block.item.title), \(block.item.timeRange())")
     }
 }
 
@@ -550,7 +551,7 @@ private struct OwnCard: View {
                 }
                 if height >= 44 {
                     HStack(spacing: 4) {
-                        Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                        Text(item.timeRange())
                             .font(.system(size: 10.5))
                             .foregroundStyle(CalendarStyle.ink(item.color).opacity(0.75))
                             .lineLimit(1)
@@ -652,7 +653,7 @@ private struct AttendingCard: View {
                     .lineLimit(2)
                 if room >= 44 {
                     HStack(spacing: 4) {
-                        Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                        Text(item.timeRange())
                             .font(.system(size: 10.5))
                             .lineLimit(1)
                             .layoutPriority(1)

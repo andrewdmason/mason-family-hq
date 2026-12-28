@@ -13,7 +13,7 @@ import SwiftUI
 /// "Thu, Nov 26 · 5:30 – 6:30pm": when, for a row.
 private func when(_ item: EventItem) -> String {
     let date = MacStyle.shortDate(item.day)
-    return item.event.allDay ? date : "\(date) · \(CalendarRules.timeRange(item.event, in: item.calendar()))"
+    return item.event.allDay ? date : "\(date) · \(item.timeRange())"
 }
 
 private func pendingAnchor(_ item: EventItem) -> String { "pending.\(item.id.uuidString)" }
@@ -22,7 +22,7 @@ private func pendingAnchor(_ item: EventItem) -> String { "pending.\(item.id.uui
 /// for its one row; "Repeats from Tue, Dec 15 · …" when the rule isn't known.
 private func repeating(_ item: EventItem) -> String {
     let how = item.event.rrule.map(CalendarRules.repeatText) ?? "Repeats from \(MacStyle.shortDate(item.day))"
-    return item.event.allDay ? how : "\(how) · \(CalendarRules.timeRange(item.event, in: item.calendar()))"
+    return item.event.allDay ? how : "\(how) · \(item.timeRange())"
 }
 
 struct SidebarAwaiting: View {

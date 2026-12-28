@@ -245,7 +245,7 @@ struct PeekCard: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                    Text(item.timeRange())
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

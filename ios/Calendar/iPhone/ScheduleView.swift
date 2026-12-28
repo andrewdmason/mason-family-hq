@@ -210,7 +210,7 @@ struct ScheduleRow: View {
                             Text(CalendarRules.shortClock(item.event.start, in: item.calendar()))
                                 // Under a leave line, that's the time that stands out.
                                 .foregroundStyle(leave == nil ? .primary : .secondary)
-                            if let end = item.event.end { Text(CalendarRules.shortClock(end, in: item.calendar())) }
+                            if let end = item.event.end { Text(CalendarRules.shortClock(end, in: item.endCalendar())) }
                         }
                     }
                     .font(.system(.caption, design: .rounded).weight(.medium))

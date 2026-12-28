@@ -14,6 +14,8 @@ extension Board {
         in calendar: Calendar = .current
     ) {
         let was = rows
+        // As it was: the clocks the days are in wait for `Board.build`.
+        let board = self
         let now = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         rows = now
         let colors = Dictionary(members.map { ($0.email, $0.color) }, uniquingKeysWith: { a, _ in a })
@@ -23,7 +25,7 @@ extension Board {
             let owner = e.driveSourceEventID.flatMap { now[$0]?.memberEmail } ?? e.memberEmail
             return colors[owner] ?? CalendarRules.hashColor(owner)
         }
-        func zone(_ e: CalEvent) -> TimeZone? { e.allDay ? nil : CalendarRules.zone(at: e.start, away: away) }
+        func zone(_ e: CalEvent) -> TimeZone? { e.allDay ? nil : board.zone(at: e.start) }
         func day(_ e: CalEvent, _ zone: TimeZone?) -> Day {
             var local = calendar
             if let zone { local.timeZone = zone }
@@ -50,6 +52,7 @@ extension Board {
                 }
                 item.event = row
                 item.zone = zone(row)
+                item.endZone = board.endZone(of: row)
                 item.day = day(row, item.zone)
                 item.color = color(row)
                 changed = true
@@ -68,6 +71,7 @@ extension Board {
                 event: row,
                 day: day(row, at),
                 zone: at,
+                endZone: board.endZone(of: row),
                 attendees: attendees,
                 color: color(row),
                 label: CalendarRules.calendarLabel(row, source: source, activeSourcesOfOwner: owned),

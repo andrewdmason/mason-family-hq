@@ -1832,7 +1832,7 @@ struct AppletTripLine: View {
             return ["\(trip.name) in \(days) day\(days == 1 ? "" : "s")", view.openLabel].compactMap { $0 }.joined(separator: " · ")
         }
         var parts = ["Day \(trip.dayNumber(today)) of \(trip.length)", trip.name]
-        if let me = model.me, let zone = view.zone(for: me, on: today),
+        if let me = model.me, let zone = ClockCrossing.zone(at: now, crossings: store.board.crossings) ?? view.zone(for: me, on: today),
            zone.secondsFromGMT(for: now) != CalendarRules.familyZone.secondsFromGMT(for: now) {
             parts.append("\(TripFormat.time(now, in: zone)) (\(TripFormat.time(now, in: CalendarRules.familyZone)) home)")
         }

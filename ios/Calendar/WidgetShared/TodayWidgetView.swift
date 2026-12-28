@@ -50,7 +50,7 @@ struct TodayWidgetModel {
         let emails = Set(shown.map(\.email))
         allDay = board.events(on: day, showHidden: false).filter { $0.event.allDay && emails.contains($0.event.memberEmail) }
         members = Dictionary(board.members.map { ($0.email, $0) }, uniquingKeysWith: { a, _ in a })
-        nowMinutes = CalendarRules.minutes(now, in: board.calendar(on: day, in: calendar))
+        nowMinutes = CalendarRules.minutes(now, in: board.calendar(on: day, at: now, in: calendar))
         travel = me.flatMap { board.travelPlan.legs[$0] } ?? [:]
         firstHour = min(max(nowMinutes / 60 - 1, 0), 24 - Self.hoursShown)
         if CalendarShared.timeBetween() {
@@ -615,7 +615,7 @@ struct TodayWidgetView: View {
                 }
             }
             if height >= 30 {
-                Text(CalendarRules.timeRange(item.event, in: item.calendar()))
+                Text(item.timeRange())
                     .font(.system(size: 9.5))
                     .opacity(0.75)
                     .lineLimit(1)

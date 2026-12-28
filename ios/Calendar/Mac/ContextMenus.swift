@@ -42,7 +42,8 @@ extension CalendarStore {
     @discardableResult
     func addCopy(_ copied: CardDraft, on day: Day, at minutes: Int?, report: @escaping (String) -> Void) -> Day {
         // An all-day event's dates are read in the Mac's own clock, as the card's are.
-        let calendar = copied.event.allDay ? Calendar.current : board.calendar(on: day)
+        let calendar = copied.event.allDay ? Calendar.current
+            : minutes.map { board.calendar(on: day, atMinutes: $0) } ?? board.calendar(on: day)
         var draft = EventCopy.pasted(copied, on: day, at: minutes, in: calendar)
         let holder = draft.event.memberEmail
         // Nobody else can be going to an event that's only in Family HQ.
@@ -57,7 +58,7 @@ extension CalendarStore {
     /// (`EventCopy.placements`). Says the first day one went on.
     @discardableResult
     func addCopies(_ copied: [CardDraft], on day: Day, at minutes: Int?, report: @escaping (String) -> Void) -> Day {
-        let places = EventCopy.placements(copied.map(\.event), on: day, at: minutes, in: board.calendar(on: day))
+        let places = EventCopy.placements(copied.map(\.event), on: day, at: minutes, in: minutes.map { board.calendar(on: day, atMinutes: $0) } ?? board.calendar(on: day))
         let landed = zip(copied, places).map { draft, place in addCopy(draft, on: place.day, at: place.minutes, report: report) }
         nameUndo(copied.count == 1 ? "Paste “\(copied[0].event.title)”" : "Paste \(copied.count) Events")
         return landed.min() ?? day
@@ -99,7 +100,7 @@ extension AppModel {
     /// starts at (the next one, today).
     func newEvent(on day: Day) {
         guard let me else { return }
-        let calendar = store.board.calendar(on: day)
+        let calendar = store.board.newEventCalendar(on: day, now: Clock.now())
         let start = CalendarRules.minutes(CalendarRules.newEventTimes(on: day, now: Clock.now(), in: calendar).start, in: calendar)
         window.compose(for: me, on: day, from: start, to: min(start + 60, 24 * 60), reveal: true, in: store)
     }

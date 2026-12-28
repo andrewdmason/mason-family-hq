@@ -259,7 +259,7 @@ struct AppletView: View {
     private func dayMenu(_ day: Day) -> some View {
         if let me = model.me {
             Button("New Event on \(MacStyle.shortDate(day))", systemImage: "plus") {
-                let times = CalendarRules.newEventTimes(on: day, now: Clock.now(), in: store.board.calendar(on: day))
+                let times = CalendarRules.newEventTimes(on: day, now: Clock.now(), in: store.board.newEventCalendar(on: day, now: Clock.now()))
                 state.pick(day)
                 state.showCard(CardRequest(itemID: nil, draft: CardDraft(event: EventDraft(memberEmail: me, start: times.start, end: times.end))))
             }

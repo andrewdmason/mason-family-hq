@@ -227,7 +227,7 @@ final class WindowState {
         peek = nil
         selection = []
         if reveal { self.reveal = start / 60 }
-        let calendar = store.board.calendar(on: day)
+        let calendar = store.board.calendar(on: day, atMinutes: start)
         ghost = GridDrag(kind: .create, day: day, start: start, end: end)
         cardAnchor = "new"
         card = CardRequest(itemID: nil, draft: CardDraft(event: EventDraft(

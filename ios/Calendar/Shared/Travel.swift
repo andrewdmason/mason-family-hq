@@ -16,6 +16,8 @@ import Foundation
 //   drive straight from one place to the other (`DriveLeg`, worked out by the
 //   website for the pairs coming up), in place of the drive home and the
 //   drive out. Until it's worked out, the two home bands stand.
+// - A reminder to set off ("Leave for SFO") is the drive itself, so it gets
+//   no band, and nor does the way to what it's for.
 // - Travel time set by hand on an event (`TravelOverride`) beats the worked
 //   out time: None treats it as at home (the neighbours'), minutes as the
 //   drive each way. It can be one way, the drive there and not back (a
@@ -119,6 +121,8 @@ struct TravelPlan: Sendable {
 }
 
 enum Travel {
+    /// How long after a reminder to leave the event it's for can start.
+    static let leavingReach = 6 * 60
     /// The least time at home worth driving back for.
     static let homeStay = 30
     /// The times a menu offers, besides Auto and None.
@@ -195,6 +199,8 @@ enum Travel {
             var place: Place
             var start: Date
             var end: Date
+            /// It's the setting off itself: "Leave for SFO".
+            var leaving: Bool { TripPrefill.isLeaving(item.event.title) }
         }
         var days: [String: [Stop]] = [:]
         for item in items {
@@ -212,7 +218,7 @@ enum Travel {
             let stops = stops.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
             var out: [UUID: EventTravel] = [:]
             for stop in stops {
-                guard case .away(let minutes?, _, let oneWay) = stop.place else { continue }
+                guard !stop.leaving, case .away(let minutes?, _, let oneWay) = stop.place else { continue }
                 let id = stop.item.id
                 out[id] = EventTravel(
                     before: dropped.contains(id) ? nil : TravelLeg(minutes: minutes),
@@ -242,6 +248,12 @@ enum Travel {
                     out[b.item.id]?.before = nil
                     continue
                 }
+                if a.leaving {
+                    // The reminder said when to go.
+                    if gap <= leavingReach { out[b.item.id]?.before = nil }
+                    continue
+                }
+                if b.leaving { continue }
                 switch (a.place, b.place) {
                 case (.away(let am, let al, _), .away(let bm, let bl, _)):
                     // Not long enough between them to go home: they stay

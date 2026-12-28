@@ -616,6 +616,20 @@ enum Trips {
         trip.pieces = trip.pieces.map { piece in
             guard !piece.dayOnly else { return piece }
             let event = piece.eventID.flatMap { rows[$0] } ?? piece.eventGoogleID.flatMap { byGoogleID[$0] }
+            // Attached to the reminder to leave for a flight: it's the flight that's meant.
+            if piece.kind == .flight, TripPrefill.isLeaving(event?.title ?? piece.title), let start = event?.start ?? piece.start,
+               let flight = TripPrefill.flight(
+                   for: event?.title ?? piece.title, at: start, people: trip.travelers(of: piece), preferring: event?.memberEmail, rows: rows
+               ) {
+                var p = TripPrefill.piece(from: flight, tripID: piece.tripID)
+                p.id = piece.id
+                p.leg = piece.leg
+                p.booked = piece.booked
+                p.travelers = piece.travelers
+                p.confirmation = piece.confirmation ?? p.confirmation
+                p.details.merge(piece.details) { read, _ in read }
+                return p
+            }
             guard let event else { return piece }
             var p = piece
             p.eventID = event.id
@@ -995,7 +1009,9 @@ enum TripPrefill {
         "PDX": ("Portland", "America/Los_Angeles"), "SEA": ("Seattle", "America/Los_Angeles"),
         "PHX": ("Phoenix", "America/Phoenix"), "TUS": ("Tucson", "America/Phoenix"),
         "SLC": ("Salt Lake City", "America/Denver"), "DEN": ("Denver", "America/Denver"),
-        "BOI": ("Boise", "America/Boise"), "ABQ": ("Albuquerque", "America/Denver"),
+        "BOI": ("Boise", "America/Boise"), "BZN": ("Bozeman", "America/Denver"),
+        "JAC": ("Jackson Hole", "America/Denver"), "ASE": ("Aspen", "America/Denver"), "EGE": ("Vail", "America/Denver"),
+        "HDN": ("Steamboat Springs", "America/Denver"), "FCA": ("Kalispell", "America/Denver"), "ABQ": ("Albuquerque", "America/Denver"),
         "ANC": ("Anchorage", "America/Anchorage"), "HNL": ("Honolulu", "Pacific/Honolulu"),
         "OGG": ("Maui", "Pacific/Honolulu"), "KOA": ("Kona", "Pacific/Honolulu"), "LIH": ("Kauai", "Pacific/Honolulu"),
         // The rest of the US
@@ -1132,6 +1148,8 @@ enum TripPrefill {
 
     /// What kind of piece an event looks like.
     static func kind(of event: CalEvent) -> PieceKind {
+        // "Leave for SFO (UA 562 at 12:00)" names a flight, but it's the reminder to go.
+        if isLeaving(event.title) { return .other }
         let lower = text(event).lowercased()
         let title = event.title.lowercased()
         let carWords = ["car", "rental", "pickup", "pick up", "pick-up", "return", "vehicle"]
@@ -1149,6 +1167,34 @@ enum TripPrefill {
         if stayWords.contains(where: { has($0, in: lower) }) || isStayTitle(event.title) { return .stay }
         if title.hasPrefix("drive") || title.contains("road trip") { return .drive }
         return .other
+    }
+
+    /// Whether an event is the setting off itself ("🚗 Leave for SFO"), not
+    /// what's being gone to.
+    static func isLeaving(_ title: String) -> Bool {
+        let words = title.drop { !$0.isLetter }.lowercased()
+        return ["leave for ", "leave to ", "time to leave", "depart for ", "head to the airport"].contains { words.hasPrefix($0) }
+    }
+
+    /// The flight a reminder to leave is for: the one it names, else the
+    /// first within a day of it, on the calendar of someone in `people`.
+    static func flight(for title: String, at start: Date, people: [String], preferring owner: String?, rows: [UUID: CalEvent]) -> CalEvent? {
+        let named = flightNumber(in: title)
+        return rows.values
+            .filter { e in
+                guard !e.allDay, !e.isDrive, people.contains(e.memberEmail),
+                      e.start >= start, e.start <= start.addingTimeInterval(24 * 3600), kind(of: e) == .flight else { return false }
+                guard let named else { return true }
+                let its = flightNumber(in: e.title)
+                return its?.code == named.code && its?.number == named.number
+            }
+            // One that says where it is over a bare copy; by id last, so it doesn't flicker.
+            .min { a, b in
+                func rank(_ e: CalEvent) -> (Date, Int, Int, String) {
+                    (e.start, e.locationZone == nil ? 1 : 0, e.memberEmail == owner ? 0 : 1, e.id.uuidString)
+                }
+                return rank(a) < rank(b)
+            }
     }
 
     /// Whether the title itself says it's a hotel booking ("Stay at The
