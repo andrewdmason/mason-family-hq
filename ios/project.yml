@@ -275,8 +275,12 @@ targets:
       - path: Tuttles/Shared/Math/MathAssets
         type: folder
         buildPhase: resources
+      # The pictures for Vocab's words, and their sentences (VocabPictures.swift).
+      - path: Tuttles/Shared/WordPictures
+        type: folder
+        buildPhase: resources
       - path: Tuttles/Shared
-        excludes: ["Math/MathAssets"]
+        excludes: ["Math/MathAssets", "WordPictures"]
     dependencies:
       - package: MasonKit
       - package: Supabase
@@ -331,8 +335,12 @@ targets:
       - path: Tuttles/Shared/Math/MathAssets
         type: folder
         buildPhase: resources
+      # The pictures for Vocab's words, and their sentences (VocabPictures.swift).
+      - path: Tuttles/Shared/WordPictures
+        type: folder
+        buildPhase: resources
       - path: Tuttles/Shared
-        excludes: ["Math/MathAssets"]
+        excludes: ["Math/MathAssets", "WordPictures"]
     dependencies:
       - package: MasonKit
       - package: Supabase

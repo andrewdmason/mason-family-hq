@@ -14,6 +14,7 @@ import Foundation
 /// of those two, `--vocab-late` has the session one question from its end and
 /// its chest, and `--vocab-wrong <n>` has the first n of them missed.
 /// `--vocab-goal` is `--vocab-offline` with nineteen words mastered already.
+/// `--vocab-pictures` asks words that have a picture (VocabPictures.swift).
 @MainActor
 enum DemoVocab {
     private struct Card {
@@ -34,7 +35,9 @@ enum DemoVocab {
         }
     }
 
-    private static let cards: [Card] = [
+    private static let cards: [Card] = CommandLine.arguments.contains("--vocab-pictures") ? pictured : usual
+
+    private static let usual: [Card] = [
         Card(kind: .syn, stem: "BENEVOLENT", choices: ["generous", "hostile", "beneficial", "violent"], correct: 0, isNew: true,
              feedback: word("benevolent", "adjective", "kind and wanting to help others",
                             "A benevolent neighbor shoveled every driveway on the street.",
@@ -63,6 +66,24 @@ enum DemoVocab {
                             "Picture dragging your feet to the edge of the diving board.",
                             tip: "Reluctant is a holding-back word, so it leans negative. Rule out the cheerful choices first.",
                             correct: 1, why: [0: "Eager is the opposite.", 2: "It starts the same, but relaxed means calm.", 3: "A look-alike: reliable means you can count on it."])),
+    ]
+
+    private static let pictured: [Card] = [
+        Card(kind: .syn, stem: "ORDEAL", choices: ["bargain", "terrible experience", "command", "celebration"], correct: 1, isNew: false,
+             feedback: word("ordeal", "noun", "a very painful or difficult experience", "Getting lost in the woods overnight was a frightening ordeal.", "",
+                            tip: "", correct: 1, why: [0: "A bargain is a good deal, which only sounds alike.", 2: "That's an order.", 3: "That's something happy, the opposite."])),
+        Card(kind: .syn, stem: "SHREWD", choices: ["rude", "clever", "noisy", "torn"], correct: 1, isNew: false,
+             feedback: word("shrewd", "adjective", "clever and good at judging things", "The shrewd shopper found the best deal.", "",
+                            tip: "", correct: 1, why: [0: "Rude only sounds alike.", 2: "Noisy has nothing to do with it.", 3: "You may be thinking of shredded."])),
+        Card(kind: .syn, stem: "PRECARIOUS", choices: ["unsafe", "careful", "valuable", "funny"], correct: 0, isNew: false,
+             feedback: word("precarious", "adjective", "unsafe and likely to fall or fail", "The vase sat in a precarious spot on the shelf's edge.", "",
+                            tip: "", correct: 0, why: [1: "Careful looks alike, but it's how you'd need to be.", 2: "You may be thinking of precious.", 3: "You may be thinking of hilarious."])),
+        Card(kind: .syn, stem: "CLAMOR", choices: ["shellfish", "beauty", "loud noise", "ladder"], correct: 2, isNew: false,
+             feedback: word("clamor", "noun", "a loud, confused noise", "The clamor of the crowd filled the stadium.", "",
+                            tip: "", correct: 2, why: [0: "That's a clam.", 1: "You may be thinking of glamour.", 3: "You may be thinking of clamber, to climb."])),
+        Card(kind: .syn, stem: "CATALYST", choices: ["list", "disaster", "pet", "cause of change"], correct: 3, isNew: false,
+             feedback: word("catalyst", "noun", "something that causes or speeds up change", "Her speech was the catalyst for the school's recycling program.", "",
+                            tip: "", correct: 3, why: [0: "You may be thinking of catalog.", 1: "You may be thinking of catastrophe.", 2: "It only starts with cat."])),
     ]
 
     /// Whose Vocab is being played, and each one's questions today. The demo's

@@ -874,7 +874,9 @@ struct VocabWordCard: View {
     let speak: Bool
 
     var body: some View {
+        let picture = speak ? VocabPicture(title) : nil
         VStack(alignment: .leading, spacing: 10) {
+            if let picture { VocabPictureView(picture).padding(.bottom, 4) }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.system(.largeTitle, design: .serif).weight(.semibold))
                 if let pos { Text(pos).font(.footnote).italic().foregroundStyle(.secondary) }
@@ -888,12 +890,15 @@ struct VocabWordCard: View {
                     .accessibilityLabel("Hear \(title)")
                 }
             }
+            if let picture { picture.runs.reduce(Text("")) { Text("\($0)\(Text($1.text).fontWeight($1.bold ? .semibold : nil))") }.font(.title2) }
             Text(meaning).font(.title3)
             if let example { Text(example).italic().foregroundStyle(.secondary) }
-            Label(hook, systemImage: "lightbulb.fill")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.top, 2)
+            if picture == nil {
+                Label(hook, systemImage: "lightbulb.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 2)
+            }
             if !parts.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(parts, id: \.part) { part in
