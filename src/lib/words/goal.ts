@@ -28,9 +28,9 @@ export const GOAL_BY = addDays(TEST_DATE, -1);
 /** The first day of it, which is the first that can ask for more than fifty. */
 export const GOAL_FROM = "2026-12-27";
 
-/** A day's questions, at least and at most. */
+/** A day's questions, at least and at most (Andrew, 2026-12-30: eighty at most, down from a hundred). */
 export const ASK_LEAST = 50;
-export const ASK_MOST = 100;
+export const ASK_MOST = 80;
 /** Questions a word still takes on average, misses and all, by the days it's been right on. */
 const ASKS_LEFT = [5, 3, 1.5];
 const ASKS_NEW = 5.5;

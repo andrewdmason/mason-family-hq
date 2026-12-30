@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { createAdminClient } from "@/lib/supabase/admin";
-import { GOAL_BY, GOAL_FROM, askFor, goalWords, masteredOf, stepsOf, type GoalStart } from "@/lib/words/goal";
+import { ASK_MOST, GOAL_BY, GOAL_FROM, askFor, goalWords, masteredOf, stepsOf, type GoalStart } from "@/lib/words/goal";
 import type { Asks } from "@/lib/words/schedule";
 import { loadProgress } from "@/lib/words/session";
 import type { Level, Progress } from "@/lib/words/types";
@@ -44,5 +44,6 @@ export async function loadGoal(
     // (Read again: another device may have settled it first.)
     rows = await read();
   }
-  return { start: { day: rows[0].day, steps: rows[0].steps }, began: rows[0].mastered, asks: new Map(rows.map((r) => [r.day, r.goal])) };
+  // (A day settled before the most a day asks for came down is held to it too.)
+  return { start: { day: rows[0].day, steps: rows[0].steps }, began: rows[0].mastered, asks: new Map(rows.map((r) => [r.day, Math.min(r.goal, ASK_MOST)])) };
 }
