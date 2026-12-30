@@ -223,6 +223,8 @@ are in `src/lib/tuttles/prompt.ts`.
   of the written lesson (`Shared/VocabPictures.swift`). Both ship in the app, in
   `Shared/WordPictures`: `<word>.heic`, and the sentence in `sentences.json`.
   `--demo --vocab --vocab-pictures` asks words that have one.
+  They cover the words on each kid's list not mastered by December 29, 2026; the
+  pictures come from ChatGPT, 900 pixels square, with no lettering in them.
 - A parent's account menu picks who the phone is being used as: one of the
   kids, or the parent themselves ("Andrew", `ChatStore.Viewer.parent`). As
   themselves a parent has one menu with two groups. The first is about the
