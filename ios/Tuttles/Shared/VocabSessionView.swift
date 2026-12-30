@@ -428,7 +428,44 @@ private struct VocabQuestionView: View {
     /// After a miss: that it was one, then the word and what it means above
     /// everything else, their pick and why it was wrong in a line, and one
     /// thing to hold on to for next time. All of it typed, in that order.
-    private func lesson(_ feedback: VocabFeedback, _ script: VocabLessonScript) -> some View {
+    @ViewBuilder private func lesson(_ feedback: VocabFeedback, _ script: VocabLessonScript) -> some View {
+        if let picture = script.picture, let sentence = script.sentence {
+            pictured(feedback, script, picture, sentence)
+        } else {
+            written(feedback, script)
+        }
+    }
+
+    /// A word with a picture: that, its sentence, what it means and why their pick wasn't it. Nothing else.
+    private func pictured(_ feedback: VocabFeedback, _ script: VocabLessonScript, _ picture: VocabPicture, _ sentence: TypedPiece) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VocabPictureView(picture)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    TypedText(script.title)
+                        .font(.system(.largeTitle, design: .serif).weight(.semibold))
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    VocabSpeakButton(word: feedback.title)
+                }
+                TypedText(sentence)
+                    .font(.title2)
+                    .fixedSize(horizontal: false, vertical: true)
+                TypedText(script.meaning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let picked = script.picked {
+                TypedText(picked)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func written(_ feedback: VocabFeedback, _ script: VocabLessonScript) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Label { TypedText(script.heading) } icon: { Image(systemName: "xmark.circle.fill") }
                 .font(.subheadline.weight(.semibold))
@@ -507,10 +544,30 @@ private struct VocabLessonScript {
     let picked: TypedPiece?
     let hook: TypedPiece?
     let tip: TypedPiece
+    /// The word's picture and its sentence, when it has them: then they're the lesson (VocabPictures.swift).
+    let picture: VocabPicture?
+    let sentence: TypedPiece?
     let total: Double
 
     init(_ feedback: VocabFeedback, picked choice: String?) {
         var script = TypeScript()
+        let why = choice.map { [TypedPiece.Run(text: "You picked \($0). ", bold: true), .init(text: feedback.chosenWhy ?? "")] }
+        picture = feedback.isWord ? VocabPicture(feedback.title) : nil
+        if let picture {
+            heading = script.add("", typed: false)
+            title = script.add(feedback.title, typed: false)
+            pos = nil
+            sentence = script.add(picture.runs)
+            meaning = script.add(feedback.meaning)
+            example = nil
+            parts = []
+            picked = why.map { script.add($0) }
+            hook = nil
+            tip = script.add("", typed: false)
+            total = script.total
+            return
+        }
+        sentence = nil
         // Typed: what the word means and how it's used, and why their pick wasn't it. The rest
         // shows as the typing reaches it (Andrew: typing every part was too slow), the yellow
         // what-to-hold-on-to card included: it comes in whole at the end.
@@ -520,7 +577,7 @@ private struct VocabLessonScript {
         meaning = script.add(feedback.meaning)
         example = feedback.example.map { script.add($0) }
         parts = feedback.parts.map { script.add([.init(text: $0.part, bold: true), .init(text: " means \($0.meaning)")], typed: false) }
-        picked = choice.map { script.add([.init(text: "You picked \($0). ", bold: true), .init(text: feedback.chosenWhy ?? "")]) }
+        picked = why.map { script.add($0) }
         hook = feedback.hook.isEmpty ? nil : script.add(feedback.hook, typed: false)
         tip = script.add(feedback.tip, dim: !feedback.hook.isEmpty, typed: false)
         total = script.total

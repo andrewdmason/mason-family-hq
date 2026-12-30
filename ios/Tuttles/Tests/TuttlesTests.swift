@@ -512,3 +512,19 @@ final class ParentAsThemselvesTests: XCTestCase {
         XCTAssertFalse([Route.vocab, .math, .house, .dashboard, .week, .study, .classes].contains(where: \.isMine))
     }
 }
+
+final class VocabPictureTests: XCTestCase {
+    /// Every sentence has its picture in the app and every picture its sentence.
+    func testWordPictures() throws {
+        XCTAssertFalse(VocabPicture.sentences.isEmpty)
+        for word in VocabPicture.sentences.keys {
+            XCTAssertNotNil(VocabPicture(word)?.image, word)
+        }
+        let files = Bundle.main.urls(forResourcesWithExtension: "heic", subdirectory: "WordPictures") ?? []
+        XCTAssertEqual(Set(files.map { $0.deletingPathExtension().lastPathComponent }), Set(VocabPicture.sentences.keys))
+        XCTAssertNil(VocabPicture("zebra"))
+        let runs = try XCTUnwrap(VocabPicture("Ordeal")).runs
+        XCTAssertEqual(runs.map(\.text).joined(), "It’s not a big deal. It’s an ordeal.")
+        XCTAssertEqual(runs.filter(\.bold).map(\.text), ["deal", "ordeal"])
+    }
+}
