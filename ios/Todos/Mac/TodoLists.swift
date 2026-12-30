@@ -68,6 +68,7 @@ final class TodoListController: NSViewController {
         table.dataSource = coordinator
         table.delegate = coordinator
         table.target = coordinator
+        table.action = #selector(TodoTableCoordinator.clicked)
         table.doubleAction = #selector(TodoTableCoordinator.doubleClicked)
         table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.setDraggingSourceOperationMask([], forLocal: false)
@@ -381,8 +382,9 @@ final class TodoTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         // typed in: a background change can't disturb the cursor.
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var changed = IndexSet()
+        let namingRowID = list.namingSectionID.map { "group-" + $0 }
         for (index, row) in new.enumerated()
-        where row.id != openRowID && row.id != closingRowID
+        where row.id != openRowID && row.id != closingRowID && row.id != namingRowID
             && !(row.id == "heading" && list.renamingInHeader)
             && (before[row.id].map { $0 != row } ?? false) {
             changed.insert(index)
@@ -429,9 +431,9 @@ final class TodoTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
             let cell = reuse(tableView, "heading") { HeadingCell() }
             cell.configure(title: title, count: count, destination: destination, delegate: self)
             return cell
-        case .group(_, let name):
+        case .group(_, let name, let fold):
             let cell = reuse(tableView, "group") { GroupCell() }
-            cell.configure(name)
+            cell.configure(name, fold: fold)
             return cell
         case .empty:
             let cell = reuse(tableView, "empty") { GroupCell() }
@@ -510,7 +512,7 @@ final class TodoTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     // MARK: Dropping in the list
 
     private func sectionID(at row: Int) -> String? {
-        guard case .project = destination, row >= 0, row < rows.count, case .group(let id, _) = rows[row] else { return nil }
+        guard case .project = destination, row >= 0, row < rows.count, case .group(let id, _, _) = rows[row] else { return nil }
         return id
     }
 
@@ -518,7 +520,7 @@ final class TodoTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     private func group(atGap gap: Int) -> String {
         for row in stride(from: gap - 1, through: 0, by: -1) {
             switch rows[row] {
-            case .group(let id, _): return id
+            case .group(let id, _, _): return id
             case .todo(let todo, _):
                 switch destination {
                 case .project: return todo.sectionId ?? "loose"
@@ -606,9 +608,25 @@ final class TodoTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         return types.contains(.fileURL) && !types.contains(.todoID) && !types.contains(.sectionID)
     }
 
+    /// The section the last click folded or unfolded, in case it turns out to be
+    /// the first half of a double-click.
+    private var justToggled: String?
+
+    /// A click anywhere on a section's heading folds it. Dragging it doesn't come here.
+    @objc func clicked() {
+        guard NSApp.currentEvent.map({ $0.clickCount < 2 }) ?? true else { return }
+        justToggled = nil
+        guard let table, let section = sectionID(at: table.clickedRow), section != namingSectionID else { return }
+        store.toggleSection(section)
+        justToggled = section
+    }
+
     @objc func doubleClicked() {
         guard let table, table.clickedRow >= 0 else { return }
         if let section = sectionID(at: table.clickedRow) {
+            // Renaming leaves it folded or not, as it was before the first click.
+            if justToggled == section { store.toggleSection(section) }
+            justToggled = nil
             store.startRenamingSection(section)
             return
         }
@@ -622,6 +640,8 @@ final class TodoTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         menu.removeAllItems()
         if let table, let section = sectionID(at: table.clickedRow) {
             let store = store
+            let isCollapsed = store.collapsedSectionIDs.contains(section)
+            menu.addItem(ClosureMenuItem(title: isCollapsed ? "Expand" : "Collapse") { store.toggleSection(section) })
             menu.addItem(ClosureMenuItem(title: "Rename") { store.startRenamingSection(section) })
             menu.addItem(ClosureMenuItem(title: "Delete Section") { store.deleteSection(section) })
             return
@@ -852,6 +872,12 @@ final class SectionNameField: NSTextField {}
 
 final class GroupCell: NSTableCellView {
     private let name = SectionNameField()
+    /// In the margin, so the name stays in line with the to-dos' circles. Only a
+    /// picture: the whole heading takes the click.
+    private let chevron = NSImageView()
+    private let count = NSTextField(labelWithString: "")
+    private var nameFills: NSLayoutConstraint?
+    private var countFollowsName: [NSLayoutConstraint] = []
 
     init() {
         super.init(frame: .zero)
@@ -865,17 +891,58 @@ final class GroupCell: NSTableCellView {
         name.placeholderString = "New Section"
         name.cell?.isScrollable = true
         name.translatesAutoresizingMaskIntoConstraints = false
+        name.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         addSubview(name)
+        chevron.symbolConfiguration = .init(pointSize: 9, weight: .bold)
+        chevron.contentTintColor = .tertiaryLabelColor
+        chevron.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(chevron)
+        count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        count.textColor = .tertiaryLabelColor
+        count.setContentHuggingPriority(.required, for: .horizontal)
+        count.setContentCompressionResistancePriority(.required, for: .horizontal)
+        count.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(count)
         NSLayoutConstraint.activate([
             name.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 26),
-            name.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -26),
             name.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            chevron.centerXAnchor.constraint(equalTo: leadingAnchor, constant: 17),
+            chevron.centerYAnchor.constraint(equalTo: name.centerYAnchor),
+            count.firstBaselineAnchor.constraint(equalTo: name.firstBaselineAnchor),
         ])
+        nameFills = name.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -26)
+        countFollowsName = [
+            count.leadingAnchor.constraint(equalTo: name.trailingAnchor, constant: 6),
+            count.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -26),
+        ]
+        nameFills?.isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(_ text: String, quiet: Bool = false) {
+    /// The name takes the whole line, room to type in, unless a count comes after it.
+    private func show(count number: Int) {
+        count.isHidden = number == 0
+        count.stringValue = number > 0 ? "\(number)" : ""
+        nameFills?.isActive = false
+        NSLayoutConstraint.deactivate(countFollowsName)
+        if number > 0 {
+            NSLayoutConstraint.activate(countFollowsName)
+        } else {
+            nameFills?.isActive = true
+        }
+    }
+
+    func configure(_ text: String, fold: SectionFold? = nil, quiet: Bool = false) {
+        chevron.isHidden = fold == nil
+        if case .closed(let hidden) = fold {
+            chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Collapsed")
+            show(count: hidden)
+        } else {
+            chevron.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Expanded")
+            show(count: 0)
+        }
         name.isEditable = false
         name.isSelectable = false
         name.delegate = nil
@@ -886,6 +953,7 @@ final class GroupCell: NSTableCellView {
 
     func focusName(delegate: NSTextFieldDelegate) {
         guard name.currentEditor() == nil else { return }
+        show(count: 0)
         name.isEditable = true
         name.isSelectable = true
         name.delegate = delegate
