@@ -174,7 +174,7 @@ function formulasItem(level: StudyLevel, day: string, { today, known, days }: Fo
   };
 }
 
-/** The day's Times Tables, in right answers: fewer as the facts are learned, and none once they all are (timesGoal). */
+/** The day's Times Tables, in right answers: the same each day, and none once the facts are all known (timesGoal). */
 function timesItem(level: StudyLevel, day: string, { facts, days }: StudyDone["times"]): StudyItem | null {
   if (day < TIMES_START) return null;
   const { right, goal: kept } = timesDay(days, day);
