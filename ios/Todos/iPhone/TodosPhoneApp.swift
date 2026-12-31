@@ -324,16 +324,16 @@ struct TodoListScreen: View {
         List {
             ForEach(groups) { group in
                 Section {
-                    ForEach(group.todos) { todo in
-                        row(todo)
-                    }
-                    .onMove { offsets, target in
-                        move(in: group, offsets: offsets, to: target)
+                    if !store.collapsedSectionIDs.contains(group.id) {
+                        ForEach(group.todos) { todo in
+                            row(todo)
+                        }
+                        .onMove { offsets, target in
+                            move(in: group, offsets: offsets, to: target)
+                        }
                     }
                 } header: {
-                    if let name = group.name {
-                        Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.55)).textCase(nil)
-                    }
+                    if let name = group.name { heading(name, of: group) }
                 }
             }
         }
@@ -370,6 +370,35 @@ struct TodoListScreen: View {
                 store.snoozeSelected(until: date)
                 store.selectedID = nil
             }
+        }
+    }
+
+    /// A project's section folds when its heading is tapped; collapsed, it says how
+    /// many to-dos are inside.
+    @ViewBuilder private func heading(_ name: String, of group: TodoGroup) -> some View {
+        let label = Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.55)).textCase(nil)
+        if let fold = store.fold(of: group) {
+            Button {
+                withAnimation(.snappy) { store.toggleSection(group.id) }
+                store.selectedID = nil
+            } label: {
+                HStack(spacing: 6) {
+                    label
+                    Spacer()
+                    if case .closed(let count) = fold, count > 0 {
+                        Text("\(count)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(fold == .open ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(fold == .open ? "Expanded" : "Collapsed")
+        } else {
+            label
         }
     }
 

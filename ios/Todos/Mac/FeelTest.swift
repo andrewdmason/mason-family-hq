@@ -235,6 +235,28 @@ struct FeelTest {
             await press("\r", 36)
             try? await Task.sleep(for: .milliseconds(250))
             log.append("cleared, return -> \(outline())")
+            // One click folds the section and another brings it back, a double-click's
+            // wait apart, or the pair would rename it.
+            if let own = store.groups.first(where: { $0.id == first.id })?.todos, let inside = own.first {
+                store.selectedID = inside.id
+                for state in ["fold", "unfold"] {
+                    try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval + 0.2))
+                    guard let row = store.listRows.firstIndex(where: { $0.id == "group-" + first.id }) else { break }
+                    let rect = table.rect(ofRow: row)
+                    let point = table.convert(NSPoint(x: rect.minX + 60, y: rect.midY), to: nil)
+                    for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        let click = NSEvent.mouseEvent(
+                            with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: window.windowNumber, context: nil, eventNumber: 9, clickCount: 1, pressure: 1)
+                        if let click { NSApp.postEvent(click, atStart: false) }
+                        try? await Task.sleep(for: .milliseconds(30))
+                    }
+                    try? await Task.sleep(for: .milliseconds(500))
+                    let selected = store.visible.contains { $0.id == store.selectedID }
+                    log.append("click to \(state) -> collapsed \(store.collapsedSectionIDs.contains(first.id)), \(own.count) inside, rows match \(table.numberOfRows == store.listRows.count), selection on screen \(selected), naming \(store.namingSectionID != nil)")
+                    capture(window, "section-\(state)")
+                }
+            }
             if let second = store.sections.first(where: { $0.name == "Second" && $0.projectId == project.id }) {
                 store.moveSection(second.id, before: first.id)
                 try? await Task.sleep(for: .milliseconds(300))

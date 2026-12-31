@@ -77,17 +77,24 @@ struct TodoGroup: Identifiable, Equatable {
     var todos: [Todo]
 }
 
+/// Whether a section's to-dos are showing, or folded away behind their count.
+enum SectionFold: Equatable {
+    case open
+    case closed(count: Int)
+}
+
 /// One line of the list on screen.
 enum TodoListRow: Identifiable, Equatable {
     case heading(title: String, count: Int)
-    case group(id: String, name: String)
+    /// Without a fold, a heading that can't be collapsed.
+    case group(id: String, name: String, fold: SectionFold?)
     case empty
     case todo(Todo, detail: String?)
 
     var id: String {
         switch self {
         case .heading: "heading"
-        case .group(let id, _): "group-" + id
+        case .group(let id, _, _): "group-" + id
         case .empty: "empty"
         case .todo(let todo, _): todo.id
         }
@@ -101,6 +108,8 @@ struct TodoLibrary: Codable {
     var areas: [TodoArea]? = nil
     /// On the base: this device has had its first sync.
     var firstSyncDone: Bool? = nil
+    /// Sections folded away. Like a collapsed group, this belongs to the device.
+    var collapsedSections: [String]? = nil
     /// Absent from files saved before notes were HTML, which is how they're spotted.
     var notesAreHtml: Bool? = true
 }
@@ -112,6 +121,7 @@ final class TodoStore {
     var projects: [TodoProject]
     var sections: [TodoSection]
     var areas: [TodoArea]
+    private(set) var collapsedSectionIDs: Set<String>
     var destination: Destination = .view(.today)
     @ObservationIgnored private var backHistory: [Destination] = []
     @ObservationIgnored private var forwardHistory: [Destination] = []
@@ -171,6 +181,7 @@ final class TodoStore {
         projects = library.projects
         areas = library.areas ?? []
         sections = library.sections
+        collapsedSectionIDs = Set(library.collapsedSections ?? [])
         self.saveFile = saveFile
         // A to-do in a project doesn't belong in the Inbox. Earlier versions of
         // this app filed new project to-dos there; put those right.
@@ -332,7 +343,8 @@ final class TodoStore {
 
     // MARK: What's on screen
 
-    var visible: [Todo] { groups.flatMap(\.todos) }
+    /// The to-dos the keys walk and act on: none that are folded away.
+    var visible: [Todo] { groups.filter { !collapsedSectionIDs.contains($0.id) }.flatMap(\.todos) }
 
     var title: String {
         switch destination {
@@ -392,11 +404,19 @@ final class TodoStore {
         let groups = groups
         var rows: [TodoListRow] = [.heading(title: title, count: groups.reduce(0) { $0 + $1.todos.count })]
         for group in groups {
-            if let name = group.name { rows.append(.group(id: group.id, name: name)) }
+            let fold = self.fold(of: group)
+            if let name = group.name { rows.append(.group(id: group.id, name: name, fold: fold)) }
+            if case .closed = fold { continue }
             rows += group.todos.map { .todo($0, detail: detail(for: $0)) }
         }
         if groups.isEmpty { rows.append(.empty) }
         return rows
+    }
+
+    /// Only a project's own sections fold, not the projects within This Week and the like.
+    func fold(of group: TodoGroup) -> SectionFold? {
+        guard case .project = destination, group.name != nil else { return nil }
+        return collapsedSectionIDs.contains(group.id) ? .closed(count: group.todos.count) : .open
     }
 
     /// The quiet text at the end of a row.
@@ -601,11 +621,17 @@ final class TodoStore {
         guard !ids.isEmpty else { return }
         let index = visible.firstIndex { ids.contains($0.id) } ?? 0
         change { body(ids) }
+        keepSelectionOnScreen(near: index)
+    }
+
+    /// Never leave a row selected that can't be seen, where a key would act on it.
+    private func keepSelectionOnScreen(near index: Int) {
+        guard !selectedIDs.isEmpty else { return }
         let after = visible
-        let remaining = ids.intersection(after.map(\.id))
+        let remaining = selectedIDs.intersection(after.map(\.id))
         if remaining.isEmpty {
             selectedID = after.isEmpty ? nil : after[min(index, after.count - 1)].id
-        } else if remaining != ids {
+        } else if remaining != selectedIDs {
             select(remaining)
         }
     }
@@ -720,6 +746,7 @@ final class TodoStore {
         commitEdit()
         let (bucket, projectId) = placeForNewTodos()
         let sectionId = sectionForNewTodos()
+        if let sectionId { collapsedSectionIDs.remove(sectionId) }
         let first = visible.first { $0.sectionId == sectionId }?.sortOrder ?? 0
         let todo = Todo(
             id: UUID().uuidString.lowercased(), title: "", notes: nil, bucket: bucket, assigneeEmail: me, creatorEmail: me,
@@ -767,6 +794,7 @@ final class TodoStore {
         commitEdit()
         let (bucket, projectId) = placeForNewTodos()
         let sectionId = sectionForNewTodos()
+        if let sectionId { collapsedSectionIDs.remove(sectionId) }
         let first = visible.first { $0.sectionId == sectionId }?.sortOrder ?? 0
         let now = Self.stamp(Date())
         let pasted = titles.enumerated().map { index, title in
@@ -918,12 +946,15 @@ final class TodoStore {
         var section: String??
         if case .project = destination { section = .some(group == "loose" ? nil : group) }
         select(ids)
+        let index = visible.firstIndex { ids.contains($0.id) } ?? 0
         change {
             for index in todos.indices {
                 if let order = orders[todos[index].id] { todos[index].sortOrder = order }
                 if let section, ids.contains(todos[index].id) { todos[index].sectionId = section }
             }
         }
+        // They may have gone into a collapsed section.
+        keepSelectionOnScreen(near: index)
     }
 
     func commitEdit() {
@@ -980,6 +1011,20 @@ final class TodoStore {
         sectionDraft = ""
         namingSectionID = section.id
         return true
+    }
+
+    /// Clicking a section's heading: folds its to-dos away, or brings them back.
+    /// Remembered on this device only, as on the website, and not an undo step.
+    func toggleSection(_ id: String) {
+        finishNamingSection()
+        finishRenamingProject()
+        commitEdit()
+        guard sections.contains(where: { $0.id == id }) else { return }
+        let own = Set(groups.first { $0.id == id }?.todos.map(\.id) ?? [])
+        let index = visible.firstIndex { own.contains($0.id) } ?? 0
+        if collapsedSectionIDs.remove(id) == nil { collapsedSectionIDs.insert(id) }
+        keepSelectionOnScreen(near: index)
+        writeToDisk()
     }
 
     /// Double-clicking a section's heading.
@@ -1067,6 +1112,9 @@ final class TodoStore {
             }
             sections.removeAll { $0.id == id }
         }
+        collapsedSectionIDs.remove(id)
+        // Its to-dos shouldn't seem to vanish with it.
+        if let heir, !moving.isEmpty { collapsedSectionIDs.remove(heir) }
         if newestSectionID == id { newestSectionID = nil }
     }
 
@@ -1358,8 +1406,14 @@ final class TodoStore {
         saveTask?.cancel()
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
-        let library = TodoLibrary(tasks: todos, projects: projects, sections: sections, areas: areas)
+        let library = librarySnapshot
         try? encoder.encode(library).write(to: saveFile, options: .atomic)
+    }
+
+    private var librarySnapshot: TodoLibrary {
+        TodoLibrary(
+            tasks: todos, projects: projects, sections: sections, areas: areas,
+            collapsedSections: collapsedSectionIDs.sorted())
     }
 
     private func scheduleSave() {
@@ -1370,7 +1424,7 @@ final class TodoStore {
     private func writeToDisk() {
         guard let saveFile else { return }
         saveTask?.cancel()
-        let library = TodoLibrary(tasks: todos, projects: projects, sections: sections, areas: areas)
+        let library = librarySnapshot
         saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
