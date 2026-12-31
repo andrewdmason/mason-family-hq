@@ -715,7 +715,6 @@ enum DemoTimes {
 
     /// What a day asks for, as the website works it out (timesGoal in src/lib/tuttles/times.ts).
     static func goal(_ level: VocabLevel, _ known: [String: TimesKnown]) -> Int {
-        let all = TimesFact.all.count, left = all - TimesRules.count(known)
-        return level != .lower || left <= 3 ? 0 : max(10, Int((Double(40 * left) / Double(all) / 5).rounded()) * 5)
+        level != .lower || TimesFact.all.count - TimesRules.count(known) <= 3 ? 0 : 50
     }
 }
