@@ -949,6 +949,9 @@ final class GroupCell: NSTableCellView {
         name.stringValue = text
         name.font = quiet ? .systemFont(ofSize: 14) : .systemFont(ofSize: 13, weight: .semibold)
         name.textColor = quiet ? .tertiaryLabelColor : .secondaryLabelColor
+        // A field that has been typed in has no width of its own, and keeps that until
+        // told: with a count after it, the name would be squeezed out.
+        name.invalidateIntrinsicContentSize()
     }
 
     func focusName(delegate: NSTextFieldDelegate) {
