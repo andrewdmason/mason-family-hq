@@ -202,6 +202,8 @@ struct SectionPage<Content: View>: View {
     var startsDown = false
     var onHighlight: (Range<Int>) -> Void = { _ in }
     var onErase: (Int) -> Bool = { _ in false }
+    /// The question's been put out of the way of the passage, or brought up over it. Never on a Mac, where they're side by side.
+    var onPassageOnly: (Bool) -> Void = { _ in }
     @ViewBuilder let content: Content
     #if os(iOS)
     @State private var panel = ReadingPanel.half
@@ -299,6 +301,7 @@ struct SectionPage<Content: View>: View {
         .onAppear { if startsDown { panel = .down } }
         // A new passage: read it first.
         .onChange(of: passage) { if startsDown { panel = .down } }
+        .onChange(of: panel == .down) { _, down in onPassageOnly(down) }
     }
 
     private func drag(_ room: CGFloat) -> some Gesture {

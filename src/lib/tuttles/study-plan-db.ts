@@ -78,7 +78,7 @@ async function loadSections(admin: ReturnType<typeof createAdminClient>, userId:
     const day = dayOf(r.at), left = missesLeft(r);
     if (left > 0 && taken.get(day)?.left === 0) continue;
     const section = sectionOf(bank, r.section);
-    taken.set(day, { kind: r.kind, correct: r.correct, total: r.total, left, rushed: section ? rushed(r, section).length : 0 });
+    taken.set(day, { kind: r.kind, correct: r.correct, inTime: r.inTime, total: r.total, left, rushed: section ? rushed(r, section).length : 0 });
   }
   return {
     today,

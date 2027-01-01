@@ -48,6 +48,38 @@ final class SectionTests: XCTestCase {
         XCTAssertEqual(attempt.crossed, [])
     }
 
+    /// Every step is kept with when it was, through leaving and coming back, and goes with the result.
+    func testWhatWasDoneIsKeptStepByStep() throws {
+        let section = DemoSections.section(.reading, .lower)
+        var attempt = SectionAttempt(section)
+        attempt.run(at: start)
+        attempt.showing(passageOnly: false, at: start + 40)
+        attempt.pick(1, at: start + 50)
+        attempt.pick(2, at: start + 55)
+        attempt.pick(2, at: start + 56)
+        attempt.toggleCross(0, at: start + 57)
+        attempt.toggleFlag(at: start + 58)
+        attempt.go(to: 1, at: start + 60)
+        attempt.stop(at: start + 70)
+        attempt.stop(at: start + 71)
+        // Closed, and opened again a minute after they left.
+        attempt = SectionAttempt(section, saved: try JSONDecoder().decode(SectionAttempt.Saved.self, from: JSONEncoder().encode(attempt.saved)))
+        attempt.run(at: start + 130)
+        // Another window in front on a Mac: the clock runs on.
+        attempt.leave(at: start + 135)
+        attempt.back(at: start + 140)
+        let result = attempt.finish(at: start + 150)
+        attempt.stop(at: start + 151)
+        let steps = try XCTUnwrap(result.steps)
+        XCTAssertEqual(steps.map(\.do), [.open, .question, .pick, .pick, .clear, .cross, .flag, .open, .away, .back, .away, .back, .finish])
+        XCTAssertEqual(steps.map(\.at), [0, 40, 50, 55, 56, 57, 58, 60, 70, 70, 75, 80, 90].map { $0 * 1000 })
+        XCTAssertEqual(steps.map(\.q), [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1])
+        XCTAssertEqual(steps.compactMap(\.pick), [1, 2, 2, 0])
+        XCTAssertEqual(steps.compactMap(\.away), [60_000, 5000])
+        XCTAssertEqual(attempt.saved.steps?.count, steps.count)
+        XCTAssertEqual(result.ms, 90_000)
+    }
+
     func testAnAttemptComesBackAsItWas() throws {
         let section = DemoSections.section(.reading, .lower)
         let attempt = SectionAttempt(section)
@@ -118,6 +150,25 @@ final class SectionTests: XCTestCase {
         // Another taken after it and not gone over doesn't undo the day.
         store.record(DemoSections.result(store.next!, daysAgo: 0, tried: false))
         XCTAssertEqual(store.taken(on: today)?.section, section.id)
+    }
+
+    /// Andrew, 2027-01-01: going over them with a parent counts too, with any the kid did alone.
+    func testMissesGoneOverWithAParentCount() {
+        let store = SectionStore()
+        let payload = DemoSections.payload(.lower)
+        store.open(payload)
+        let section = store.next!, today = MathStore.day()
+        store.record(DemoSections.result(section, daysAgo: 0, tried: false))
+        var heard = store.taken(on: today)!
+        let misses = heard.misses(in: section)
+        store.retry(section.id, question: misses[0], choice: 0)
+        // One of the two gone over both ways: it's still only one.
+        for reviewed in [Array(misses.dropLast()), misses] {
+            heard.reviewed = reviewed
+            store.take(.init(level: .lower, plan: payload.plan, sections: payload.sections, results: [heard]))
+            XCTAssertEqual(store.taken(on: today)?.missesLeft, misses.count - reviewed.count)
+            XCTAssertEqual(store.taken(on: today)?.toTryAgain(in: section).count, misses.count - reviewed.count)
+        }
     }
 
     /// Most of it worked, then the rest tapped through with a quarter of an hour left.
@@ -265,6 +316,10 @@ final class SectionTests: XCTestCase {
         XCTAssertEqual(section.questions.count, 37)
         let result = DemoSections.result(section, daysAgo: 0)
         XCTAssertEqual(result.stanine, Stanine(.middle, .quantitative, right: result.inTime, of: 37))
+        // The Parent Dashboard's line says the same.
+        let item = StudyItem(id: "section", kind: "section", title: "", detail: "", unit: "count", goal: 1, amount: 0, met: false, byHand: false)
+        XCTAssertNotNil(result.stanine)
+        XCTAssertEqual(item.taken(result).score?.stanine(.middle), result.stanine)
         XCTAssertNotNil(DemoSections.result(DemoSections.section(.quantitative, .lower), daysAgo: 0).stanine)
         XCTAssertNil(DemoSections.result(DemoSections.section(.verbal, .lower), daysAgo: 0).stanine)
     }

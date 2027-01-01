@@ -247,12 +247,14 @@ struct ParentDashboardView: View {
             }
         }
         .navigationTitle("Parent Dashboard")
-        .task { if payload == nil { await load() } }
+        // On coming back to it too: going over the last of the misses finishes a section.
+        .task { await load() }
         .refreshable { await load() }
     }
 
     private func load() async {
         async let ready: Void = Readiness.shared.loadFamily(store)
+        await ParentSections.shared.settled()
         if let fresh = await store.loadDashboard() {
             payload = fresh
             if store.isDemo { await ParentSections.shared.load(store) } else { ParentSections.shared.counted(fresh) }

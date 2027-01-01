@@ -258,16 +258,16 @@ struct DashboardStudy: View {
             ForEach(today.items) { item in
                 // A section that's been taken opens to go over.
                 if item.kind == "section", item.met || item.score != nil, !item.byHand {
-                    Button { navigate.go(.sectionReview) } label: { row(item, opens: true).contentShape(.rect) }.buttonStyle(.plain)
+                    Button { navigate.go(.sectionReview) } label: { row(item, VocabLevel(rawValue: kid.level), opens: true).contentShape(.rect) }.buttonStyle(.plain)
                 } else {
-                    row(item)
+                    row(item, VocabLevel(rawValue: kid.level))
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(_ item: StudyItem, opens: Bool = false) -> some View {
+    private func row(_ item: StudyItem, _ level: VocabLevel?, opens: Bool = false) -> some View {
         HStack(spacing: 10) {
             Image(systemName: item.met ? "checkmark.circle.fill" : "circle")
                 .font(.title3)
@@ -276,9 +276,14 @@ struct DashboardStudy: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title)
                 if let score = item.score {
-                    // (Taken but not checked off: why.)
-                    Text("\(score.correct) of \(score.total) right\(score.rushed.map { ", rushed \($0)" } ?? "")\(item.met ? "" : ", misses not gone over yet")")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    Group {
+                        let stanine = level.flatMap(score.stanine)
+                        Text("\(score.correct) of \(score.total) right\(score.rushed.map { ", rushed \($0)" } ?? "")\(stanine.map { ", est. stanine \($0.text)" } ?? "")")
+                            .accessibilityLabel("\(score.correct) of \(score.total) right\(score.rushed.map { ", rushed \($0)" } ?? "")\(stanine.map { ", estimated stanine \($0.spoken)" } ?? "")")
+                        // (Taken but not checked off: why.)
+                        if !item.met { Text("Misses not gone over yet") }
+                    }
+                    .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 8)

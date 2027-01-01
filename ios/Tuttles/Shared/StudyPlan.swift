@@ -28,6 +28,14 @@ struct StudyItem: Codable, Hashable, Identifiable {
         let total: Int
         /// How many were raced through, if any (rushed in sections.ts).
         var rushed: Int? = nil
+        /// Which section, and how many were right in the time: what its stanine goes by. Nil from an older website.
+        var kind: SectionKind? = nil
+        var inTime: Int? = nil
+
+        func stanine(_ level: VocabLevel) -> Stanine? {
+            guard let kind, let inTime else { return nil }
+            return Stanine(level, kind, right: inTime, of: total)
+        }
     }
 
     /// The screen it's done on; nil when it isn't one of the app's.
@@ -58,7 +66,7 @@ struct StudyItem: Codable, Hashable, Identifiable {
         let left = result.missesLeft
         item.title = result.kind.testTitle
         item.detail = left > 0 ? "\(left) \(left == 1 ? "miss" : "misses") to go over" : "\(result.correct) of \(result.total) right."
-        item.score = .init(correct: result.correct, total: result.total)
+        item.score = .init(correct: result.correct, total: result.total, kind: result.kind, inTime: result.inTime)
         item.met = left == 0
         item.amount = item.met ? goal : 0
         return item

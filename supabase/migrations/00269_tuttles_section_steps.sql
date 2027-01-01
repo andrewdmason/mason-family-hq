@@ -1,0 +1,22 @@
+-- What a kid did in a practice section, step by step (Andrew, 2027-01-01), so
+-- that how it went can be told from more than one total time a question:
+-- reading from answering, second thoughts, going back to check, and leaving
+-- the app. Null for one taken on an app from before it was kept. Read from here
+-- when it's asked about; no screen shows it.
+--
+-- A list in order, of { at, do, q?, pick?, away? }: `at` is milliseconds on the
+-- section's clock, `q` and `pick` are places from 0. `do` is one of
+--   open                the question gone to (the first is on starting)
+--   pick, clear         a choice picked, or put down again
+--   cross, uncross      a choice ruled out, or brought back
+--   flag, unflag        to come back to
+--   passage, question   iPhone and iPad: only the passage is showing, or the
+--                       question over it. A Mac has both side by side, so it
+--                       has neither: there, reading is open to first pick.
+--   away, back          left the app or the section, and came back, `away`
+--                       milliseconds later by the real clock. The section's own
+--                       clock stops while away, except on a Mac when another
+--                       window is only in front of it.
+--   sentback            told to go back to what was rushed
+--   finish
+ALTER TABLE tuttles_section_results ADD COLUMN IF NOT EXISTS steps jsonb;
