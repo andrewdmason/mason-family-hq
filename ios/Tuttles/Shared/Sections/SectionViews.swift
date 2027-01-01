@@ -459,7 +459,7 @@ struct SectionOutcomeView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             if let open {
-                SectionStrip(items: misses.map { .init(id: $0, mark: result.retried[$0] >= 0 ? .done : .wrong) }, current: open) { if !reading { self.open = $0 } }
+                SectionStrip(items: misses.map { .init(id: $0, mark: result.isGoneOver($0) ? .done : .wrong) }, current: open) { if !reading { self.open = $0 } }
                     .padding(.horizontal, 10)
                 SectionMissView(section: section, result: result, index: open, reading: $reading, retry: { retry(open, $0) },
                                 isLast: misses.last == open, next: { next(after: open, misses) })

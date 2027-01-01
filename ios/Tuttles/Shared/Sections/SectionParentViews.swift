@@ -107,6 +107,9 @@ final class ParentSections {
         changes += 1
     }
 
+    /// Once any tick being saved has been.
+    func settled() async { _ = await saving?.value }
+
     private func mark(_ question: Int, _ done: Bool, kid: String, section: String) {
         guard let k = kids.firstIndex(where: { $0.id == kid }), let r = kids[k].results.firstIndex(where: { $0.section == section }) else { return }
         let others = kids[k].results[r].reviewed.filter { $0 != question }

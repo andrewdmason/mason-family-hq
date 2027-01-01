@@ -89,8 +89,10 @@ assert.deepEqual(parsed.results[0].late, [2]);
 assert.ok("error" in parseSectionResults({}));
 assert.deepEqual(mergeRetried([-1, 2, -1], [1, 0, -1]), [1, 2, -1]);
 // What the kid has left to go over, and what's in the queue to go over with a parent.
-assert.equal(missesLeft({ total: 5, correct: 2, retried: [-1, 3, -1, 0, -1] }), 1);
-assert.equal(missesLeft({ total: 5, correct: 5, retried: [-1, -1, -1, -1, -1] }), 0);
+assert.equal(missesLeft({ total: 5, correct: 2, retried: [-1, 3, -1, 0, -1], reviewed: [] }), 1);
+assert.equal(missesLeft({ total: 5, correct: 5, retried: [-1, -1, -1, -1, -1], reviewed: [] }), 0);
+assert.equal(missesLeft({ total: 5, correct: 2, retried: [-1, -1, -1, -1, -1], reviewed: [1, 3, 4] }), 0, "all gone over with a parent");
+assert.equal(missesLeft({ total: 5, correct: 2, retried: [-1, 3, -1, -1, -1], reviewed: [1, 4] }), 1, "one done both ways is still one");
 // Racing through: 25 questions worked at 48 seconds each, then 13 tapped at two, with most of a quarter of an hour left.
 const racedMs = Array.from({ length: 38 }, (_, i): number => (i < 25 ? 48_000 : 2_000));
 const allA = (n: number, passage?: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ id: `${i}`, skill: "", stem: "", choices: [], answer: 0, why: "", ...(passage ? { passage: passage(i) } : {}) }));

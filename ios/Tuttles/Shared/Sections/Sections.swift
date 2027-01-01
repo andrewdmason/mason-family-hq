@@ -129,8 +129,13 @@ struct SectionResult: Codable, Hashable {
     /// Gone over with a parent. Only the website says.
     var reviewed: [Int] = []
 
-    /// How many misses they haven't tried again: it counts for its day once there are none (missesLeft in sections.ts).
-    var missesLeft: Int { max(0, total - correct - retried.count { $0 >= 0 }) }
+    /// How many misses are still to go over: it counts for its day once there are none (missesLeft in sections.ts).
+    var missesLeft: Int { max(0, total - correct - retried.indices.count(where: isGoneOver)) }
+
+    /// A miss they've tried again, or that a parent has gone over with them.
+    func isGoneOver(_ index: Int) -> Bool {
+        retried.indices.contains(index) && retried[index] >= 0 || reviewed.contains(index)
+    }
 
     /// The questions not got right, in order.
     func misses(in section: PracticeSection) -> [Int] {
@@ -145,9 +150,9 @@ struct SectionResult: Codable, Hashable {
         return SectionRush.places(in: section, picked: picked, questionMs: questionMs)
     }
 
-    /// The misses they haven't tried again yet.
+    /// The misses still to try again. One gone over with a parent needn't be.
     func toTryAgain(in section: PracticeSection) -> [Int] {
-        misses(in: section).filter { !retried.indices.contains($0) || retried[$0] < 0 }
+        misses(in: section).filter { !isGoneOver($0) }
     }
 
     /// How each kind of question went, the worst first.
