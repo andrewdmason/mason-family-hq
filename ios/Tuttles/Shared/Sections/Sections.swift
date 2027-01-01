@@ -108,6 +108,24 @@ struct PracticeSection: Codable, Hashable, Identifiable {
     }
 }
 
+/// Something done while taking a section, and when on its clock. Nothing shows
+/// it: it's kept so how one went can be asked about, such as whether a passage
+/// was read (Andrew, 2027-01-01). What each means is in supabase/migrations/00269_tuttles_section_steps.sql.
+struct SectionStep: Codable, Hashable {
+    enum Did: String, Codable {
+        case open, pick, clear, cross, uncross, flag, unflag, passage, question, away, back, sentback, finish
+    }
+    let at: Int
+    let `do`: Did
+    var q: Int? = nil
+    var pick: Int? = nil
+    /// How long they were gone, by the real clock.
+    var away: Int? = nil
+
+    /// More than anyone does: a stuck key doesn't fill the phone.
+    static let most = 3000
+}
+
 /// A section taken: what was picked, how it came out, and the second tries at the misses.
 struct SectionResult: Codable, Hashable {
     let section: String
@@ -128,6 +146,8 @@ struct SectionResult: Codable, Hashable {
     let at: Date
     /// Gone over with a parent. Only the website says.
     var reviewed: [Int] = []
+    /// What they did, step by step. It's for the website, which doesn't send it back.
+    var steps: [SectionStep]? = nil
 
     /// How many misses are still to go over: it counts for its day once there are none (missesLeft in sections.ts).
     var missesLeft: Int { max(0, total - correct - retried.indices.count(where: isGoneOver)) }
@@ -238,6 +258,9 @@ final class SectionAttempt: Identifiable {
         var questionMs: [Int]
         /// The ones rushed and sent back to, with the time each had had by then.
         var sentBack: [Int: Int]? = nil
+        /// What's been done so far, and when they left if they're away. Nil from an older app.
+        var steps: [SectionStep]? = nil
+        var left: Date? = nil
     }
 
     let id = UUID()
@@ -275,7 +298,34 @@ final class SectionAttempt: Identifiable {
     func leftMs(at now: Date = .now) -> Int { section.limitMs - spentMs(at: now) }
     func isOver(at now: Date = .now) -> Bool { leftMs(at: now) <= 0 }
 
-    func run(at now: Date = .now) { if mark == nil { mark = now } }
+    func run(at now: Date = .now) {
+        guard mark == nil else { return }
+        mark = now
+        if saved.steps?.isEmpty ?? true { step(.open, at: now) } else { back(at: now) }
+    }
+
+    // MARK: Step by step
+
+    private func step(_ did: SectionStep.Did, pick: Int? = nil, away: Int? = nil, at now: Date) {
+        guard saved.steps?.count ?? 0 < SectionStep.most else { return }
+        saved.steps = (saved.steps ?? []) + [.init(at: spentMs(at: now), do: did, q: saved.current, pick: pick, away: away)]
+    }
+
+    /// Somewhere else. On a Mac with the section still open behind, the clock runs on.
+    func leave(at now: Date = .now) {
+        guard saved.left == nil else { return }
+        step(.away, at: now)
+        saved.left = now
+    }
+
+    /// (With no time away if the app was closed on them before it could say they'd left.)
+    func back(at now: Date = .now) {
+        step(.back, away: saved.left.map { max(0, Int(now.timeIntervalSince($0) * 1000)) }, at: now)
+        saved.left = nil
+    }
+
+    /// Only the passage is showing, or the question over it.
+    func showing(passageOnly: Bool, at now: Date = .now) { step(passageOnly ? .passage : .question, at: now) }
 
     /// The time since it was last counted goes to the open question.
     private func count(to now: Date) {
@@ -284,8 +334,10 @@ final class SectionAttempt: Identifiable {
     }
 
     func stop(at now: Date = .now) {
+        guard mark != nil else { return }
         count(to: now)
         mark = nil
+        leave(at: now)
     }
 
     // MARK: Getting about, and answering
@@ -294,6 +346,7 @@ final class SectionAttempt: Identifiable {
         guard section.questions.indices.contains(index), index != saved.current else { return }
         count(to: now)
         saved.current = index
+        step(.open, at: now)
     }
 
     /// Sent back to and not yet given a proper look.
@@ -311,7 +364,9 @@ final class SectionAttempt: Identifiable {
         for index in SectionRush.places(in: section, picked: saved.picked, questionMs: saved.questionMs) where saved.sentBack?[index] == nil {
             saved.sentBack = (saved.sentBack ?? [:]).merging([index: saved.questionMs[index]]) { old, _ in old }
         }
-        return rushedLeft(at: now)
+        let rushed = rushedLeft(at: now)
+        if !rushed.isEmpty { step(.sentback, at: now) }
+        return rushed
     }
 
     /// The question after this one: of those sent back to, while there are any.
@@ -327,22 +382,25 @@ final class SectionAttempt: Identifiable {
         let index = saved.current
         saved.picked[index] = saved.picked[index] == choice ? -1 : choice
         saved.crossed[index].remove(choice)
+        step(saved.picked[index] == choice ? .pick : .clear, pick: choice, at: now)
         if saved.picked[index] >= 0, isOver(at: now) { saved.late.insert(index) } else { saved.late.remove(index) }
     }
 
     /// Rule a choice out, or bring it back.
-    func toggleCross(_ choice: Int) {
+    func toggleCross(_ choice: Int, at now: Date = .now) {
         guard question.choices.indices.contains(choice) else { return }
         let index = saved.current
         if saved.crossed[index].remove(choice) == nil {
             saved.crossed[index].insert(choice)
             if saved.picked[index] == choice { saved.picked[index] = -1; saved.late.remove(index) }
         }
+        step(saved.crossed[index].contains(choice) ? .cross : .uncross, pick: choice, at: now)
     }
 
     /// To come back to.
-    func toggleFlag() {
+    func toggleFlag(at now: Date = .now) {
         if saved.flagged.remove(saved.current) == nil { saved.flagged.insert(saved.current) }
+        step(saved.flagged.contains(saved.current) ? .flag : .unflag, at: now)
     }
 
     func highlight(_ range: Range<Int>) {
@@ -360,12 +418,14 @@ final class SectionAttempt: Identifiable {
 
     /// Stop the clock and mark it. What's blank is wrong, as on the test.
     func finish(at now: Date = .now) -> SectionResult {
-        stop(at: now)
+        count(to: now)
+        mark = nil
+        step(.finish, at: now)
         let right = section.questions.indices.filter { saved.picked[$0] == section.questions[$0].answer }
         return SectionResult(section: section.id, level: section.level, kind: section.kind, picked: saved.picked,
                              retried: Array(repeating: -1, count: count), questionMs: saved.questionMs, late: saved.late.sorted(),
                              correct: right.count, inTime: right.count { !saved.late.contains($0) }, total: count,
-                             ms: spentMs(at: now), at: now)
+                             ms: spentMs(at: now), at: now, steps: saved.steps)
     }
 }
 

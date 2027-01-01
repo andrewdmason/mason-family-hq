@@ -48,6 +48,38 @@ final class SectionTests: XCTestCase {
         XCTAssertEqual(attempt.crossed, [])
     }
 
+    /// Every step is kept with when it was, through leaving and coming back, and goes with the result.
+    func testWhatWasDoneIsKeptStepByStep() throws {
+        let section = DemoSections.section(.reading, .lower)
+        var attempt = SectionAttempt(section)
+        attempt.run(at: start)
+        attempt.showing(passageOnly: false, at: start + 40)
+        attempt.pick(1, at: start + 50)
+        attempt.pick(2, at: start + 55)
+        attempt.pick(2, at: start + 56)
+        attempt.toggleCross(0, at: start + 57)
+        attempt.toggleFlag(at: start + 58)
+        attempt.go(to: 1, at: start + 60)
+        attempt.stop(at: start + 70)
+        attempt.stop(at: start + 71)
+        // Closed, and opened again a minute after they left.
+        attempt = SectionAttempt(section, saved: try JSONDecoder().decode(SectionAttempt.Saved.self, from: JSONEncoder().encode(attempt.saved)))
+        attempt.run(at: start + 130)
+        // Another window in front on a Mac: the clock runs on.
+        attempt.leave(at: start + 135)
+        attempt.back(at: start + 140)
+        let result = attempt.finish(at: start + 150)
+        attempt.stop(at: start + 151)
+        let steps = try XCTUnwrap(result.steps)
+        XCTAssertEqual(steps.map(\.do), [.open, .question, .pick, .pick, .clear, .cross, .flag, .open, .away, .back, .away, .back, .finish])
+        XCTAssertEqual(steps.map(\.at), [0, 40, 50, 55, 56, 57, 58, 60, 70, 70, 75, 80, 90].map { $0 * 1000 })
+        XCTAssertEqual(steps.map(\.q), [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1])
+        XCTAssertEqual(steps.compactMap(\.pick), [1, 2, 2, 0])
+        XCTAssertEqual(steps.compactMap(\.away), [60_000, 5000])
+        XCTAssertEqual(attempt.saved.steps?.count, steps.count)
+        XCTAssertEqual(result.ms, 90_000)
+    }
+
     func testAnAttemptComesBackAsItWas() throws {
         let section = DemoSections.section(.reading, .lower)
         let attempt = SectionAttempt(section)

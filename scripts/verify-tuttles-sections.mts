@@ -86,6 +86,16 @@ assert.ok("results" in parsed);
 assert.equal(parsed.results.length, 1);
 assert.equal(parsed.dropped, 3);
 assert.deepEqual(parsed.results[0].late, [2]);
+// What was done, step by step. An older app sends none, and bad ones don't lose the result.
+assert.equal(parsed.results[0].steps, null);
+const sentSteps = (steps: unknown) => {
+  const r = parseSectionResults({ results: [{ ...good, steps }] });
+  assert.ok("results" in r && r.results.length === 1);
+  return r.results[0].steps;
+};
+const did = [{ at: 0, do: "open", q: 0 }, { at: 5, do: "pick", q: 0, pick: 1 }, { at: 5, do: "away" }, { at: 5, do: "back", away: 4000 }, { at: 9, do: "finish" }];
+assert.deepEqual(sentSteps(did), did);
+for (const bad of [{ at: -1, do: "open" }, { at: 0, do: "shout" }, { at: 0, do: "open", q: 3 }, { at: 0, do: "pick", q: 0, pick: 9 }, null]) assert.equal(sentSteps([...did, bad]), null);
 assert.ok("error" in parseSectionResults({}));
 assert.deepEqual(mergeRetried([-1, 2, -1], [1, 0, -1]), [1, 2, -1]);
 // What the kid has left to go over, and what's in the queue to go over with a parent.

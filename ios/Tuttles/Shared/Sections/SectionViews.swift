@@ -244,7 +244,7 @@ struct SectionSessionView: View {
             }, current: attempt.current) { attempt.go(to: $0) }
             .padding(.horizontal, 10)
             SectionPage(section: attempt.section, index: attempt.current, marks: attempt.marks, highlighting: highlighting, startsDown: true,
-                        onHighlight: { attempt.highlight($0) }, onErase: { attempt.erase(at: $0) }) {
+                        onHighlight: { attempt.highlight($0) }, onErase: { attempt.erase(at: $0) }, onPassageOnly: { attempt.showing(passageOnly: $0) }) {
                 question
             }
             foot
@@ -265,6 +265,8 @@ struct SectionSessionView: View {
             #if os(iOS)
             // Away from the app the clock waits. (A Mac's window losing the front isn't away.)
             if phase == .active { attempt.run() } else { attempt.stop() }
+            #else
+            if phase != .active { attempt.leave() } else if attempt.saved.left != nil { attempt.back() }
             #endif
             SectionStore.shared.keep(attempt)
         }

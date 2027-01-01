@@ -200,6 +200,12 @@ export type SectionResult = {
   reviewed: number[];
 };
 
+/** Something done in a section, and when on its clock: what each is, is in supabase/migrations/00269_tuttles_section_steps.sql. */
+export type SectionStep = { at: number; do: string; q?: number; pick?: number; away?: number };
+
+/** A result as it's sent: only the website adds `reviewed`, and only the database is asked for `steps`. */
+export type SentResult = Omit<SectionResult, "reviewed"> & { steps: SectionStep[] | null };
+
 /**
  * The misses still to go over, whether the kid tries one again or a parent goes
  * over it with them: a section counts for its day once there are none (Andrew, 2026-12-24 and 2027-01-01).
@@ -308,7 +314,25 @@ export function places(v: unknown, total: number): number[] | null {
   return [...new Set(v as number[])].sort((a, b) => a - b);
 }
 
-function result(v: unknown): Omit<SectionResult, "reviewed"> | null {
+const DID = new Set(["open", "pick", "clear", "cross", "uncross", "flag", "unflag", "passage", "question", "away", "back", "sentback", "finish"]);
+const MAX_STEPS = 5000;
+
+/** The steps, or null from an older app. Anything wrong with them loses only them: the result still counts. */
+function steps(v: unknown, total: number): SectionStep[] | null {
+  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_STEPS) return null;
+  const out: SectionStep[] = [];
+  for (const s of v) {
+    if (!record(s) || !whole(s.at) || typeof s.do !== "string" || !DID.has(s.do)) return null;
+    const { at, q, pick, away } = s;
+    if (q !== undefined && !(whole(q) && q < total)) return null;
+    if (pick !== undefined && !(whole(pick) && pick <= 4)) return null;
+    if (away !== undefined && !whole(away)) return null;
+    out.push({ at, do: s.do, ...(q !== undefined ? { q } : {}), ...(pick !== undefined ? { pick } : {}), ...(away !== undefined ? { away } : {}) });
+  }
+  return out;
+}
+
+function result(v: unknown): SentResult | null {
   if (!record(v)) return null;
   const { section, level, kind, picked, retried, questionMs, correct, inTime, total, ms, at } = v;
   if (typeof section !== "string" || !section || section.length > 400) return null;
@@ -319,16 +343,16 @@ function result(v: unknown): Omit<SectionResult, "reviewed"> | null {
   if (!list(picked, total, -1, 4) || !list(retried, total, -1, 4) || !list(questionMs, total, 0, 86_400_000)) return null;
   const late = places(v.late, total);
   if (!late || typeof at !== "string" || Number.isNaN(Date.parse(at))) return null;
-  return { section, level, kind: kind as SectionKind, picked, retried, questionMs, late, correct, inTime, total, ms, at };
+  return { section, level, kind: kind as SectionKind, picked, retried, questionMs, late, correct, inTime, total, ms, at, steps: steps(v.steps, total) };
 }
 
 /** What the device sent: `{ results: [...] }`. A malformed one is dropped rather than holding up the rest. */
 export function parseSectionResults(
   body: unknown,
-): { results: Omit<SectionResult, "reviewed">[]; dropped: number } | { error: string; status: 400 | 413 } {
+): { results: SentResult[]; dropped: number } | { error: string; status: 400 | 413 } {
   if (!record(body) || !Array.isArray(body.results)) return { error: "results must be a list", status: 400 };
   if (body.results.length > MAX_SECTION_RESULTS) return { error: `too many results at once: ${MAX_SECTION_RESULTS} at most`, status: 413 };
-  const bySection = new Map<string, Omit<SectionResult, "reviewed">>();
+  const bySection = new Map<string, SentResult>();
   let dropped = 0;
   for (const v of body.results) {
     const r = result(v);
